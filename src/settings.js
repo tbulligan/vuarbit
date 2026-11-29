@@ -7,7 +7,7 @@ import {
   getPersonaById,
   resolveIolGlassesOptics,
 } from './personas.js';
-import { LANGUAGE_OPTIONS, normalizeLanguage, t } from './i18n.js';
+import { CONTACT_DISPLAY, CONTACT_EMAIL, LANGUAGE_OPTIONS, normalizeLanguage, t } from './i18n.js';
 
 const LENS_PROFILE_OPTIONS = [
   { value: 'aphakic_bifocal', key: 'opt.lens.aphakic_bifocal' },
@@ -453,7 +453,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   }
   body.appendChild(advSection);
 
-  // Sticky Language footer pinned at drawer bottom (compact inline LANGUAGE [select])
+  // Sticky Language & Contact footer pinned at drawer bottom
   const footer = makeEl('div', 'settings-footer');
   const langRow = makeEl('label', 'settings-footer-row');
   const langLbl = bindText(makeEl('span', 'setting-group-title settings-footer-label'), 'settings.label.language');
@@ -467,7 +467,22 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     callbacks.onLanguageChange?.(langSelect.value);
   });
   langRow.replaceChildren(langLbl, langSelect);
-  footer.replaceChildren(langRow);
+
+  const contactRow = makeEl('div', 'settings-footer-row settings-contact-row');
+  const contactLbl = bindText(makeEl('span', 'setting-group-title settings-footer-label'), 'settings.label.contact');
+  const contactGroup = makeEl('div', 'settings-contact-group');
+  const contactLink = makeEl('a', 'settings-contact-link', CONTACT_EMAIL);
+  contactLink.href = `mailto:${CONTACT_EMAIL}`;
+  contactLink.title = CONTACT_DISPLAY;
+  const copyContactBtn = bindText(makeEl('button', 'settings-btn contact-copy-btn'), 'action.copy');
+  copyContactBtn.type = 'button';
+  listen(copyContactBtn, 'click', () => {
+    callbacks.onCopyContact?.();
+  });
+  contactGroup.replaceChildren(contactLink, copyContactBtn);
+  contactRow.replaceChildren(contactLbl, contactGroup);
+
+  footer.replaceChildren(langRow, contactRow);
 
   drawer.replaceChildren(header, body, footer);
   rootElement.appendChild(drawer);

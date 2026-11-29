@@ -8,6 +8,7 @@ import {
   toggleGlasses,
   updateSimState,
 } from './state.js';
+import { CONTACT_EMAIL } from './i18n.js';
 import {
   TIME_OF_DAY_PRESETS,
   applyCustomProfile,
@@ -21,6 +22,24 @@ import {
 } from './personas.js';
 
 const CUSTOM_PROFILE_STORAGE_KEY = 'vuarbit.customProfile.v1';
+const LANGUAGE_STORAGE_KEY = 'vuarbit.language.v1';
+
+function loadSavedLanguage() {
+  try {
+    const raw = window.localStorage?.getItem(LANGUAGE_STORAGE_KEY);
+    return raw ? normalizeLanguage(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLanguageToStorage(lang) {
+  try {
+    window.localStorage?.setItem(LANGUAGE_STORAGE_KEY, normalizeLanguage(lang));
+  } catch {
+    // Ignore storage quota or private-browsing blocks
+  }
+}
 
 function loadSavedCustomProfile() {
   try {
@@ -107,27 +126,21 @@ async function loadWaveform() {
   }
 }
 
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
 async function init() {
   const canvas = document.getElementById('sim-canvas');
   const hudRoot = document.getElementById('hud-root');
   if (!canvas || !hudRoot) return;
 
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    powerPreference: 'high-performance',
-  });
-  // High-DPI realism rendering (1.75 DPR cap + 4x MSAA on OD render target eliminates jagged edges)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
-
   const state = createSimState();
+  state.sceneLoading = true;
+  const savedLang = loadSavedLanguage();
+  if (savedLang) {
+    state.language = savedLang;
+  }
   const urlCustom = decodeCustomProfileParams(window.location.search);
   if (urlCustom) {
     state.customProfile = {
@@ -145,32 +158,45 @@ async function init() {
       state.customProfile = savedCustom;
     }
   }
-  const initDprCap = computeAutoDprCap();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initDprCap));
-  renderer.setSize(window.innerWidth, window.innerHeight);
 
-  let waveformData;
-  let initialSceneFactory;
-  try {
-    [waveformData, initialSceneFactory] = await Promise.all([
-      loadWaveform(),
-      loadSceneFactory(state.sceneId),
-    ]);
-  } catch {
-    renderer.dispose();
-    return;
-  }
-  if (!initialSceneFactory) {
-    renderer.dispose();
-    return;
+  let renderer = null;
+  let sceneApi = null;
+  let optics = null;
+  let controls = null;
+  let audio = null;
+  let settings = null;
+  let hud = null;
+  let rafId = 0;
+  let disposed = false;
+
+  function applyLanguage(lang, persist = true) {
+    state.language = normalizeLanguage(lang);
+    document.documentElement.lang = state.language;
+    document.title = t(state.language, 'app.title');
+    if (persist) saveLanguageToStorage(state.language);
+    hud?.update(state);
+    settings?.sync(state);
   }
 
-  document.documentElement.lang = state.language;
-  let sceneApi = initialSceneFactory(renderer);
-  const optics = createOpticsRenderer(renderer, sceneApi.scene, waveformData);
-  const controls = createControls(canvas, state, sceneApi);
-  const audio = createTinnitusAudio();
-  const hud = createHud(hudRoot, state, {
+  function copyContactEmail() {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(CONTACT_EMAIL)
+        .then(() => hud.notify(t(state.language, 'toast.emailCopied')))
+        .catch(() => hud.notify(CONTACT_EMAIL));
+    } else {
+      hud.notify(CONTACT_EMAIL);
+    }
+  }
+
+  applyLanguage(state.language, false);
+  hud = createHud(hudRoot, state, {
+    onLanguageChange(lang) {
+      applyLanguage(lang);
+    },
+    onCopyContact() {
+      copyContactEmail();
+    },
     onSettingsToggle() {
       state.settingsOpen = !state.settingsOpen;
       if (state.settingsOpen) {
@@ -185,12 +211,97 @@ async function init() {
       toggleGlasses(state);
     },
     onSitToggle() {
-      controls.toggleSeatMode();
+      controls?.toggleSeatMode();
     },
     onMuteToggle() {
       state.muted = !state.muted;
     },
   });
+
+  const onResize = () => {
+    if (!renderer || !optics) return;
+    const dprCap = computeAutoDprCap();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    optics.resize(window.innerWidth, window.innerHeight);
+  };
+
+  window.addEventListener('pagehide', (e) => {
+    if (e.persisted) return;
+    disposed = true;
+    cancelAnimationFrame(rafId);
+    window.removeEventListener('resize', onResize);
+    controls?.dispose();
+    optics?.dispose();
+    sceneApi?.dispose?.();
+    audio?.dispose();
+    settings?.dispose();
+    hud?.dispose();
+    renderer?.dispose();
+  });
+
+  let waveformData;
+  let initialSceneFactory;
+  try {
+    [waveformData, initialSceneFactory] = await Promise.all([
+      loadWaveform(),
+      loadSceneFactory(state.sceneId),
+      nextPaint(),
+    ]);
+  } catch {
+    state.initError = true;
+    state.sceneLoading = false;
+    hud.update(state);
+    return;
+  }
+  if (disposed) return;
+  if (!initialSceneFactory) {
+    state.initError = true;
+    state.sceneLoading = false;
+    hud.update(state);
+    return;
+  }
+
+  try {
+    // High-DPI realism rendering (auto DPR cap + 4x MSAA on OD render target)
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, computeAutoDprCap()));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+
+    sceneApi = initialSceneFactory(renderer);
+    optics = createOpticsRenderer(renderer, sceneApi.scene, waveformData);
+    controls = createControls(canvas, state, sceneApi);
+    audio = createTinnitusAudio();
+    // Warm-compile shaders and render initial 3D frame behind welcome card before enabling start click
+    controls.update(0.016, optics.odCamera);
+    sceneApi.updateScene(0.016, state, optics.odCamera);
+    optics.render(0.016, state);
+  } catch {
+    controls?.dispose();
+    optics?.dispose();
+    sceneApi?.dispose?.();
+    audio?.dispose();
+    renderer?.dispose();
+    controls = null;
+    optics = null;
+    sceneApi = null;
+    audio = null;
+    renderer = null;
+    state.initError = true;
+    state.sceneLoading = false;
+    hud.update(state);
+    return;
+  }
 
   let sceneLoadSeq = 0;
 
@@ -225,20 +336,15 @@ async function init() {
     }
   }
 
-  const onResize = () => {
-    const dprCap = computeAutoDprCap();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    optics.resize(window.innerWidth, window.innerHeight);
-  };
-
-  const settings = createSettingsDrawer(hudRoot, state, {
+  settings = createSettingsDrawer(hudRoot, state, {
     onSceneChange(sceneId) {
       switchScene(sceneId);
     },
     onLanguageChange(lang) {
-      state.language = normalizeLanguage(lang);
-      document.documentElement.lang = state.language;
+      applyLanguage(lang);
+    },
+    onCopyContact() {
+      copyContactEmail();
     },
     onSelectPersona(id) {
       applyPersona(state, id);
@@ -315,6 +421,10 @@ async function init() {
     },
   });
 
+  state.sceneLoading = false;
+  hud.update(state);
+  settings.sync(state);
+
   const startAudioOnce = () => audio.start();
   window.addEventListener('pointerdown', startAudioOnce, { once: true });
   window.addEventListener('keydown', startAudioOnce, { once: true });
@@ -322,7 +432,6 @@ async function init() {
   window.addEventListener('resize', onResize);
 
   let lastTime = performance.now();
-  let rafId = 0;
 
   function frame(now) {
     rafId = requestAnimationFrame(frame);
@@ -339,18 +448,6 @@ async function init() {
   }
 
   rafId = requestAnimationFrame(frame);
-
-  window.addEventListener('beforeunload', () => {
-    cancelAnimationFrame(rafId);
-    window.removeEventListener('resize', onResize);
-    controls.dispose();
-    optics.dispose();
-    sceneApi.dispose?.();
-    audio.dispose();
-    settings.dispose();
-    hud.dispose();
-    renderer.dispose();
-  });
 }
 
 init();

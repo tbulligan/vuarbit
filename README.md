@@ -57,3 +57,7 @@ micromamba run -n vuarbit npm run build
 ## GitHub Pages Deployment
 
 `vite.config.js` configures `base: './'` so `dist/` serves cleanly from any subpath (including `https://<user>.github.io/vuarbit/`). Deploy the contents of `dist/` to GitHub Pages with no server-side dependencies.
+
+## Contact
+
+Vuarbit Support — [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)

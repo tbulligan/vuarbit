@@ -1,5 +1,5 @@
 import { getPersonaById, getSceneById, hasSuppressionMechanics, resolveIolGlassesOptics } from './personas.js';
-import { normalizeLanguage, t } from './i18n.js';
+import { CONTACT_DISPLAY, CONTACT_EMAIL, LANGUAGE_OPTIONS, normalizeLanguage, t } from './i18n.js';
 
 function makeEl(tag, className, text) {
   const el = document.createElement(tag);
@@ -42,6 +42,8 @@ function formatGlassesToast(state, lang) {
  */
 export function createHud(rootElement, initialState, callbacks = {}) {
   let entered = false;
+  let overlayBlocked = false;
+  let lastOverlayMode = null;
   let lastLang = null;
   let lastLegendKey = null;
   let lastTouchMode = null;
@@ -180,14 +182,58 @@ export function createHud(rootElement, initialState, callbacks = {}) {
 
   const overlay = makeEl('div', 'hud-overlay');
   const card = makeEl('div', 'hud-card');
+  const cardHeader = makeEl('div', 'hud-card-header');
   const cardTitle = makeEl('h1', null, 'Vuarbit');
+  const langBar = makeEl('div', 'hud-lang-bar');
+  langBar.setAttribute('role', 'group');
+  const langButtons = new Map();
+  for (const opt of LANGUAGE_OPTIONS) {
+    const btn = makeEl('button', 'hud-lang-btn', opt.value.toUpperCase());
+    btn.type = 'button';
+    btn.title = opt.label;
+    btn.setAttribute('data-lang', opt.value);
+    btn.setAttribute('aria-pressed', 'false');
+    langButtons.set(opt.value, btn);
+    langBar.appendChild(btn);
+  }
+  cardHeader.replaceChildren(cardTitle, langBar);
   const line1 = makeEl('p', null, '');
   const line2 = makeEl('p', null, '');
   const cta = makeEl('p', 'hud-cta', '');
-  card.replaceChildren(cardTitle, line1, line2, cta);
+  const cardFooter = makeEl('div', 'hud-card-footer');
+  const contactLabel = makeEl('span', 'hud-contact-label', '');
+  const contactLink = makeEl('a', 'hud-contact-link', CONTACT_EMAIL);
+  contactLink.href = `mailto:${CONTACT_EMAIL}`;
+  contactLink.title = CONTACT_DISPLAY;
+  const copyContactBtn = makeEl('button', 'settings-btn contact-copy-btn', '');
+  copyContactBtn.type = 'button';
+  cardFooter.replaceChildren(contactLabel, contactLink, copyContactBtn);
+  card.replaceChildren(cardHeader, line1, line2, cta, cardFooter);
   overlay.replaceChildren(card);
 
+  const onLangBarClick = (e) => {
+    e.stopPropagation();
+    const btn = e.target instanceof Element ? e.target.closest('[data-lang]') : null;
+    if (!btn) return;
+    const code = btn.getAttribute('data-lang');
+    if (code) callbacks.onLanguageChange?.(code);
+  };
+  const onCopyContactClick = (e) => {
+    e.stopPropagation();
+    callbacks.onCopyContact?.();
+  };
+  langBar.addEventListener('touchstart', stopBarEvent, { passive: true });
+  langBar.addEventListener('pointerdown', stopBarEvent);
+  langBar.addEventListener('mousedown', stopBarEvent);
+  langBar.addEventListener('click', onLangBarClick);
+  cardFooter.addEventListener('touchstart', stopBarEvent, { passive: true });
+  cardFooter.addEventListener('pointerdown', stopBarEvent);
+  cardFooter.addEventListener('mousedown', stopBarEvent);
+  cardFooter.addEventListener('click', stopBarEvent);
+  copyContactBtn.addEventListener('click', onCopyContactClick);
+
   const onOverlayClick = () => {
+    if (overlayBlocked) return;
     entered = true;
     overlay.classList.add('is-hidden');
     if (isTouch) return;
@@ -211,9 +257,16 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     comparePill.textContent = t(lang, 'hud.badge.compare');
     helpOpticsLine.textContent = t(lang, 'hud.help.optics');
     helpEnvLine.textContent = t(lang, 'hud.help.env');
+    langBar.setAttribute('aria-label', t(lang, 'settings.label.language'));
+    for (const [code, btn] of langButtons) {
+      const active = code === lang;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
     line1.textContent = t(lang, 'hud.overlay.line1');
     line2.textContent = t(lang, touchMode ? 'hud.overlay.line2Touch' : 'hud.overlay.line2');
-    cta.textContent = t(lang, touchMode ? 'hud.overlay.ctaTouch' : 'hud.overlay.cta');
+    contactLabel.textContent = t(lang, 'hud.overlay.contact');
+    copyContactBtn.textContent = t(lang, 'action.copy');
     mobileSettingsBtn.textContent = t(lang, 'hud.mobile.settings');
     mobileCompareBtn.textContent = t(lang, 'hud.mobile.compare');
   }
@@ -221,12 +274,33 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   function update(state) {
     isTouch = Boolean(state.isTouchDevice);
     const lang = normalizeLanguage(state.language);
+    const initError = Boolean(state.initError);
+    const initLoading = !entered && Boolean(state.sceneLoading);
+    overlayBlocked = initError || initLoading;
+    const overlayMode = initError ? 'error' : initLoading ? 'loading' : isTouch ? 'readyTouch' : 'ready';
     if (lang !== lastLang || isTouch !== lastTouchMode) {
       lastLang = lang;
       lastTouchMode = isTouch;
       lastLegendKey = null;
+      lastOverlayMode = null;
       updateStaticCopy(lang, isTouch);
       rootElement.classList.toggle('is-touch', isTouch);
+    }
+    if (overlayMode !== lastOverlayMode) {
+      lastOverlayMode = overlayMode;
+      const ctaKey =
+        overlayMode === 'error'
+          ? 'hud.overlay.loadError'
+          : overlayMode === 'loading'
+            ? 'hud.overlay.loading'
+            : overlayMode === 'readyTouch'
+              ? 'hud.overlay.ctaTouch'
+              : 'hud.overlay.cta';
+      cta.textContent = t(lang, ctaKey);
+      cta.classList.toggle('is-loading', overlayMode === 'loading');
+      cta.classList.toggle('is-error', overlayMode === 'error');
+      overlay.classList.toggle('is-loading', initLoading);
+      overlay.classList.toggle('is-error', initError);
     }
 
     if (state.pointerLocked) {
@@ -410,6 +484,15 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       toastTimer = null;
     }
     overlay.removeEventListener('click', onOverlayClick);
+    langBar.removeEventListener('touchstart', stopBarEvent);
+    langBar.removeEventListener('pointerdown', stopBarEvent);
+    langBar.removeEventListener('mousedown', stopBarEvent);
+    langBar.removeEventListener('click', onLangBarClick);
+    cardFooter.removeEventListener('touchstart', stopBarEvent);
+    cardFooter.removeEventListener('pointerdown', stopBarEvent);
+    cardFooter.removeEventListener('mousedown', stopBarEvent);
+    cardFooter.removeEventListener('click', stopBarEvent);
+    copyContactBtn.removeEventListener('click', onCopyContactClick);
     mutePill.removeEventListener('touchstart', stopBarEvent);
     mutePill.removeEventListener('pointerdown', stopBarEvent);
     mutePill.removeEventListener('mousedown', stopBarEvent);
