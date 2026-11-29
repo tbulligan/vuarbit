@@ -377,7 +377,7 @@ export const TRANSLATIONS = Object.freeze({
     'persona.presbyopia.short': 'Presbiopia',
     'persona.presbyopia.desc': 'Perdita di messa a fuoco da vicino: lontano nitido, testo vicino sfocato. Premi Z per lenti progressive.',
 
-    'hud.row.focus': 'Fuoco (F)',
+    'hud.row.focus': 'Concentrazione (F)',
     'hud.row.fatigue': 'Fatica',
     'hud.row.glassesPos': 'Occhiali',
     'hud.glasses.pinnedLabel': 'Fissi',
@@ -407,7 +407,7 @@ export const TRANSLATIONS = Object.freeze({
     'toast.emailCopied': 'Email copiata',
     'hud.help.moveFull': 'Movimento: WASD Cammina · E/Q/Rotella Inclina · X Siedi · G Prendi · Tasto dx Ruota',
     'hud.help.moveSeated': 'Abitacolo: Mouse Guarda · WASD Sposta · E/Q/Rotella Inclina',
-    'hud.help.optics': 'Ottica: Z Occhiali · Spazio/Shift Scorri · F Fuoco · R Riposa · V Confronta',
+    'hud.help.optics': 'Ottica: Z Occhiali · Spazio/Shift Scorri · F Concentrati · R Riposa · V Confronta',
     'hud.help.env': 'Scena: P Impostazioni · T Ora · L Luci · M Muto · H Aiuto · F11 Schermo intero',
     'hud.overlay.line1': 'Simulatore visivo e ottico in prima persona — avvio in afachia infantile (+13/+17 D) con 13 profili clinici e 3 scene.',
     'hud.overlay.line2': 'Esplora l’aula anni ’90, siediti al banco (X), avvicina o prendi oggetti (G/E) o premi P per profili e scene.',
