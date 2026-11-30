@@ -162,21 +162,21 @@ const occNear = computeOcclusionFromDistance(0.08);
 assert.ok(occFar > 0 && occFar < occMid && occMid < occNear && occNear < 1, 'occlusion ramp must be strictly monotonic in (0.06, 0.165)');
 assert.ok(Math.abs(occMid - 0.5) < 1e-6, `midpoint occlusion expected 0.5, got ${occMid}`);
 
-// 3. Validate src/state.js: computeDiplopiaOffsetDeg (-1.53 deg L / +0.31 deg U -> 1.0cm L / 0.2cm U @ 0.375m seated triangle)
+// 3. Validate src/state.js: computeDiplopiaOffsetDeg (-2.8 deg L / +0.3 deg U -> 1.8cm L / 0.2cm U @ 0.375m seated triangle)
 const metricFromDeg = (deg, distM) => Math.tan((Math.abs(deg) * Math.PI) / 180) * distM;
 const dipTriangle = computeDiplopiaOffsetDeg(0.375);
 const dipNear = computeDiplopiaOffsetDeg(0.10);
 const dipFar = computeDiplopiaOffsetDeg(3.75);
 
 assert.ok(dipTriangle.dxDeg < 0 && dipTriangle.dyDeg > 0, 'OS ghost must shift left (dx<0) and up (dy>0)');
-assert.ok(Math.abs(metricFromDeg(dipTriangle.dxDeg, 0.375) - 0.01) < 2e-4, '0.375m seated triangle horizontal offset expected ~1.0cm (2 squares)');
+assert.ok(Math.abs(metricFromDeg(dipTriangle.dxDeg, 0.375) - 0.0183) < 2e-4, '0.375m seated triangle horizontal offset expected ~1.8cm');
 assert.ok(Math.abs(metricFromDeg(dipTriangle.dyDeg, 0.375) - 0.002) < 2e-4, '0.375m seated triangle vertical offset expected ~0.2cm');
 assert.equal(dipNear.dxDeg, dipTriangle.dxDeg, 'angular horizontal diplopia must stay constant across depths');
 assert.equal(dipFar.dyDeg, dipTriangle.dyDeg, 'angular vertical diplopia must stay constant across depths');
 
 // Verify GLSL diplopia constants stay in sync with state.js
 const fragSrc = fs.readFileSync(new URL('../src/shaders/vision.frag.glsl', import.meta.url), 'utf8');
-for (const c of ['-1.53', '0.31']) {
+for (const c of ['-2.8', '0.3']) {
   assert.ok(fragSrc.includes(c), `vision.frag.glsl missing diplopia constant ${c}`);
 }
 
@@ -405,8 +405,8 @@ const expectedPersonas = {
     lensAxisDeg: 123,
     vodAcuity: 0.70,
     vosAcuity: 0.15,
-    diplopiaH: -1.53,
-    diplopiaV: 0.31,
+    diplopiaH: -2.8,
+    diplopiaV: 0.3,
     mlnScale: 1.0,
   },
   normal: { shortName: 'Normal Vision', lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, mlnScale: 0.0 },

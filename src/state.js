@@ -360,18 +360,18 @@ export function computeOcclusionFromDistance(distMeters) {
 /**
  * Compute diplopic angular offset (degrees) of amblyopic OS image relative to OD.
  * Constant angular offset (kept in sync with vision.frag.glsl):
- *  - Horizontal (left): -1.53 deg (~1.0cm / 2 workbook squares @ 0.375m seated triangle)
- *  - Vertical (up): +0.31 deg (~0.2cm @ 0.375m)
+ *  - Horizontal (left): -2.8 deg (~1.8cm / ~3.7 workbook squares @ 0.375m seated triangle)
+ *  - Vertical (up): +0.3 deg (~0.2cm @ 0.375m)
  */
 export function computeDiplopiaOffsetDeg(distMeters, settings) {
   void distMeters;
   if (settings && typeof settings === 'object') {
     return {
-      dxDeg: Number.isFinite(settings.diplopiaH) ? settings.diplopiaH : -1.53,
-      dyDeg: Number.isFinite(settings.diplopiaV) ? settings.diplopiaV : 0.31,
+      dxDeg: Number.isFinite(settings.diplopiaH) ? settings.diplopiaH : -2.8,
+      dyDeg: Number.isFinite(settings.diplopiaV) ? settings.diplopiaV : 0.3,
     };
   }
-  return { dxDeg: -1.53, dyDeg: 0.31 };
+  return { dxDeg: -2.8, dyDeg: 0.3 };
 }
 
 /**

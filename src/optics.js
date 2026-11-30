@@ -187,8 +187,8 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
     uAcuityBlurNonDom: { value: computeAcuityBlurUV(0.15) },
     uDiplopiaTan: {
       value: new THREE.Vector2(
-        Math.tan(THREE.MathUtils.degToRad(-1.53)),
-        Math.tan(THREE.MathUtils.degToRad(0.31)),
+        Math.tan(THREE.MathUtils.degToRad(-2.8)),
+        Math.tan(THREE.MathUtils.degToRad(0.3)),
       ),
     },
     uPhospheneScale: { value: 1.0 },
@@ -477,7 +477,8 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
       Math.tan(THREE.MathUtils.degToRad(dipDeg.dxDeg)),
       Math.tan(THREE.MathUtils.degToRad(dipDeg.dyDeg)),
     );
-    uniforms.uPhospheneScale.value = s.phosphenes ?? 1.0;
+    // Slider 100% = 2x raw flash gain (matches clinical reference)
+    uniforms.uPhospheneScale.value = (s.phosphenes ?? 1.0) * 2.0;
     uniforms.uFloaterScale.value = s.floaters ?? 1.0;
     uniforms.uGlaucoma.value = glaucoma;
     uniforms.uAmd.value = amd;

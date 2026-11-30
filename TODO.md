@@ -1,42 +1,54 @@
 # TODO — Vuarbit (Prioritized Roadmap)
 
-## P1 — Richer Scene Fidelity (Classroom & Desk Assets)
-- [x] Populate remaining classmates across the 4×2 + 4×3 desk grid.
-- [x] Upgrade procedural or low-poly glTF models and props (open backpack, school bell, coat rack, higher-detail classroom & desk items).
-- [x] Optional RMB drag to rotate held objects for close-up inspection.
-- [x] Optional subtle player head/torso shadow caster on desk/floor.
+## Completed
 
-## P2 — Persona & Visual Settings Menu (`P`)
-- [x] Safe DOM settings drawer (`P` key) separating **Presets** (`Profiles` & `Eye Conditions`) from custom clinical parameters (in-memory + `Reset`, `Compare (V)`, `Esc` close, pointer-lock gating).
-  - [x] Presets (12): `Vuarbit Frut` (childhood aphakia), `Normal Vision`, `Glaucoma`, `Wet AMD`, `Cataracts`, `Diabetic Retinopathy`, `Retinitis Pigmentosa`, `Ocular Albinism`, `Deuteranopia`, `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`.
-  - [x] Unified lens & refractive engine with auto-matched frames: `Aphakic Bifocal` (round amber), `Single-Vision` / `Bifocal` (modern dark rectangular), `Progressive` (slim titanium), `None`; depth-accurate Myopia/Presbyopia vergence CoC, directional Astigmatism + axis, `VOD`/`VOS` MAR acuity with Snellen readouts, dominant eye (`OD`/`OS`), diplopia H/V, nystagmus, phosphenes, floaters, tinnitus.
-  - [x] SoTA linear-HDR clinical conditions (0–100% calibrated through end-stage): Crabb (2013) glaucoma, retinal-locked Wet AMD, cataracts, Diabetic Retinopathy, Retinitis Pigmentosa, ocular albinism, Machado (2009) CVD (`Protan`/`Deutan`/`Tritan`).
-  - [x] Environment lighting presets: Time of Day (`T`: Sunny / Overcast / Dusk / Night) + Lights (`L`: ON / OFF) driving RP nyctalopia, pupil-dilated DoF/CoC & continuous HOA streaks, mesopic contrast loss (Glaucoma/AMD/DR), albinism/cataract glare, and area-luminance-gated scotopic rod shift.
-  - [x] Lightweight graphics DPR quality preset (`High 1.75x` / `Balanced 1.25x` / `Performance 1.0x`).
-  - [x] Optional Frame customization dropdown (shape & color) in Optics Details for users representing their own eyewear.
-  - [x] Live localization (`EN` / `IT` / `NL`) across Settings, telemetry HUD, overlay, and Help bar.
+### P1 — Richer Scene Fidelity (Classroom & Desk Assets)
+- [x] Populate classmates across the 4×2 + 4×3 desk grid.
+- [x] Upgrade procedural classroom & desk props (open backpack, school bell, coat rack, pickable pencil/eraser/case/ruler/sharpener).
+- [x] RMB drag to rotate held objects for close-up inspection.
+- [x] Subtle player head/torso shadow caster on desk/floor.
 
-## P3 — Second Scene: 1990s Optometry Exam Room (Diagnostic & Calibration)
+### P2 — Persona & Visual Settings Menu (`P`)
+- [x] Safe DOM settings drawer (`P` key) separating **Presets** (`Profiles` & `Eye Conditions`) from custom clinical parameters (`Reset`, `Compare (V)`, `Esc` close, pointer-lock gating).
+  - [x] Presets (13): `Vuarbit Frut` (childhood aphakia), `Vuarbit Grant` (adult pseudophakic IOL), `Normal Vision`, `Glaucoma`, `Wet AMD`, `Cataracts`, `Diabetic Retinopathy`, `Retinitis Pigmentosa`, `Ocular Albinism`, `Deuteranopia`, `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`.
+  - [x] Unified lens & refractive engine with customizable frames (`Auto` / shape & color): `Aphakic Bifocal`, `Pseudophakic IOL` (3-glasses cycle), `Single-Vision`, `Bifocal` D-segment, `Progressive`, `None`; depth-accurate Myopia/Presbyopia vergence CoC, directional Astigmatism + axis, `VOD`/`VOS` MAR acuity with Snellen readouts, dominant eye (`OD`/`OS`), diplopia H/V, nystagmus, phosphenes, floaters, tinnitus.
+  - [x] Linear-HDR clinical conditions (0–100% calibrated through end-stage): Crabb (2013) glaucoma, retinal-locked Wet AMD, cataracts, Diabetic Retinopathy, Retinitis Pigmentosa, ocular albinism, Machado (2009) CVD (`Protan`/`Deutan`/`Tritan`/`Achromatopsia`).
+  - [x] Environment lighting presets: Time of Day (`T`: Sunny / Overcast / Dusk / Night) + Lights (`L`: ON / OFF) driving RP nyctalopia, pupil-dilated DoF/CoC & HOA streaks, mesopic contrast loss, albinism/cataract glare, and scotopic rod shift.
+  - [x] Automatic DPR cap + single Custom profile save (`localStorage`) + diff-only URL sharing.
+  - [x] Streamlined HUD (Preset/Scene, Focus `F`, fatigue bar, glasses nose-slip slider + upward flick & left-hand grip, mute pill), welcome language bar, and live localization (`EN` / `IT` / `NL`).
+
+### P3 — Second Scene: 1990s Optometry Exam Room (Diagnostic & Calibration)
 - [x] Scene switcher architecture (`Classroom` ↔ `Car Passenger` ↔ `Exam Room`, extensible to later scenes).
-- [x] Compact 1990s Italian clinical exam room with angular-calibrated targets: 4 m backlit ETDRS/Snellen acuity chart + duochrome bar, Pelli-Robson contrast chart, Amsler grid (Wet AMD metamorphopsia), Machado-calibrated Ishihara plates (CVD), pickable near Jaeger/Amsler/Ishihara cards, and Settings-toggleable HDR point-light glare source.
-- [x] Validates MAR acuity and pathology calibration across all presets without breaking Classroom immersion.
+- [x] Compact 1990s Italian clinical exam room with angular-calibrated targets: 4 m backlit ETDRS/Snellen acuity chart + duochrome bar, Pelli-Robson contrast chart, Amsler grid, Machado-calibrated Ishihara plates, pickable near Jaeger/Amsler/Ishihara cards, and toggleable HDR point-light glare source.
 
-## P4 — Third Scene: Car Passenger (Friuli Road — Outdoor / Night & Daylight Motion)
-- [x] Seated 1990s LHD cabin camera (dashboard, 90s stereo/HVAC console, turning steering wheel & driver hands, windshield, side mirror/window) with head look & posture lean.
-- [x] Curving & rolling Friuli moraine road (`Udine → Fagagna → San Daniele del Friuli`, Julian Prealps horizon silhouette, coherent Italian signage & bend chevrons, Friulian farmhouses, varied oncoming traffic, wet-road speculars, HDR oncoming headlights/streetlights/taillights/setting sun).
-- [x] Unlocks outdoor clinical optics: aphakic `+13 D` ring scotoma ("jack-in-the-box" passing objects), bilateral OD/OS headlight starbursts & disability glare, RP nyctalopia (`L` rural unlit road), glaucoma/RP peripheral field loss in motion, and traffic-depth diplopia.
+### P4 — Third Scene: Car Passenger (Friuli Road — Outdoor / Night & Daylight Motion)
+- [x] Seated 1990s LHD cabin camera (dashboard, stereo/HVAC console, turning steering wheel & driver hands, windshield, side mirror/window) with head look & posture lean.
+- [x] Curving & rolling Friuli moraine road (`Udine → Fagagna → San Daniele del Friuli`, Julian Prealps silhouette, Italian signage & bend chevrons, farmhouses, oncoming traffic, wet-road speculars, HDR oncoming headlights/streetlights/taillights/setting sun).
+- [x] Outdoor clinical optics: aphakic `+13 D` ring scotoma, bilateral OD/OS headlight starbursts & disability glare, RP nyctalopia (`L` unlit road), peripheral field loss in motion, and traffic-depth diplopia.
 
-## P5 — Mobile Observer Mode, Code-Splitting & `Vuarbit Grant` (Adult IOL)
-- [x] Lean Mobile Observer Mode on touch devices: touch-drag look + compact action bar (`Settings`, `Compare`, `Glasses`, `Sit`) so phone visitors can immediately explore presets, Friuli Car, Exam Room, and seated Classroom without clunky FPS thumbsticks.
-- [x] Vite dynamic `import()` per-scene code-splitting so initial page load stays fast and lean (<500 kB) on mobile & desktop.
-- [x] `Vuarbit Grant` (adult in Friulian) persona + pseudophakic IOL optical profile (removes `+13 D` magnification/ring scotoma, adds fixed focal plane & mild IOL night halos/dysphotopsia — immediately testable in Friuli Car & Exam Room) + 3-glasses cycle (distance, intermediate, near).
+### P5 — Mobile Observer Mode, Code-Splitting & `Vuarbit Grant` (Adult IOL)
+- [x] Mobile Observer Mode on touch devices: touch-drag look + compact action bar (`Settings`, `Compare`, `Glasses`, `Sit`).
+- [x] Vite dynamic `import()` per-scene code-splitting for fast cold-start loads.
+- [x] `Vuarbit Grant` persona + pseudophakic IOL optical profile (fixed focal plane, mild IOL night halos/dysphotopsia) + 3-glasses cycle (distance, intermediate, near).
 
-## P6 — Fourth Scene: 1990s Home Study (Radiant CRT PC & Intermediate Distance)
-- Autobiographical 1990s bedroom/study desk completing the 90s Friuli quartet (`Classroom` · `Car Passenger` · `Home Study` · `Exam Room`): curved 15" beige CRT monitor running glowing high-contrast text (`0.65 m` intermediate dead zone), warm desk lamp, bookshelf, pickable floppy/book/comic (`0.25 m`), and evening Friuli window (`3.5 m`).
-- Unlocks radiant-screen optics impossible on paper: glowing light-on-dark halation, astigmatism/OS diplopia doubling glowing text lines, dark-room photopic screen vs scotopic room contrast, and `+13/+17 D` / presbyopia / IOL intermediate focus gap.
-- Optional 90s dash pickable in Car Passenger (folded Friuli road map or cassette J-card).
+---
 
-## P7 — Optional Guided Prompts, Extra Daily Scenes & WebXR VR
-- Lightweight, opt-in diegetic prompts (off by default, no arcade timers/scores) guiding first-time visitors through real failure modes (bifocal switch, ring scotoma, acuity/glare).
-- Candidate daily scenes if desired: 1990s Italian grocery aisle (shelf prices vs near labels) or dusk pedestrian crossing.
-- WebXR / stereo VR headset dual-eye rendering mode.
+## Next Up
+
+### P6 — Car Passenger Pickable: Flippable 1990s Comic Book
+- [ ] Add an anonymized 1990s Italian *fumetto* (comic book) resting on the passenger lap/dash, pickable with `G` and flippable across multiple illustrated spreads (e.g. `LMB` or page-flip key).
+- [ ] Showcases real-world near↔far switching in motion: reading small speech-balloon text at `~0.20–0.25 m` (bifocal `+17 D` lower segment, `Vuarbit Grant` reading glasses swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on paper.
+
+### P7 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Walking & Wayfinding)
+- [ ] Walkable (`WASD`) 1990s Italian town street (*via* / *piazza* edge) with sidewalks, curbs, zebra crosswalk, working red/amber/green traffic lights, parked cars, shopfronts, and passing pedestrians.
+- [ ] Bus stop shelter with close-up printed timetable (`0.25–0.40 m`) and approaching urban buses displaying illuminated route numbers (`15–30 m`) to spot and read before arrival.
+- [ ] Highest-impact daily-life low-vision scenario: distance wayfinding & route-number anxiety (aphakia/myopia/AMD/cataracts/nystagmus), curb/pedestrian peripheral hazards (glaucoma/RP tunnel vision & aphakic ring scotoma), CVD traffic-signal ambiguity, and dusk/night urban shopfront & headlight glare.
+
+### P8 — Fifth Scene: 1990s Home Study (Radiant CRT PC & Intermediate Distance)
+- [ ] Autobiographical 1990s bedroom/study desk: curved 15" beige CRT monitor displaying glowing high-contrast text (`0.65 m` intermediate dead zone), warm desk lamp, bookshelf, pickable floppy/book (`0.25 m`), and evening Friuli window (`3.5 m`).
+- [ ] Unlocks radiant-screen optics impossible on paper: glowing light-on-dark halation, astigmatism/OS diplopia doubling glowing text lines, dark-room photopic screen vs scotopic room contrast, and `+13/+17 D` / presbyopia / IOL intermediate focus gap.
+
+### P9 — Polish, Accessibility & Future Platforms
+- [ ] Optional touch tap-to-grab button in Mobile Observer Mode when aiming at a pickable.
+- [ ] Opt-in diegetic guided prompts (off by default, no timers/scores) walking first-time visitors through real failure modes (bifocal switch, ring scotoma, bus route reading, glare).
+- [ ] WebXR / stereo VR headset dual-eye rendering mode.

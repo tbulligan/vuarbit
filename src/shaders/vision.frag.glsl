@@ -60,7 +60,7 @@ uniform float uIolHalo;
 varying vec2 vUv;
 
 const float TAN_HALF_Y = 0.6008606; // tan(31 deg) for 62 deg OD camera
-// Default diplopia angular offset matching state.js: -1.53 deg L (~1.0cm / 2 squares @ 0.375m), +0.31 deg U (~0.2cm)
+// Default diplopia angular offset matching state.js: -2.8 deg L (~1.8cm @ 0.375m), +0.3 deg U (~0.2cm)
 
 float linearizeDepth(float d) {
   float ndc = d * 2.0 - 1.0;
