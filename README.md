@@ -1,39 +1,47 @@
 # Vuarbit
 
-First-person WebGL2 visual & auditory simulation of childhood bilateral aphakia, zero accommodation, manifest latent nystagmus (MLN), residual astigmatism/HOAs, binocular diplopia, coarse phosphenes, and high-frequency tinnitus inside a mid-1990s Italian middle-school classroom.
+Interactive first-person WebGL2 low-vision & optics simulator featuring 13 clinical presets, 3 interactive 3D scenes, customizable corrective lenses, and dynamic daylight-to-night lighting.
 
-## Clinical & Optical Model (Anonymized)
+## Origin
 
-- **Bilateral Aphakia & Executive Bifocal**:
-  - Upper distance half (`+13.0 D`): ~1.24x magnification, strong pincushion distortion, off-axis peripheral lens blur, high-plus eccentric chromatic dispersion ($\Delta = c \times D$), and a fixed focal plane at `3.8 m` (zero accommodation).
-  - Lower near half (`+17.0 D` / `+4.0 D` add, horizontal split with 1994 split-line image jump): tight zero-accommodation focal sweet spot around `0.22 m` (`~19–26 cm`) for the 0.5 cm dark-green squared workbook and held desk objects.
-  - Outside the warm amber translucent rims (or with glasses removed via `Z`), roving jack-in-the-box ring scotoma dead-band and heavy uncorrected `+13 D` blur.
-- **Residual Astigmatism & Corneal HOAs**: Directional blur along `123°` (OD) and `180°` (OS) with elongated astigmatic light streaks, spherical-aberration halos, asymmetric coma flare, and sunlit-window veiling glare.
-- **Diplopia & Visual Acuity (`VOD 0.7` / `VOS 0.15`)**: Dominant OD (`VOD 0.7` subtle softness & contrast rolloff with glasses, smooth quarter-res `+13 D` Gaussian blur without glasses) paired with a strictly-left (`-2.8°`, `~1.8 cm` / ~3.7 workbook squares seated) and up (`+0.3°`, `~0.2 cm`) OS image — crisper when Relaxed ("two sharp images"), softened and deprioritized in Focused mode while staying present, with on-demand stereo rendering when an obstacle covers the dominant eye.
-- **Manifest Latent Nystagmus (MLN) & Alexander's Law**: Decelerating slow-phase drift + fast corrective snap at `2.5 Hz` relaxed (`~20 beats / 8 s`), slowing to tight irregular beats (`~1.1 Hz` mean, `~9 beats / 8 s`) in Focused mode; panning toward the fast-phase side (right for OD) restores relaxed frequency and amplitude while panning left/vertical keeps focused frequency with relaxed amplitude; asymmetric monocular occlusion ramps gradually from `16.5 cm` down to `6 cm`.
-- **Eye-Before-Head Gaze, Prentice Prism & Nose-Slip**: Quick mouse glances lead with eye-in-head movement before head catch-up, sweeping the blurred frames, bifocal split line, ring scotoma, and Prentice's rule prism (`Δ = c × D`). Heavy `+13/+17 D` glasses slowly slide `0–14 mm` down the nose when craning/looking down and slip back when looking up (especially on a sharp upward flick); hold `Space` to slide them smoothly back up (and pin them steady at `0 mm`), and hold `Shift` to slide them down into a variable-focus `~10–22 cm` near loupe (making fine print like the eraser sleeve legible).
-- **Focused Mode (`F`) & Clinical Fatigue Reserve**: Starts in `Focused` (and resumes `Focused` after `R` Rest or `V` Compare) — effortful stillness + OD selection curbs MLN and softens OS competition while draining fatigue faster during near work, defocus, or occlusion; toggling `Focus` OFF lets strain ease slowly at calm distance while `R` Rest rapidly recovers.
-- **Full-FOV Floaters & Edge-Preserving Phosphenes**: Drifting vitreous floaters across the full field of view, plus warm gaze-dependent closed eyelids and luminous cortical photopsia flashes you "see beyond" on sharp text.
-- **Tinnitus**: Continuous `E7` (`2637.02 Hz`, panned right) + `C9` (`8372.02 Hz`, centered intracranially) dual sine tone rising gently with fatigue (closing eyes yields no instant drop; loudness eases only as fatigue recovers).
+Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, diplopia, and high-frequency tinnitus) to adult monofocal IOLs—calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print or trading mental fatigue to steady nystagmus. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
+
+## Scenes (3)
+
+- **1990s Classroom**: Walkable and seated Italian middle-school classroom with classmates, chalkboard, 0.5 cm squared workbook, and pickable/rotatable desk props (pencil, eraser, pencil case, ruler, sharpener).
+- **1990s Optometry Exam Room**: Angular-calibrated `4.0 m` backlit ETDRS/Snellen acuity chart with duochrome bar, Pelli-Robson contrast chart, Amsler grid, Machado-calibrated Ishihara plates, pickable near Jaeger/Amsler/Ishihara cards, and a toggleable HDR point-light glare source.
+- **Car Passenger (Friuli Road)**: Seated LHD cabin on a looping 2-lane rural road with wet-road speculars, passing signage, oncoming HDR headlights, taillights, streetlights, and daylight/dusk/night lighting for motion, peripheral field, glare, and nyctalopia testing.
+
+## Presets & Optical Engine
+
+- **Profiles (`Frut`, `Grant`, `Normal Vision`, + `Custom`)**:
+  - `Frut` (childhood bilateral aphakia): `+13/+17 D` amber executive bifocal with zero accommodation, pincushion magnification, ring scotoma, nose-slip near loupe (`Space`/`Shift`), residual astigmatism/HOAs, `OD 0.70 / OS 0.15` diplopia, MLN with Alexander's Law & Focus fatigue reserve, floaters, phosphenes, and dual-tone tinnitus.
+  - `Grant` (adult pseudophakic IOLs): Fixed focal plane with mild IOL night halos/positive dysphotopsia and a 3-glasses cycle (`Z`: Distance / Computer / Off-the-shelf Reading / Off).
+  - Single saved `Custom` profile (`localStorage`) with diff-only shareable URLs.
+- **Ocular Conditions (7, 0–100% linear-HDR calibrated)**:
+  - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus + disability glare), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
+- **Refraction & Unified Lens Engine**:
+  - `Myopia (-4 D)`, `Astigmatism`, and `Presbyopia` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
+- **Mobile & Localization**:
+  - Touch-device Mobile Observer Mode (touch-drag look + compact action bar) and live `EN` / `IT` / `NL` UI localization.
 
 ## Controls
 
 | Key / Input | Action |
 | --- | --- |
 | Click canvas | Lock cursor for mouse look & enable Web Audio |
-| `WASD` / Arrows | Walk (standing), pan torso over desk (seated), or move held object in view |
-| `E` / `Q` or Mouse Wheel | Lean forward/back (scroll up = lean in), or move held object closer / further (scroll down = pull closer, auto-centers onto right eye's reading section) |
-| `X` | Sit at front-left desk / stand up |
-| `G` | Grab / put down desk items (pencil, eraser, pencil case, ruler, sharpener) |
+| `WASD` / Arrows | Walk (standing), shift posture (seated), or move held object in view |
+| `E` / `Q` or Mouse Wheel | Lean forward/back (scroll up = lean in), or move held object closer/further |
+| `X` | Sit / stand (Classroom & Exam Room) |
+| `G` | Grab / put down desk or near-vision cards/props |
 | `RMB` drag | Rotate held object for close-up inspection |
-| `F` | Toggle `Focus` ON / OFF (starts ON, resumes after `R`/`V`; curbs MLN & softens OS competition) |
-| `Space` (hold) | Smoothly slide glasses up nose (`14–0 mm`, reverse of `Shift`) and pin them steady at `0 mm` |
-| `Shift` (hold) | Smoothly slide glasses down nose (`0–14 mm`) as a variable-focus `10–22 cm` aphakic near loupe |
-| `Z` | Toggle amber executive bifocal glasses ON / OFF |
-| `L` | Toggle ceiling fluorescent lights ON / OFF |
+| `F` | Toggle `Focus` ON / OFF (curbs MLN & softens OS competition at fatigue cost) |
+| `Space` / `Shift` (hold) | Slide aphakic glasses up (`Space`, pins at `0 mm`) or down (`Shift`, `0–14 mm` near loupe) |
+| `Z` | Toggle glasses ON / OFF (or cycle `Grant` Distance / Computer / Reading / Off) |
+| `L` | Toggle indoor ceiling lights or road streetlights ON / OFF |
 | `T` | Cycle Time of Day (Sunny / Overcast / Dusk / Night) |
-| `P` | Open / close Visual Settings & Presets drawer |
-| `R` | Close / rest eyes (opaque eyelids + diffuse bright glare; eases fatigue) |
+| `P` | Open / close Visual Settings, Presets & Scenes drawer |
+| `R` | Close / rest eyes (opaque eyelids; recovers fatigue) |
 | `V` | Toggle Normal Vision comparison mode (and reset fatigue) |
 | `M` | Mute / unmute tinnitus |
 | `H` | Toggle bottom-left Help keymap legend |
@@ -47,7 +55,7 @@ micromamba run -n vuarbit npm install
 micromamba run -n vuarbit npm run dev
 ```
 
-Build and run checks:
+Run checks and production build:
 
 ```bash
 micromamba run -n vuarbit npm test
@@ -56,8 +64,10 @@ micromamba run -n vuarbit npm run build
 
 ## GitHub Pages Deployment
 
-`vite.config.js` configures `base: './'` so `dist/` serves cleanly from any subpath (including `https://<user>.github.io/vuarbit/`). Deploy the contents of `dist/` to GitHub Pages with no server-side dependencies.
+`vite.config.js` configures `base: './'` so `dist/` serves cleanly from any subpath (including `https://<user>.github.io/vuarbit/`) with no server-side dependencies.
 
-## Contact
+## License & Contact
 
-Vuarbit Support — [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)
+Copyright © 2026 Tomaso Bulligan. Provided for personal, educational, and non-commercial use only — see [LICENSE](./LICENSE). Vuarbit is an educational and awareness simulator, not a medical or diagnostic device.
+
+Support, educational use, or commercial licensing: [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)

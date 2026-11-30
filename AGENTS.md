@@ -34,6 +34,6 @@
 
 ## Strict Rules
 
-1. **Privacy**: Everything in tracked files and UI is anonymized as **Vuarbit**. Never commit real names, clinic names, local filesystem paths, raw video recordings, or personal images.
+1. **Privacy**: Keep simulator UI and presets universal and anonymized under **Vuarbit** (no biography or personal identifiers in UI/presets). Author attribution (`Tomaso Bulligan`) and support email (`vuarbit@bulligan.com`) are allowed in `LICENSE`, `README.md`, and the support contact constant; never commit clinic/doctor names, medical records, local filesystem paths, raw video recordings, or personal images.
 2. **Security**: Strict CSP (`default-src 'self'; script-src 'self'; style-src 'self'; ...`). Build all HUD DOM strictly via `document.createElement`, `textContent`, and `replaceChildren`; disallow raw HTML injection or dynamic script evaluation.
 3. **Ponytail**: Keep implementations lean, readable, and single-purpose. Mark deliberate simplifications with `// shortcut: <limit>, <when to upgrade>`.
