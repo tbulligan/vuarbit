@@ -4,7 +4,7 @@ Interactive first-person WebGL2 low-vision & optics simulator featuring 13 clini
 
 ## Origin
 
-Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, diplopia, and high-frequency tinnitus) to adult monofocal IOLs—calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print or trading mental fatigue to steady nystagmus. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
+Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, and diplopia) to adult monofocal intraocular lenses (IOLs)—alongside fatigue-modulated high-frequency tinnitus, calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print, or spending mental effort—at the cost of fatigue—to steady nystagmus and dampen double vision. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
 
 ## Scenes (3)
 
@@ -15,8 +15,8 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 ## Presets & Optical Engine
 
 - **Profiles (`Frut`, `Grant`, `Normal Vision`, + `Custom`)**:
-  - `Frut` (childhood bilateral aphakia): `+13/+17 D` amber executive bifocal with zero accommodation, pincushion magnification, ring scotoma, nose-slip near loupe (`Space`/`Shift`), residual astigmatism/HOAs, `OD 0.70 / OS 0.15` diplopia, MLN with Alexander's Law & Focus fatigue reserve, floaters, phosphenes, and dual-tone tinnitus.
-  - `Grant` (adult pseudophakic IOLs): Fixed focal plane with mild IOL night halos/positive dysphotopsia and a 3-glasses cycle (`Z`: Distance / Computer / Off-the-shelf Reading / Off).
+  - `Frut` (childhood bilateral aphakia): `+13/+17 D` amber executive bifocal with zero accommodation, pincushion magnification, ring scotoma, nose-slip near loupe (`Space`/`Shift`), residual astigmatism and higher-order aberrations (glare, halos, light streaks), `OD 0.70 / OS 0.15` diplopia, MLN with Alexander's Law & Focus fatigue reserve, floaters, phosphenes, and dual-tone tinnitus (`M` to mute).
+  - `Grant` (adult pseudophakic IOLs): Fixed focal plane with mild IOL night halos/positive dysphotopsia, dual-tone tinnitus (`M` to mute), and a 3-glasses cycle (`Z`: Distance / Computer / Off-the-shelf Reading / Off).
   - Single saved `Custom` profile (`localStorage`) with diff-only shareable URLs.
 - **Ocular Conditions (7, 0–100% linear-HDR calibrated)**:
   - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus + disability glare), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).

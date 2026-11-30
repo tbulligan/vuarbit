@@ -6,6 +6,7 @@ import {
   JAEGER_ROWS,
   PELLI_ROBSON_TRIPLETS,
   SLOAN_GLYPHS,
+  getJaegerCopy,
   linearRgbToHex,
 } from './exam_calibration.js';
 
@@ -415,7 +416,8 @@ export function createIshiharaPanelTexture({ isHandheld = false } = {}) {
 /**
  * Handheld Near Jaeger Reading Card (11.5 cm x 18.0 cm, calibrated for 35 cm & bifocal near test).
  */
-export function createJaegerCardTexture(cardW = 0.115, cardH = 0.18) {
+export function createJaegerCardTexture(cardW = 0.115, cardH = 0.18, lang = 'en') {
+  const copy = getJaegerCopy(lang);
   const pxPerM = 9000; // 9 px/mm -> 1035 x 1620 px
   const w = Math.round(cardW * pxPerM);
   const h = Math.round(cardH * pxPerM);
@@ -435,16 +437,18 @@ export function createJaegerCardTexture(cardW = 0.115, cardH = 0.18) {
     ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('NEAR VISION CARD · JAEGER', cw * 0.5, 56);
+    ctx.fillText(copy.title, cw * 0.5, 56);
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('CALIBRATED FOR 35 cm (14 in) · BIFOCAL / PRESBYOPIA', cw * 0.5, 98);
+    ctx.fillText(copy.subtitle, cw * 0.5, 98);
 
     const padX = 56;
     const maxLineW = cw - padX * 2;
     let y = 172;
 
-    for (const row of JAEGER_ROWS) {
+    for (let idx = 0; idx < JAEGER_ROWS.length; idx += 1) {
+      const row = JAEGER_ROWS[idx];
+      const rowText = copy.rows[idx] || row.text;
       // Tag row (J10 / 2.5 M / 20/140)
       ctx.fillStyle = '#475569';
       ctx.font = 'bold 21px system-ui, -apple-system, sans-serif';
@@ -460,7 +464,7 @@ export function createJaegerCardTexture(cardW = 0.115, cardH = 0.18) {
       ctx.font = `${fontPx.toFixed(1)}px Georgia, "Times New Roman", serif`;
 
       // Simple greedy word wrap inside maxLineW
-      const words = row.text.split(' ');
+      const words = rowText.split(' ');
       let line = '';
       const lineStep = Math.max(fontPx * 1.32, 22);
       for (const word of words) {
@@ -494,7 +498,7 @@ export function createJaegerCardTexture(cardW = 0.115, cardH = 0.18) {
     ctx.fillStyle = '#475569';
     ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('NEAR SLOAN CHECK (2.0 M / 1.0 M / 0.5 M)', cw * 0.5, stripY);
+    ctx.fillText(copy.stripLabel, cw * 0.5, stripY);
 
     const checkSizesM = [0.00291, 0.001454, 0.000727];
     const checkWords = ['CDHKN', 'ORSVZ', 'NHCRD'];

@@ -349,7 +349,7 @@ export const PERSONAS = Object.freeze([
     defaultGlassesOn: true,
     name: 'Frut (Childhood Aphakia)',
     shortName: 'Frut',
-    description: 'Childhood bilateral aphakia (+13/+17 D amber executive bifocal), OD-dominant (0.70) with OS amblyopia (0.15) & diplopia, corneal astigmatism/HOAs (123°/180°), and manifest latent nystagmus (MLN).',
+    description: 'Childhood bilateral aphakia (+13/+17 D amber executive bifocal), OD-dominant (0.70) with OS amblyopia (0.15) & diplopia, corneal astigmatism & higher-order aberrations (123°/180°), manifest latent nystagmus (MLN), and tinnitus (M to mute).',
     settings: Object.freeze(createDefaultVisualSettings()),
   }),
   Object.freeze({
@@ -359,7 +359,7 @@ export const PERSONAS = Object.freeze([
     defaultGlassesSlot: 'distance',
     name: 'Grant (Adult Pseudophakic IOL)',
     shortName: 'Grant',
-    description: 'Adult monofocal pseudophakic IOLs (fixed focal plane, residual OD -1.00 / -2.00×123° · OS -1.75 / -1.50×180°, mild night halos), OD 0.70 / OS 0.15 acuity, diplopia & MLN. Press Z to cycle Distance / Computer / Off-the-shelf Reading / Off.',
+    description: 'Adult monofocal pseudophakic IOLs (fixed focal plane, residual OD -1.00 / -2.00×123° · OS -1.75 / -1.50×180°, mild night halos), OD 0.70 / OS 0.15 acuity, diplopia, MLN & tinnitus (M to mute). Press Z to cycle Distance / Computer / Off-the-shelf Reading / Off.',
     settings: Object.freeze(sanitizeVisualSettings({
       lensProfile: 'pseudophakic_iol',
       lensPowerD: -1.0,

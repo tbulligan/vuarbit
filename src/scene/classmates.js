@@ -182,23 +182,23 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
   return { group, headPivot, leftArm, rightArm, torso };
 }
 
-// 15 deterministic 1994 Italian 2ª Media student profiles (zero personal names)
+// 15 deterministic 1994 Friulian 2ª Media student profiles (authentic fair Alpine to warm olive-tanned tones; zero personal names)
 const STUDENT_PROFILES = [
   { shirt: '#4b739c', collar: '#dce4ec', pants: '#353e4a', hair: '#2c231c', skin: '#e1b594', hairStyle: 'short', scale: 0.99, yaw: -0.04, deskItem: 'closed_blue' },
-  { shirt: '#9c4146', collar: '#ece6da', pants: '#2f3d52', hair: '#4a3122', skin: '#e6be9e', hairStyle: 'ponytail', scale: 0.96, yaw: 0.05, deskItem: 'open_green' },
-  { shirt: '#3b6b58', collar: '#d9e3dc', pants: '#453e38', hair: '#1f1a17', skin: '#d9aa86', hairStyle: 'parted', scale: 1.01, yaw: -0.02, deskItem: 'open_blue' },
-  { shirt: '#c49038', collar: '#ede7d5', pants: '#2d3746', hair: '#6d4c33', skin: '#eac5a6', hairStyle: 'bob', scale: 0.95, yaw: 0.03, deskItem: 'open_red' },
-  { shirt: '#596387', collar: '#e2e5ee', pants: '#3b3b40', hair: '#2a211b', skin: '#dfb390', hairStyle: 'short', scale: 1.02, yaw: -0.06, deskItem: 'textbook_teal' },
+  { shirt: '#9c4146', collar: '#ece6da', pants: '#2f3d52', hair: '#4a3122', skin: '#f0d2bc', hairStyle: 'ponytail', scale: 0.96, yaw: 0.05, deskItem: 'open_green' },
+  { shirt: '#3b6b58', collar: '#d9e3dc', pants: '#453e38', hair: '#1f1a17', skin: '#c48f68', hairStyle: 'parted', scale: 1.01, yaw: -0.02, deskItem: 'open_blue' },
+  { shirt: '#c49038', collar: '#ede7d5', pants: '#2d3746', hair: '#6d4c33', skin: '#f2dac6', hairStyle: 'bob', scale: 0.95, yaw: 0.03, deskItem: 'open_red' },
+  { shirt: '#596387', collar: '#e2e5ee', pants: '#3b3b40', hair: '#2a211b', skin: '#d7a580', hairStyle: 'short', scale: 1.02, yaw: -0.06, deskItem: 'textbook_teal' },
   { shirt: '#b85c44', collar: '#efe8db', pants: '#364459', hair: '#7d5b3a', skin: '#ecc8aa', hairStyle: 'ponytail', scale: 0.97, yaw: 0.04, deskItem: 'open_yellow' },
-  { shirt: '#345e7d', collar: '#dfe6ec', pants: '#4d463f', hair: '#201b18', skin: '#d8a883', hairStyle: 'short', scale: 1.00, yaw: -0.03, deskItem: 'open_blue' },
+  { shirt: '#345e7d', collar: '#dfe6ec', pants: '#4d463f', hair: '#201b18', skin: '#b67f58', hairStyle: 'short', scale: 1.00, yaw: -0.03, deskItem: 'open_blue' },
   { shirt: '#735078', collar: '#ece3ee', pants: '#2f3742', hair: '#3b281e', skin: '#e3b898', hairStyle: 'bob', scale: 0.94, yaw: 0.06, deskItem: 'open_green' },
-  { shirt: '#4f7a5a', collar: '#e8ece2', pants: '#3a3f4a', hair: '#543b29', skin: '#e4ba98', hairStyle: 'parted', scale: 1.01, yaw: -0.05, deskItem: 'textbook_ochre' },
-  { shirt: '#85423d', collar: '#ebe3dc', pants: '#2c394d', hair: '#251e19', skin: '#ddb08b', hairStyle: 'short', scale: 0.98, yaw: 0.02, deskItem: 'open_red' },
-  { shirt: '#55758a', collar: '#e5ebf0', pants: '#443c35', hair: '#8c6a43', skin: '#edd0b4', hairStyle: 'ponytail', scale: 0.96, yaw: -0.04, deskItem: 'open_yellow' },
-  { shirt: '#a86b3a', collar: '#efe8dc', pants: '#2f3a47', hair: '#31231b', skin: '#e0b392', hairStyle: 'parted', scale: 1.02, yaw: 0.05, deskItem: 'closed_red' },
-  { shirt: '#3d5875', collar: '#e0e6ed', pants: '#3e3f45', hair: '#473022', skin: '#e5bc9c', hairStyle: 'bob', scale: 0.95, yaw: -0.03, deskItem: 'open_blue' },
-  { shirt: '#6a7846', collar: '#eaece1', pants: '#333d4b', hair: '#1e1916', skin: '#d6a682', hairStyle: 'short', scale: 1.00, yaw: 0.04, deskItem: 'textbook_navy' },
-  { shirt: '#9c4e66', collar: '#f0e5e9', pants: '#343c47', hair: '#5c3f2b', skin: '#e8c1a1', hairStyle: 'ponytail', scale: 0.97, yaw: -0.05, deskItem: 'open_green' },
+  { shirt: '#4f7a5a', collar: '#e8ece2', pants: '#3a3f4a', hair: '#543b29', skin: '#cfa07a', hairStyle: 'parted', scale: 1.01, yaw: -0.05, deskItem: 'textbook_ochre' },
+  { shirt: '#85423d', collar: '#ebe3dc', pants: '#2c394d', hair: '#251e19', skin: '#c9956f', hairStyle: 'short', scale: 0.98, yaw: 0.02, deskItem: 'open_red' },
+  { shirt: '#55758a', collar: '#e5ebf0', pants: '#443c35', hair: '#8c6a43', skin: '#f3dcc9', hairStyle: 'ponytail', scale: 0.96, yaw: -0.04, deskItem: 'open_yellow' },
+  { shirt: '#a86b3a', collar: '#efe8dc', pants: '#2f3a47', hair: '#31231b', skin: '#dcad89', hairStyle: 'parted', scale: 1.02, yaw: 0.05, deskItem: 'closed_red' },
+  { shirt: '#3d5875', collar: '#e0e6ed', pants: '#3e3f45', hair: '#473022', skin: '#e6be9e', hairStyle: 'bob', scale: 0.95, yaw: -0.03, deskItem: 'open_blue' },
+  { shirt: '#6a7846', collar: '#eaece1', pants: '#333d4b', hair: '#1e1916', skin: '#a9734d', hairStyle: 'short', scale: 1.00, yaw: 0.04, deskItem: 'textbook_navy' },
+  { shirt: '#9c4e66', collar: '#f0e5e9', pants: '#343c47', hair: '#5c3f2b', skin: '#e9c4a5', hairStyle: 'ponytail', scale: 0.97, yaw: -0.05, deskItem: 'open_green' },
 ];
 
 function createFallbackCanvasTex(width, height, drawFn) {

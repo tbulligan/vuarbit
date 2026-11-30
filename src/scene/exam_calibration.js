@@ -200,6 +200,48 @@ export const JAEGER_ROWS = Object.freeze(
 );
 
 /**
+ * Localized Jaeger near-reading prose (EN / IT / NL) so visitors test near legibility in their own language.
+ */
+export const JAEGER_COPY = Object.freeze({
+  en: Object.freeze({
+    title: 'NEAR VISION CARD · JAEGER',
+    subtitle: 'CALIBRATED FOR 35 cm (14 in) · BIFOCAL / PRESBYOPIA',
+    stripLabel: 'NEAR SLOAN CHECK (2.0 M / 1.0 M / 0.5 M)',
+    rows: Object.freeze(JAEGER_ROWS.map((r) => r.text)),
+  }),
+  it: Object.freeze({
+    title: 'TAVOLA DA VICINO · JAEGER',
+    subtitle: 'CALIBRATA A 35 cm · BIFOCALE / PRESBIOPIA',
+    stripLabel: 'CONTROLLO SLOAN DA VICINO (2,0 M / 1,0 M / 0,5 M)',
+    rows: Object.freeze([
+      'La luce del mattino riempie la stanza silenziosa.',
+      'Una messa a fuoco stabile da vicino richiede una buona correzione e luce.',
+      'Tieni questa scheda a 35 cm per valutare presbiopia, lenti bifocali e corridoi progressivi in luce normale.',
+      'Il testo da quotidiano verifica il comfort di lettura nella parte bassa della lente. Nota come piccole variazioni di distanza cambino la nitidezza senza accomodazione.',
+      'Etichette di farmaci e note a piè di pagina verificano precisione ottica da vicino, asse dell’astigmatismo residuo e sensibilità al contrasto a distanza di lettura.',
+      'Stampa clinica Jaeger più fine (0,4 M a 35 cm) per la calibrazione da vicino. Con bifocale afachica +17 D, avvicinare la scheda a 20 cm mette a fuoco il testo.',
+    ]),
+  }),
+  nl: Object.freeze({
+    title: 'LEESKAART NABIJ · JAEGER',
+    subtitle: 'GEKALIBREERD OP 35 cm · BIFOCAAL / PRESBYOPIE',
+    stripLabel: 'SLOAN-TEST NABIJ (2,0 M / 1,0 M / 0,5 M)',
+    rows: Object.freeze([
+      'Het ochtendlicht vult de stille kamer.',
+      'Scherp lezen van dichtbij vraagt de juiste sterkte en goed licht.',
+      'Houd deze kaart op 35 cm om presbyopie, bifocale segmenten en multifocale leescorridors bij normaal licht te testen.',
+      'Standaard krantentekst toetst het leescomfort door het onderste leesdeel. Merk op hoe kleine afstandsverschillen de scherpte beïnvloeden zonder accommodatie.',
+      'Bijsluiters en fijne voetnoten controleren de optische scherpte nabij, de as van restastigmatisme en de contrastgevoeligheid op leesafstand.',
+      'Fijnste klinische Jaeger-druk (0,4 M op 35 cm) voor nabij-kalibratie. Met +17 D afakische bifocale glazen brengt dichterbij houden op 20 cm de tekst scherp in beeld.',
+    ]),
+  }),
+});
+
+export function getJaegerCopy(lang = 'en') {
+  return JAEGER_COPY[lang] || JAEGER_COPY.en;
+}
+
+/**
  * Exact Machado (2009) linear-RGB CVD matrices (kept in strict sync with src/shaders/vision.frag.glsl).
  */
 export const MACHADO_CVD_MATRICES = Object.freeze({

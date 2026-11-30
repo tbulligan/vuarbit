@@ -668,6 +668,15 @@ vec3 sampleClosedEyelidGlare(vec2 baseUv, float angleSeed) {
   return glare / float(GTAPS);
 }
 
+// Minmod planar vergence (1/z) directional slope along a 2D UV step (exact on any tilted plane)
+float samplePlanarVergSlope(vec2 uv, float centerVerg, vec2 stepVec, float epsLen) {
+  float vL = 1.0 / max(linearizeDepth(texture2D(tDepthOD, clamp(uv - stepVec, vec2(0.001), vec2(0.999))).x), 0.02);
+  float vR = 1.0 / max(linearizeDepth(texture2D(tDepthOD, clamp(uv + stepVec, vec2(0.001), vec2(0.999))).x), 0.02);
+  float sL = (centerVerg - vL) / epsLen;
+  float sR = (vR - centerVerg) / epsLen;
+  return (sL * sR > 0.0) ? (abs(sL) < abs(sR) ? sL : sR) : 0.0;
+}
+
 void main() {
   vec2 px = vUv * uResolution;
   float noiseAngle = ign(px) * 6.2831853;
@@ -956,33 +965,74 @@ void main() {
       linOS *= (1.0 - mesopicPath * 0.48);
       vec3 colOS = linearToDisplay(linOS);
 
-      float lumaOD = dot(colOD, vec3(0.299, 0.587, 0.114));
       float lumaOS = dot(colOS, vec3(0.299, 0.587, 0.114));
       float osDarkMask = 1.0 - smoothstep(0.04, 0.28, dot(linOS, vec3(0.2126, 0.7152, 0.0722)));
       float osScotopic = smoothstep(0.20, 0.03, uAmbientLight) * osDarkMask * smoothstep(0.004, 0.06, lumaOS);
       colOS = mix(colOS, vec3(lumaOS) * vec3(0.88, 0.94, 1.06), osScotopic * 0.48);
       colOS = mix(colOS, vec3(lumaOS), 0.04) * 0.99;
 
+      // Levelt's contour-dominance & perspective-exact 3D foreground rivalry:
+      // - 1/z (vergence) is strictly affine on any tilted plane; extrapolating the background eye's local plane
+      //   detects real 3D foreground steps (even ~3% hanging coats) with zero false positives on sloped walls
+      // - OD foreground/contours against blank OS surround stay solid & anchored (no wall bleed across primary coat)
+      // - OS foreground/contours against blank OD surround read as a clear shifted image when Relaxed, suppressed when Focused
+      // - Overlapping conflicting contours show binocular rivalry/confusion instead of an artificially crisp core
+      vec3 odAreaDisp = linearToDisplay(areaOdLin);
+      vec3 osAreaDisp = linearToDisplay(sampleBlurEye(uvOS, uHasNonDomRT > 0.5));
+      float odStim = length(colOD - odAreaDisp);
+      float osStim = length(colOS - osAreaDisp);
+
+      float depthStepOD = 0.0;
+      float depthStepOS = 0.0;
+      if (uHasNonDomRT < 0.5) {
+        vec2 dipDelta = uvOS - uvOD;
+        float dipLen = length(dipDelta);
+        float epsLen = 0.004;
+        vec2 dipStep = dipLen > 1e-4 ? (dipDelta / dipLen) * epsLen : vec2(epsLen, 0.0);
+        float slopeOS = samplePlanarVergSlope(uvOS, osVerg, dipStep, epsLen);
+        float wallVergAtOD = osVerg - slopeOS * dipLen;
+        depthStepOD = (objVergence - wallVergAtOD) / max(objVergence, 0.01);
+
+        float slopeOD = samplePlanarVergSlope(uvOD, objVergence, dipStep, epsLen);
+        float wallVergAtOS = objVergence + slopeOD * dipLen;
+        depthStepOS = (osVerg - wallVergAtOS) / max(osVerg, 0.01);
+      } else {
+        float minDepth = max(min(depthOD, depthOS), 0.15);
+        depthStepOD = (depthOS - depthOD) / minDepth;
+        depthStepOS = (depthOD - depthOS) / minDepth;
+      }
+      float depthAdvOD = smoothstep(0.014, 0.036, depthStepOD);
+      float depthAdvOS = smoothstep(0.014, 0.036, depthStepOS);
+
+      float domAdv = clamp(max(0.0, odStim - osStim) * 3.4 + depthAdvOD * 0.95, 0.0, 1.0);
+      float nonDomAdv = clamp(max(0.0, osStim - odStim) * 3.4 + depthAdvOS * 0.95, 0.0, 1.0);
+
+      float colorDiff = length(colOD - colOS);
+      float overlapConflict = smoothstep(0.06, 0.24, min(odStim, osStim))
+        * smoothstep(0.08, 0.30, colorDiff) * (1.0 - focusClamped) * (1.0 - domBlocked) * nonDomOpen;
+      float rivalryPatch = sin(pFovea.x * 26.0 + uTime * 0.45) * cos(pFovea.y * 23.0 - uTime * 0.38);
+
       // Binocular rivalry & per-eye occlusion: covering non-dom removes ghost; genuine obstacle cover of dom switches to stereo OS
       float odNearSolid = smoothstep(0.95, 0.55, depthOD) * smoothstep(0.08, 0.25, depthOS - depthOD) * (1.0 - domBlocked);
 
-      // Relaxed shows two distinct images; Focused attentionally de-emphasizes the left fake image without erasing it
-      float baseOsBlend = mix(mix(0.44, 0.15, focusClamped), 0.92, domBlocked);
-      float osWeight = mix(baseOsBlend, 0.12, odNearSolid * 0.65) * nonDomOpen;
+      float neutralOs = mix(0.38, 0.12, focusClamped) + rivalryPatch * 0.12 * overlapConflict;
+      float domWinOs = mix(0.08, 0.03, focusClamped);
+      float nonDomWinOs = mix(0.72, 0.22, focusClamped);
+      float rivalryOs = mix(neutralOs, domWinOs, domAdv);
+      rivalryOs = mix(rivalryOs, nonDomWinOs, nonDomAdv * (1.0 - domAdv));
 
-      vec3 linMix = mix(colOD, colOS, osWeight);
-      vec3 localBgDisp = linearToDisplay(texture2D(tBlurOD, clamp(uvOD, vec2(0.003), vec2(0.997))).rgb);
-      float localBg = dot(localBgDisp, vec3(0.299, 0.587, 0.114));
+      // Only true HDR light sources (headlights/lamps) break through Focus suppression on dark backgrounds
+      float localBg = dot(odAreaDisp, vec3(0.299, 0.587, 0.114));
       float bgBright = smoothstep(0.32, 0.62, localBg);
-      vec3 rival = mix(max(colOD, colOS), min(colOD, colOS), bgBright);
-      float edgeStrength = smoothstep(0.03, 0.28, abs(lumaOS - lumaOD));
-      // Preserve crisp dark OD ink on bright paper; only true HDR light sources (headlights/lamps) break through Focus suppression on dark backgrounds
-      float odDarkInk = bgBright * smoothstep(0.06, 0.30, lumaOS - lumaOD) * (1.0 - domBlocked);
       float linLumaOS = dot(linOS, vec3(0.2126, 0.7152, 0.0722));
       float osGlareBreak = (1.0 - bgBright) * smoothstep(0.85, 2.20, linLumaOS) * mix(0.86, 0.58, focusClamped) * (1.0 - domBlocked);
-      float baseRivalMix = edgeStrength * mix(0.54, 0.10, focusClamped);
-      float rivalMix = max(max(baseRivalMix, odDarkInk * mix(0.55, 0.86, focusClamped)), osGlareBreak) * (1.0 - odNearSolid * 0.65) * nonDomOpen * (1.0 - domBlocked * 0.85);
-      col = mix(linMix, rival, rivalMix);
+      rivalryOs = max(rivalryOs, osGlareBreak);
+
+      float baseOsBlend = mix(rivalryOs, 0.92, domBlocked);
+      float osWeight = clamp(mix(baseOsBlend, 0.08, odNearSolid * 0.70) * nonDomOpen, 0.0, 0.96);
+
+      col = mix(colOD, colOS, osWeight);
+      col = mix(col, mix(odAreaDisp, osAreaDisp, 0.5), overlapConflict * 0.14);
     } else {
       col = colOD;
     }

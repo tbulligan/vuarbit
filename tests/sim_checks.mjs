@@ -47,6 +47,7 @@ import {
   ETDRS_ROWS,
   EXAM_VIEW_DISTANCE_M,
   ISHIHARA_PLATES,
+  JAEGER_COPY,
   JAEGER_ROWS,
   MACHADO_CVD_MATRICES,
   PELLI_ROBSON_TRIPLETS,
@@ -57,6 +58,7 @@ import {
   computeOptotypeHeightM,
   computePelliRobsonInkByte,
   computeWeberContrast,
+  getJaegerCopy,
   rgbDistance,
 } from '../src/scene/exam_calibration.js';
 import {
@@ -992,6 +994,7 @@ assert.ok(fragSrc.includes('max(isoBlurOS, (isoBlurOD + astBlurOD * 0.55) * (1.0
 assert.ok(fragSrc.includes('smoothstep(0.010, 0.022, isoBlurUV)'), 'heavyBlurMix must start >= 0.010 UV so VOS 0.15 and OTC readers never get swallowed by +13 D tBlurOD fog');
 assert.ok(fragSrc.includes('effAccAmp + residualAstigD * 0.5'), 'minus-cylinder astigmatism must include Conoid of Sturm best-focus band');
 assert.ok(fragSrc.includes('smoothstep(0.85, 2.20, linLumaOS)'), 'osGlareBreak must trigger only on true HDR lights, not SDR chalk/faces on dark backgrounds');
+assert.ok(fragSrc.includes('domAdv') && fragSrc.includes('nonDomAdv') && fragSrc.includes('samplePlanarVergSlope') && fragSrc.includes('(1.0 - domBlocked) * nonDomOpen'), 'diplopia must use Levelt contour-dominance, 2D planar-vergence foreground step & occlusion-gated overlap confusion');
 assert.ok(!fragSrc.includes('tunnelMask * 0.96'), 'RP dead outer retina must reach full 1.0 blackout so HDR lights never bleed through');
 assert.ok(fragSrc.includes('rpBorder') && fragSrc.includes('uCvdType < 3.5'), 'shader must include RP border photopsia and achromatopsia CVD');
 assert.ok(SETTING_SPECS.cvdType.values.includes('achromatopsia'), 'cvdType must support achromatopsia');
@@ -1134,6 +1137,11 @@ assert.equal(JAEGER_ROWS.length, 6);
 for (let i = 1; i < JAEGER_ROWS.length; i++) {
   assert.ok(JAEGER_ROWS[i].heightM < JAEGER_ROWS[i - 1].heightM, 'Jaeger print rows must strictly decrease J10->J1');
 }
+for (const lang of ['en', 'it', 'nl']) {
+  const copy = getJaegerCopy(lang);
+  assert.ok(copy && copy.title && copy.rows.length === JAEGER_ROWS.length, `Jaeger localized copy for ${lang} must cover all 6 rows`);
+}
+assert.equal(getJaegerCopy('unknown'), JAEGER_COPY.en, 'Unknown Jaeger language must fall back to English');
 
 // Machado (2009) matrix sync with vision.frag.glsl & Ishihara pseudoisochromatic confusion verification
 for (const coeff of ['0.367322', '0.152286', '1.255528', '0.691367']) {

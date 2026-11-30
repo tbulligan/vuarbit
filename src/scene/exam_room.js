@@ -817,16 +817,18 @@ export function createExamRoomScene(renderer = null) {
     };
   }
 
+  const jaegerCard = createPickableCard({
+    id: 'jaeger_card',
+    width: 0.115,
+    height: 0.18,
+    texture: createJaegerCardTexture(0.115, 0.18),
+    restPos: new THREE.Vector3(trayX - 0.15, trayTopY + 0.003, trayZ + 0.06),
+    rotY: -0.12,
+    defaultHoldZ: 0.35,
+  });
+
   const pickables = [
-    createPickableCard({
-      id: 'jaeger_card',
-      width: 0.115,
-      height: 0.18,
-      texture: createJaegerCardTexture(0.115, 0.18),
-      restPos: new THREE.Vector3(trayX - 0.15, trayTopY + 0.003, trayZ + 0.06),
-      rotY: -0.12,
-      defaultHoldZ: 0.35,
-    }),
+    jaegerCard,
     createPickableCard({
       id: 'amsler_card',
       width: 0.13,
@@ -871,6 +873,8 @@ export function createExamRoomScene(renderer = null) {
   let lastLightsOn = null;
   let lastGlareOn = null;
   let lastSkyTod = 'sunny';
+  let lastJaegerLang = 'en';
+  const jaegerFaceMat = jaegerCard.mesh.material[2];
   const artHemiSky = new THREE.Color('#eef4fb');
   const artHemiGround = new THREE.Color('#99a3ae');
   const raycaster = new THREE.Raycaster();
@@ -906,6 +910,14 @@ export function createExamRoomScene(renderer = null) {
     const lightsOn = state.lightsOn !== false;
     const glareOn = state.glareLightOn !== false;
     const todPreset = TIME_OF_DAY_PRESETS[todId];
+    const lang = state.language || 'en';
+    if (lang !== lastJaegerLang) {
+      lastJaegerLang = lang;
+      const prevTex = jaegerFaceMat.map;
+      jaegerFaceMat.map = createJaegerCardTexture(0.115, 0.18, lang);
+      jaegerFaceMat.needsUpdate = true;
+      prevTex?.dispose();
+    }
 
     if (todId !== lastTimeOfDay || lightsOn !== lastLightsOn) {
       lastTimeOfDay = todId;
