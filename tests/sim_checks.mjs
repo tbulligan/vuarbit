@@ -1105,7 +1105,7 @@ assert.ok(fragSrc.includes('conoidDir') && fragSrc.includes('powerErrorD'), 'sha
 assert.ok(fragSrc.includes('aphakicAxRad') && !fragSrc.includes('normalize(mix(vec2(cos(uAstigmatismAxisRad)'), 'aphakic axis blend must interpolate angle directly (zero NaN at 180 deg)');
 assert.ok(settingsSrc.includes("key === 'myopiaD' || key === 'presbyopiaD'"), 'settings must disable myopia/presbyopia sliders in aphakic_bifocal profile');
 const sceneUtilsSrc = fs.readFileSync(new URL('../src/scene/scene_utils.js', import.meta.url), 'utf8');
-assert.ok(sceneUtilsSrc.includes('evalHeldRay') && controlsSrc.includes('state.heldOffset.x * domSign < -0.005'), 'held occlusion must raycast held mesh for both eyes and preserve non-dominant side pull');
+assert.ok(sceneUtilsSrc.includes('evalHeldRay') && !controlsSrc.includes('target.x - state.heldOffset.x'), 'held occlusion must raycast held mesh for both eyes and Q/E must move strictly along Z without H/V yank');
 assert.ok(computeRoadLighting('sunny', true).fogFar < 114, 'car scene fog.far must stay inside mountainRing radius (114 m) to prevent asset pop-in');
 assert.ok(computeAmbientLight('night', true, 'car_passenger') < 0.20, 'car night with streetlights must stay genuinely dark (no indoor ceiling-lamp lux lift)');
 assert.equal(computeAmbientLight('sunny', true, 'car_passenger'), 1.0, 'car sunny daylight must reach full 1.0 outdoor ambient');
@@ -1422,6 +1422,40 @@ for (const relPath of Object.values(COMIC_ART_PATHS)) {
   assert.ok(fs.existsSync(assetPath), `missing comic raster asset public/${relPath}`);
   assert.ok(fs.statSync(assetPath).size > 4096, `comic raster asset public/${relPath} appears empty`);
 }
+assert.equal(t('en', 'comic.masthead.sub'), 'BORDERLAND TALES');
+assert.equal(t('it', 'comic.masthead.sub'), 'STORIE DI CONFINE');
+assert.equal(t('nl', 'comic.masthead.sub'), 'GRENSVERHALEN');
+
+// 14. Validate Hold-C heavy stenopeic squint & rapid fatigue drain (suppression + refractive personas)
+const stSquintMyopia = createSimState();
+applyPersona(stSquintMyopia, 'myopia');
+stSquintMyopia.glassesOn = false;
+stSquintMyopia.squinting = true;
+for (let i = 0; i < 60; i++) updateSimState(stSquintMyopia, 0.1);
+assert.ok(stSquintMyopia.squint > 0.9, `Hold-C manual squint must ramp near 1.0 (got ${stSquintMyopia.squint})`);
+assert.ok(stSquintMyopia.fatigue > 0.22, `Hold-C manual squint must build rapid fatigue even on non-suppression myopia (got ${stSquintMyopia.fatigue})`);
+const fatiguedLevel = stSquintMyopia.fatigue;
+stSquintMyopia.squinting = false;
+for (let i = 0; i < 40; i++) updateSimState(stSquintMyopia, 0.1);
+assert.ok(stSquintMyopia.squint < 0.05, 'releasing C must relax squint');
+assert.ok(stSquintMyopia.fatigue < fatiguedLevel - 0.05, 'releasing C on myopia must recover fatigue');
+const stSquintCrash = createSimState();
+stSquintCrash.fatigue = 0.96;
+stSquintCrash.squinting = true;
+for (let i = 0; i < 40; i++) updateSimState(stSquintCrash, 0.1);
+assert.ok(stSquintCrash.squint < 0.85 && stSquintCrash.squint > 0.65, `crashed fatigue must fade Hold-C squint strength (got ${stSquintCrash.squint})`);
+applyPersona(stSquintCrash, 'normal');
+assert.equal(stSquintCrash.squinting, false, 'applyPersona must clear held squinting flag');
+assert.ok(fragSrc.includes('slitAspect') && fragSrc.includes('nearReflex') && fragSrc.includes('slitOpen'), 'vision.frag.glsl must apply anisotropic horizontal-slit squint with near-reflex miosis');
+
+// 15. Validate SoTA comic/card handling invariants (cabin bounds, hinged flip leaf, paper foley, smooth grab/drop, torso-anchored exam cards)
+const comicBookSrc = fs.readFileSync(new URL('../src/scene/comic_book.js', import.meta.url), 'utf8');
+assert.ok(carSceneSrc.includes('worldBounds') && carSceneSrc.includes('heldSwayFn') && carSceneSrc.includes('seatAnchorPos'), 'Car Passenger must anchor held comic to seatPose with cabin worldBounds and road sway');
+assert.ok(sceneUtilsSrc.includes('worldBounds') && sceneUtilsSrc.includes('grabStartPos') && sceneUtilsSrc.includes('droppingEntry'), 'scene_utils must clamp worldBounds and smoothly animate grab/drop transitions');
+assert.ok(comicBookSrc.includes('flipLeafPivot') && comicBookSrc.includes('pendingAudioCue'), 'comic_book must animate a 3D hinged turning leaf and trigger paper-flip audio cue');
+assert.ok(audioSrc.includes('playPaperFlip') && audioSrc.includes('pendingAudioCue'), 'audio.js must synthesize procedural paper-flip foley on cue');
+assert.ok(!examSceneSrc.includes('anchorToHead: false'), 'Exam Room clinical near cards must stay head-anchored for exact OD/bifocal/Amsler foveal alignment');
+assert.equal(createSimState().pendingAudioCue, null);
 
 console.log(
   `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic assertions green.`

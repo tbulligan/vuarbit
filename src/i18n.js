@@ -214,7 +214,7 @@ export const TRANSLATIONS = Object.freeze({
     'toast.emailCopied': 'Email copied',
     'hud.help.moveFull': 'Move: WASD Walk/Adjust · E/Q/Wheel Lean · X Sit · G Grab · RMB Rotate',
     'hud.help.moveSeated': 'Cabin: Mouse Look · WASD Shift · E/Q/Wheel Lean · G Grab · LMB Flip · RMB Tilt',
-    'hud.help.optics': 'Optics: Z Glasses · Space/Shift Slide · F Focus · R Rest · V Compare',
+    'hud.help.optics': 'Optics: Z Glasses · Space/Shift Slide · C Squint · F Focus · R Rest · V Compare',
     'hud.help.env': 'Scene: P Settings · T Time · L Lights · M Mute · H Help · F11 Full',
     'hud.overlay.line1': 'Interactive first-person low-vision & optics simulator — 13 clinical presets, 3 scenes, and customizable corrective lenses.',
     'hud.overlay.line2': 'Explore the 1990s classroom, sit at the front-left desk (X), lean in or grab objects (G/E), or press P for presets & scenes.',
@@ -234,7 +234,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.reticle.flipPrev': '[LMB] Prev',
 
     // P7 Car Passenger 1990s comic book ("Dari Cjan — Aganis!")
-    'comic.masthead.sub': 'NIGHTMARE TALES',
+    'comic.masthead.sub': 'BORDERLAND TALES',
     'comic.masthead.meta': 'N. 14 · MONTHLY · L. 2.500',
     'comic.p1.c1': 'FRIULI. PAST MIDNIGHT.',
     'comic.p1.b1': 'AGAIN... THAT VOICE.',
@@ -432,7 +432,7 @@ export const TRANSLATIONS = Object.freeze({
     'toast.emailCopied': 'Email copiata',
     'hud.help.moveFull': 'Movimento: WASD Cammina · E/Q/Rotella Inclina · X Siedi · G Prendi · Tasto dx Ruota',
     'hud.help.moveSeated': 'Abitacolo: Mouse Guarda · WASD Sposta · E/Q/Rotella Inclina · G Prendi · Sx Sfoglia · Dx Ruota',
-    'hud.help.optics': 'Ottica: Z Occhiali · Spazio/Shift Scorri · F Concentrati · R Riposa · V Confronta',
+    'hud.help.optics': 'Ottica: Z Occhiali · Spazio/Shift Scorri · C Socchiudi · F Concentrati · R Riposa · V Confronta',
     'hud.help.env': 'Scena: P Impostazioni · T Ora · L Luci · M Muto · H Aiuto · F11 Schermo intero',
     'hud.overlay.line1': 'Simulatore visivo e ottico in prima persona — 13 profili clinici, 3 scene e lenti correttive personalizzabili.',
     'hud.overlay.line2': 'Esplora l’aula anni ’90, siediti al banco (X), avvicina o prendi oggetti (G/E) o premi P per profili e scene.',
@@ -451,7 +451,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.reticle.flipNext': '[Sx] Avanti',
     'hud.reticle.flipPrev': '[Sx] Indietro',
 
-    'comic.masthead.sub': "STORIE DELL'INCUBO",
+    'comic.masthead.sub': 'STORIE DI CONFINE',
     'comic.masthead.meta': 'N. 14 · MENSILE · L. 2.500',
     'comic.p1.c1': 'FRIULI. OLTRE MEZZANOTTE.',
     'comic.p1.b1': 'ANCORA... QUELLA VOCE.',
@@ -649,7 +649,7 @@ export const TRANSLATIONS = Object.freeze({
     'toast.emailCopied': 'E-mail gekopieerd',
     'hud.help.moveFull': 'Beweeg: WASD Lopen · E/Q/Wiel Leunen · X Zitten · G Pakken · Rechtsklik Draaien',
     'hud.help.moveSeated': 'Cabine: Muis Kijken · WASD Verschuiven · E/Q/Wiel Leunen · G Pak · Links Blader · Rechts Draai',
-    'hud.help.optics': 'Optiek: Z Bril · Spatie/Shift Schuiven · F Focus · R Rust · V Vergelijk',
+    'hud.help.optics': 'Optiek: Z Bril · Spatie/Shift Schuiven · C Knijp · F Focus · R Rust · V Vergelijk',
     'hud.help.env': 'Scène: P Instellingen · T Tijd · L Licht · M Stil · H Hulp · F11 Volledig',
     'hud.overlay.line1': 'Interactieve eerstepersoons slechtziendheids- en optieksimulator — 13 klinische profielen, 3 scènes en aanpasbare brillenglazen.',
     'hud.overlay.line2': 'Verken het klaslokaal uit de jaren ’90, ga zitten (X), pak voorwerpen op (G/E) of druk op P voor profielen en scènes.',
@@ -668,7 +668,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.reticle.flipNext': '[LMB] Volgende',
     'hud.reticle.flipPrev': '[LMB] Vorige',
 
-    'comic.masthead.sub': 'NACHTMERRIES',
+    'comic.masthead.sub': 'GRENSVERHALEN',
     'comic.masthead.meta': 'NR. 14 · MAANDELIJKS · L. 2.500',
     'comic.p1.c1': 'FRIULI. NA MIDDERNACHT.',
     'comic.p1.b1': 'WEER... DIE STEM.',

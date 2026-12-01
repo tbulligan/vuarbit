@@ -60,6 +60,53 @@ export function createTinnitusAudio() {
   let oscC9R = null;
   let started = false;
   let primed = false;
+  let paperNoiseBuf = null;
+
+  function ensurePaperNoiseBuffer() {
+    if (paperNoiseBuf || !ctx) return paperNoiseBuf;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.11));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Crisp high-passed newsprint texture noise (subtle one-pole difference)
+    let prev = 0;
+    for (let i = 0; i < len; i += 1) {
+      const w = Math.random() * 2 - 1;
+      data[i] = (w - prev * 0.65) * 0.7;
+      prev = w;
+    }
+    paperNoiseBuf = buf;
+    return paperNoiseBuf;
+  }
+
+  function playPaperFlip(direction = 1) {
+    if (!started || !ctx || ctx.state !== 'running') return;
+    const buf = ensurePaperNoiseBuffer();
+    if (!buf) return;
+    try {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.25;
+      filter.frequency.setValueAtTime(direction >= 0 ? 1550 : 2550, now);
+      filter.frequency.exponentialRampToValueAtTime(direction >= 0 ? 3100 : 1350, now + 0.095);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0005, now);
+      env.gain.linearRampToValueAtTime(0.055, now + 0.018);
+      env.gain.exponentialRampToValueAtTime(0.0004, now + 0.105);
+
+      src.connect(filter);
+      filter.connect(env);
+      env.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.11);
+    } catch {
+      // Ignore transient Web Audio scheduling errors
+    }
+  }
 
   function connectPanned(node, panVal) {
     if (typeof ctx.createStereoPanner === 'function') {
@@ -142,6 +189,13 @@ export function createTinnitusAudio() {
   }
 
   function update(state) {
+    if (state?.pendingAudioCue) {
+      const cue = state.pendingAudioCue;
+      state.pendingAudioCue = null;
+      if (!state.muted && (cue === 'page_next' || cue === 'page_prev')) {
+        playPaperFlip(cue === 'page_next' ? 1 : -1);
+      }
+    }
     if (!started || !ctx || !masterGain || ctx.state !== 'running') return;
     const targetGain = computeTinnitusGain(state);
     masterGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.24);
@@ -159,6 +213,7 @@ export function createTinnitusAudio() {
     }
     started = false;
     primed = false;
+    paperNoiseBuf = null;
     ctx = null;
     masterGain = null;
     gainE7 = null;
@@ -169,5 +224,5 @@ export function createTinnitusAudio() {
     oscC9R = null;
   }
 
-  return { start, isRunning, update, dispose };
+  return { start, isRunning, playPaperFlip, update, dispose };
 }

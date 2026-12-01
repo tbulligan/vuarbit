@@ -323,6 +323,7 @@ export function createSimState(env) {
     glassesSlidingDown: false,
     glassesHand: 0,
     glassesBounce: 0,
+    squinting: false,
     squint: 0,
     eyesClosed: false,
     eyelidClose: 0,
@@ -330,6 +331,7 @@ export function createSimState(env) {
     holding: null,
     heldOffset: computeHeldRestOffset(0.22, true),
     heldRot: { yaw: 0, pitch: 0 },
+    pendingAudioCue: null,
     occlOD: 0,
     occlOS: 0,
     occlusionLevel: 0,
@@ -552,74 +554,91 @@ export function updateSimState(state, dt) {
     if (Math.abs(state.glassesBounce) < 1e-4) state.glassesBounce = 0;
   }
 
-  // Reflex stenopeic squint when brute-forcing ultra-close held object (< 17 cm)
-  const targetSquint =
+  // Stenopeic squint: heavy manual Hold-C brute-force squint (fades slightly past decompensation) + mild auto-reflex < 17 cm
+  const manualSquint = !paused && !state.compareNormal && !state.eyesClosed && Boolean(state.squinting);
+  const autoSquint =
     !state.compareNormal &&
     !state.eyesClosed &&
     state.holding &&
     state.heldOffset &&
     state.heldOffset.z < 0.17
-      ? smoothstep(0.17, 0.085, state.heldOffset.z)
+      ? smoothstep(0.17, 0.085, state.heldOffset.z) * 0.62
       : 0;
-  const squintAlpha = 1 - Math.exp(-7 * step);
+  const decompPre = computeDecompensation(state.fatigue || 0);
+  const targetSquint = manualSquint ? clamp(1.0 - decompPre * 0.22, 0.65, 1.0) : autoSquint;
+  const squintAlpha = 1 - Math.exp(-(targetSquint > (state.squint || 0) ? 10 : 8) * step);
   state.squint = clamp((state.squint || 0) + (targetSquint - (state.squint || 0)) * squintAlpha, 0, 1);
 
   // Clinically calibrated central visual fatigue dynamics:
   // - Focus ON: comfortable at distance (~3 min to 60% prompt), faster during near work / defocus / occlusion (~50-65s).
+  // - Hold C (heavy stenopeic squint): rapid periocular/visual strain (~15-20s to 60%, ~25-30s to decompensation) across all personas.
   // - Focus OFF (Relaxed): stops draining under calm viewing and eases slowly toward 15% waking baseline.
   // - Rest (R, eyes closed): rapid recovery toward 5% (~7-8s).
   if (!paused) {
-    if (state.eyesClosed || !suppressionActive) {
+    if (state.eyesClosed) {
       const recovAlpha = 1 - Math.exp(-0.28 * step);
       state.fatigue = clamp(state.fatigue + (0.05 - state.fatigue) * recovAlpha, 0, 1);
     } else if (!state.compareNormal) {
-      const isAphakic = s.lensProfile === 'aphakic_bifocal';
-      const isIol = s.lensProfile === 'pseudophakic_iol';
-      const hasDip = Math.abs(s.diplopiaH || 0) >= 0.01 || Math.abs(s.diplopiaV || 0) >= 0.01;
-      const occlStrain = (s.mlnScale || 0) > 0.005 && state.occlusionLevel > 0.05 ? state.occlusionLevel : 0;
-
-      if (wantsFocus) {
-        let rate = 0.0028;
-        if ((isAphakic || isIol || hasDip) && state.focusDistM > 0 && state.focusDistM < 0.7) {
-          rate += 0.0052;
+      const squintDrain = manualSquint ? 0.034 : autoSquint > 0.05 ? 0.0045 * autoSquint : 0;
+      if (!suppressionActive) {
+        if (squintDrain > 0) {
+          state.fatigue = clamp(state.fatigue + squintDrain * step, 0, 1);
+        } else {
+          const recovAlpha = 1 - Math.exp(-0.18 * step);
+          state.fatigue = clamp(state.fatigue + (0.05 - state.fatigue) * recovAlpha, 0, 1);
         }
-        // Sub-15 cm binocular convergence mismatch strain (both eyes unoccluded, trying & failing to converge)
-        if ((isAphakic || isIol || hasDip) && state.focusDistM > 0 && state.focusDistM < 0.16 && state.occlOD < 0.25 && state.occlOS < 0.25) {
-          rate += 0.0030;
-        }
-        if (occlStrain > 0) {
-          rate += 0.0065 * occlStrain;
-        }
-        // Ocular albinism: steadying infantile nystagmus drains reserve faster during fine near reading & bright photophobia glare (sunglasses relieve glare strain)
-        const albLevel = clamp(s.albinism || 0, 0, 1);
-        if (albLevel > 0.05) {
-          if (state.focusDistM > 0 && state.focusDistM < 0.7) {
-            rate += 0.0038 * albLevel;
-          }
-          const sunRelief = s.lensProfile === 'sunglasses' && state.glassesOn ? 0.25 : 1.0;
-          const glareStrain = smoothstep(0.42, 0.92, state.eyelidLight || 0) * sunRelief;
-          rate += 0.0042 * albLevel * glareStrain;
-        }
-        if (isAphakic && !state.glassesOn) {
-          rate += 0.0045;
-        } else if (isIol && state.focusDistM > 0.02) {
-          const iol = resolveIolGlassesOptics(s, state.glassesSlot, state.glassesOn);
-          const objVerg = 1.0 / state.focusDistM;
-          const minF = iol.domNetFocusD;
-          const maxF = minF + iol.residualDomCylD * 0.5;
-          const iolDefocus = Math.max(0, minF - objVerg, objVerg - maxF) - 0.35;
-          if (iolDefocus > 0) {
-            rate += 0.0032 * clamp(iolDefocus / 2.0, 0, 1);
-          }
-        }
-        state.fatigue = clamp(state.fatigue + rate * step, 0, 1);
       } else {
-        const stressRate = (occlStrain > 0 ? 0.0028 * occlStrain : 0) + (isAphakic && !state.glassesOn ? 0.0014 : 0);
-        if (stressRate > 0) {
-          state.fatigue = clamp(state.fatigue + stressRate * step, 0, 1);
-        } else if (state.fatigue > 0.15) {
-          const calmAlpha = 1 - Math.exp(-0.045 * step);
-          state.fatigue = clamp(state.fatigue + (0.15 - state.fatigue) * calmAlpha, 0.15, 1);
+        const isAphakic = s.lensProfile === 'aphakic_bifocal';
+        const isIol = s.lensProfile === 'pseudophakic_iol';
+        const hasDip = Math.abs(s.diplopiaH || 0) >= 0.01 || Math.abs(s.diplopiaV || 0) >= 0.01;
+        const occlStrain = (s.mlnScale || 0) > 0.005 && state.occlusionLevel > 0.05 ? state.occlusionLevel : 0;
+
+        if (wantsFocus) {
+          let rate = 0.0028 + squintDrain;
+          if ((isAphakic || isIol || hasDip) && state.focusDistM > 0 && state.focusDistM < 0.7) {
+            rate += 0.0052;
+          }
+          // Sub-15 cm binocular convergence mismatch strain (both eyes unoccluded, trying & failing to converge)
+          if ((isAphakic || isIol || hasDip) && state.focusDistM > 0 && state.focusDistM < 0.16 && state.occlOD < 0.25 && state.occlOS < 0.25) {
+            rate += 0.0030;
+          }
+          if (occlStrain > 0) {
+            rate += 0.0065 * occlStrain;
+          }
+          // Ocular albinism: steadying infantile nystagmus drains reserve faster during fine near reading & bright photophobia glare (sunglasses relieve glare strain)
+          const albLevel = clamp(s.albinism || 0, 0, 1);
+          if (albLevel > 0.05) {
+            if (state.focusDistM > 0 && state.focusDistM < 0.7) {
+              rate += 0.0038 * albLevel;
+            }
+            const sunRelief = s.lensProfile === 'sunglasses' && state.glassesOn ? 0.25 : 1.0;
+            const glareStrain = smoothstep(0.42, 0.92, state.eyelidLight || 0) * sunRelief;
+            rate += 0.0042 * albLevel * glareStrain;
+          }
+          if (isAphakic && !state.glassesOn) {
+            rate += 0.0045;
+          } else if (isIol && state.focusDistM > 0.02) {
+            const iol = resolveIolGlassesOptics(s, state.glassesSlot, state.glassesOn);
+            const objVerg = 1.0 / state.focusDistM;
+            const minF = iol.domNetFocusD;
+            const maxF = minF + iol.residualDomCylD * 0.5;
+            const iolDefocus = Math.max(0, minF - objVerg, objVerg - maxF) - 0.35;
+            if (iolDefocus > 0) {
+              rate += 0.0032 * clamp(iolDefocus / 2.0, 0, 1);
+            }
+          }
+          state.fatigue = clamp(state.fatigue + rate * step, 0, 1);
+        } else {
+          const stressRate =
+            squintDrain +
+            (occlStrain > 0 ? 0.0028 * occlStrain : 0) +
+            (isAphakic && !state.glassesOn ? 0.0014 : 0);
+          if (stressRate > 0) {
+            state.fatigue = clamp(state.fatigue + stressRate * step, 0, 1);
+          } else if (state.fatigue > 0.15) {
+            const calmAlpha = 1 - Math.exp(-0.045 * step);
+            state.fatigue = clamp(state.fatigue + (0.15 - state.fatigue) * calmAlpha, 0.15, 1);
+          }
         }
       }
     }

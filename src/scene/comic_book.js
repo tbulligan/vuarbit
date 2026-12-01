@@ -20,7 +20,7 @@ import {
   stepComicPage,
 } from './comic_data.js';
 
-// shortcut: discrete 4-state Bonelli open/closed mesh swap with spring tilt pulse (no rigged cloth page-curl mesh)
+// shortcut: rigid 3D hinged turning leaf + procedural noise foley (no vertex-deforming cloth page-curl mesh)
 
 function resolveAssetUrl(relPath) {
   const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
@@ -546,8 +546,7 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
   const loadedImages = { cover: null, page1: null, page2: null, page3: null, page4: null };
   let activeLang = initialLang || 'en';
   let pageState = COMIC_STATE_FRONT;
-  let flipPulse = 0;
-  let flipDirSign = 1;
+  let flipAnim = null;
   let disposed = false;
 
   const paintAll = (lang) => {
@@ -695,36 +694,128 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     innerBackingMat
   );
   spineBridge.position.y = -0.0012;
-  openGroup.add(leftLeaf, rightLeaf, spineBridge);
+
+  // 3. Hinged 3D turning-page leaf pivoted at spine (sweeps 180 deg across all 4 reading states)
+  const flipFrontMat = new THREE.MeshStandardMaterial({
+    map: coverSurf.tex,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const flipBackMat = new THREE.MeshStandardMaterial({
+    map: pageSurfs[0].tex,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const flipLeafPivot = new THREE.Group();
+  flipLeafPivot.position.set(0, halfThick * 0.5 + 0.0012, 0);
+  flipLeafPivot.visible = false;
+
+  const flipFrontGeo = new THREE.PlaneGeometry(COMIC_PAGE_WIDTH_M, COMIC_PAGE_HEIGHT_M);
+  flipFrontGeo.rotateX(-Math.PI / 2);
+  flipFrontGeo.translate(COMIC_PAGE_WIDTH_M * 0.5, 0.0004, 0);
+  const flipFrontMesh = new THREE.Mesh(flipFrontGeo, flipFrontMat);
+  flipFrontMesh.receiveShadow = true;
+
+  const flipBackGeo = new THREE.PlaneGeometry(COMIC_PAGE_WIDTH_M, COMIC_PAGE_HEIGHT_M);
+  flipBackGeo.rotateX(-Math.PI / 2);
+  flipBackGeo.rotateZ(Math.PI);
+  flipBackGeo.translate(COMIC_PAGE_WIDTH_M * 0.5, -0.0004, 0);
+  const flipBackMesh = new THREE.Mesh(flipBackGeo, flipBackMat);
+  flipBackMesh.receiveShadow = true;
+
+  flipLeafPivot.add(flipFrontMesh, flipBackMesh);
+  openGroup.add(leftLeaf, rightLeaf, spineBridge, flipLeafPivot);
 
   const visualPivot = new THREE.Group();
   visualPivot.add(closedGroup, openGroup);
   root.add(visualPivot);
 
+  function setMatTex(mat, tex, glossy = false) {
+    mat.map = tex;
+    mat.roughness = glossy ? 0.36 : 0.92;
+    mat.needsUpdate = true;
+  }
+
   function applyPageState(nextState) {
     pageState = nextState;
+    flipAnim = null;
+    flipLeafPivot.visible = false;
+    openGroup.position.set(0, 0, 0);
+    leftLeaf.visible = true;
+    rightLeaf.visible = true;
     const open = isComicOpen(pageState);
     closedGroup.visible = !open;
     openGroup.visible = open;
     if (!open) {
       closedGroup.rotation.z = pageState === COMIC_STATE_BACK ? Math.PI : 0;
     } else if (pageState === COMIC_STATE_SPREAD_1) {
-      leftPageMat.map = pageSurfs[0].tex;
-      rightPageMat.map = pageSurfs[1].tex;
-      leftPageMat.needsUpdate = true;
-      rightPageMat.needsUpdate = true;
+      setMatTex(leftPageMat, pageSurfs[0].tex, false);
+      setMatTex(rightPageMat, pageSurfs[1].tex, false);
     } else if (pageState === COMIC_STATE_SPREAD_2) {
-      leftPageMat.map = pageSurfs[2].tex;
-      rightPageMat.map = pageSurfs[3].tex;
-      leftPageMat.needsUpdate = true;
-      rightPageMat.needsUpdate = true;
+      setMatTex(leftPageMat, pageSurfs[2].tex, false);
+      setMatTex(rightPageMat, pageSurfs[3].tex, false);
     }
+  }
+
+  function startFlipTransition(fromState, toState, duration = 0.30) {
+    const forward = toState > fromState;
+    const halfW = COMIC_PAGE_WIDTH_M * 0.5;
+    closedGroup.visible = false;
+    openGroup.visible = true;
+    flipLeafPivot.visible = true;
+
+    let startX = 0;
+    let endX = 0;
+    const pairKey = `${Math.min(fromState, toState)}-${Math.max(fromState, toState)}`;
+    if (pairKey === '0-1' || (fromState === COMIC_STATE_SPREAD_2 && toState === COMIC_STATE_FRONT)) {
+      // Front Cover <-> Open Spread: cover unfolds left or folds smoothly shut on drop
+      leftLeaf.visible = false;
+      rightLeaf.visible = true;
+      setMatTex(rightPageMat, fromState === COMIC_STATE_SPREAD_2 ? pageSurfs[3].tex : pageSurfs[1].tex, false);
+      setMatTex(flipFrontMat, coverSurf.tex, true);
+      setMatTex(flipBackMat, fromState === COMIC_STATE_SPREAD_2 ? pageSurfs[2].tex : pageSurfs[0].tex, false);
+      startX = forward ? -halfW : 0;
+      endX = forward ? 0 : -halfW;
+    } else if (pairKey === '1-2') {
+      // Spread 1 (pp. 1-2) <-> Spread 2 (pp. 3-4)
+      leftLeaf.visible = true;
+      rightLeaf.visible = true;
+      setMatTex(leftPageMat, pageSurfs[0].tex, false);
+      setMatTex(rightPageMat, pageSurfs[3].tex, false);
+      setMatTex(flipFrontMat, pageSurfs[1].tex, false);
+      setMatTex(flipBackMat, pageSurfs[2].tex, false);
+    } else {
+      // Spread 2 (pp. 3-4) <-> Back Cover
+      leftLeaf.visible = true;
+      rightLeaf.visible = false;
+      setMatTex(leftPageMat, pageSurfs[2].tex, false);
+      setMatTex(flipFrontMat, pageSurfs[3].tex, false);
+      setMatTex(flipBackMat, backSurf.tex, true);
+      startX = forward ? 0 : halfW;
+      endX = forward ? halfW : 0;
+    }
+
+    const startAngle = forward ? openAngleRad : Math.PI - openAngleRad;
+    const endAngle = forward ? Math.PI - openAngleRad : openAngleRad;
+    pageState = toState;
+    flipAnim = {
+      t: 0,
+      duration,
+      toState,
+      startAngle,
+      endAngle,
+      startX,
+      endX,
+    };
+    openGroup.position.x = startX;
+    flipLeafPivot.rotation.z = startAngle;
+    flipLeafPivot.position.y = halfThick * 0.5 + 0.0012;
   }
 
   const localHitScratch = new THREE.Vector3();
   function resolveHitSide(hit) {
     if (!hit) return null;
-    if (hit.object?.userData?.comicFlipSide) {
+    if (!flipAnim && hit.object?.userData?.comicFlipSide) {
       return hit.object.userData.comicFlipSide;
     }
     if (hit.point) {
@@ -740,26 +831,42 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     return side ? getComicFlipDirection(pageState, side) : null;
   }
 
-  function onPrimaryClick(hit) {
+  function onPrimaryClick(hit, simState) {
     const side = resolveHitSide(hit);
     if (!side) return false;
-    const next = stepComicPage(pageState, side);
-    if (next === pageState) return false;
-    flipDirSign = next > pageState ? 1 : -1;
-    flipPulse = 1.0;
-    applyPageState(next);
+    const prev = pageState;
+    const next = stepComicPage(prev, side);
+    if (next === prev) return false;
+    if (flipAnim) {
+      applyPageState(flipAnim.toState);
+    }
+    startFlipTransition(prev, next);
+    if (simState) {
+      simState.pendingAudioCue = next > prev ? 'page_next' : 'page_prev';
+    }
     return true;
   }
 
-  function onDrop() {
-    flipPulse = 0;
+  function onDrop(instant = false) {
     visualPivot.rotation.set(0, 0, 0);
-    if (pageState !== COMIC_STATE_FRONT) {
+    if (!instant && isComicOpen(pageState)) {
+      // Fold cover shut smoothly while comic glides back onto the dashboard
+      startFlipTransition(pageState, COMIC_STATE_FRONT, 0.24);
+    } else if (flipAnim || pageState !== COMIC_STATE_FRONT) {
       applyPageState(COMIC_STATE_FRONT);
     }
   }
 
-  const shadedMats = [coverFrontMat, coverBackMat, spineMat, edgeMat, leftPageMat, rightPageMat];
+  const shadedMats = [
+    coverFrontMat,
+    coverBackMat,
+    spineMat,
+    edgeMat,
+    leftPageMat,
+    rightPageMat,
+    flipFrontMat,
+    flipBackMat,
+  ];
   let lastShade = -1;
 
   function update(dt, lang, cabinShade = 1.0) {
@@ -775,12 +882,17 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
         m.color.setScalar(shade);
       }
     }
-    if (flipPulse > 0.001) {
-      flipPulse *= Math.exp(-16 * Math.min(dt || 0, 0.1));
-      if (flipPulse < 0.002) flipPulse = 0;
-      visualPivot.rotation.z = -flipDirSign * Math.sin(flipPulse * Math.PI) * 0.11;
-    } else if (visualPivot.rotation.z !== 0) {
-      visualPivot.rotation.z = 0;
+    if (flipAnim) {
+      const step = Math.min(dt || 0, 0.1);
+      flipAnim.t = Math.min(1, flipAnim.t + step / flipAnim.duration);
+      const u = flipAnim.t;
+      const k = u * u * (3 - 2 * u);
+      flipLeafPivot.rotation.z = flipAnim.startAngle + (flipAnim.endAngle - flipAnim.startAngle) * k;
+      flipLeafPivot.position.y = halfThick * 0.5 + 0.0012 + Math.sin(u * Math.PI) * 0.007;
+      openGroup.position.x = flipAnim.startX + (flipAnim.endX - flipAnim.startX) * k;
+      if (flipAnim.t >= 1) {
+        applyPageState(flipAnim.toState);
+      }
     }
   }
 
@@ -802,9 +914,10 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     halfDepth: 0.036,
     anchorToHead: false,
     defaultHoldX: 0.0,
-    defaultHoldY: -0.11,
-    defaultHoldZ: 0.27,
+    defaultHoldY: -0.10,
+    defaultHoldZ: 0.26,
     aphakicHoldZ: 0.23,
+    maxHoldZ: 0.40,
     getFlipSideForHit,
     onPrimaryClick,
     onDrop,

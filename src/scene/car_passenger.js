@@ -997,6 +997,7 @@ export function createCarPassengerScene(renderer = null) {
   let closestOncomingY = 0;
   let comicStreetPulse = 0;
   let comicHeadlightPulse = 0;
+  let lastSteerAng = 0;
   const forward = new THREE.Vector3();
   const sunWorldDir = new THREE.Vector3(-0.24, 0.20, -0.95).normalize();
   const toOncoming = new THREE.Vector3();
@@ -1005,6 +1006,22 @@ export function createCarPassengerScene(renderer = null) {
   const eyeTracker = createEyeOcclusionTracker({
     focusTargets,
     pickables,
+    seatAnchorPos: seatPose.position,
+    // Keep held comic strictly inside practical passenger-side reach (never invades driver/console, doorR, dash, roof, or lap)
+    worldBounds: {
+      minX: 0.10,
+      maxX: 0.665,
+      minY: 0.72,
+      maxY: 1.24,
+      minZ: -0.255,
+      maxZ: 0.22,
+    },
+    heldSwayFn: (_entry, st, out) => {
+      if (st?.settingsOpen) return;
+      out.x = Math.sin(simTime * 2.1) * 0.0008;
+      out.y = Math.sin(simTime * 5.8) * 0.0012 + Math.sin(simTime * 11.3) * 0.0005;
+      out.roll = -lastSteerAng * 0.012;
+    },
     heldTiltFn: () => comicTiltQuat,
     heldFocusMaxZ: 0.55,
     heldFocusMaxY: 0.16,
@@ -1124,12 +1141,13 @@ export function createCarPassengerScene(renderer = null) {
       const heading = computeRoadHeadingRad(travelDist);
       horizonPivot.rotation.y = heading;
       const steerAng = computeSteeringWheelAngle(travelDist);
+      lastSteerAng = steerAng;
       wheelPivot.rotation.z = steerAng;
       cabin.rotation.z = -steerAng * 0.022;
       cabin.updateMatrixWorld(true);
       comicRestAnchor.getWorldPosition(comicBook.pickable.restPosition);
       comicRestAnchor.getWorldQuaternion(comicBook.pickable.restQuaternion);
-      if (state.holding !== comicBook.pickable.id) {
+      if (state.holding !== comicBook.pickable.id && !eyeTracker.isTransitioning(comicBook.pickable.id)) {
         comicBook.root.position.copy(comicBook.pickable.restPosition);
         comicBook.root.quaternion.copy(comicBook.pickable.restQuaternion);
       }

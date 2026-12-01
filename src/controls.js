@@ -63,24 +63,26 @@ export function createControls(domElement, state, sceneApi) {
 
   applySceneInitialPose(activeSceneApi);
 
-  function placeBackHeldObject() {
+  function placeBackHeldObject(instant = false) {
     state.heldRot.yaw = 0;
     state.heldRot.pitch = 0;
     state.reticleFlipSide = null;
     if (!state.holding) return;
     const item = activeSceneApi.pickables.find((p) => p.id === state.holding);
     if (item) {
-      item.onDrop?.();
-      item.mesh.position.copy(item.restPosition);
-      item.mesh.quaternion.copy(item.restQuaternion);
-      item.mesh.updateMatrixWorld(true);
+      item.onDrop?.(instant);
+      if (instant) {
+        item.mesh.position.copy(item.restPosition);
+        item.mesh.quaternion.copy(item.restQuaternion);
+        item.mesh.updateMatrixWorld(true);
+      }
     }
     state.holding = null;
   }
 
   function setScene(nextSceneApi) {
     if (!nextSceneApi) return;
-    placeBackHeldObject();
+    placeBackHeldObject(true);
     activeSceneApi = nextSceneApi;
     colliders = activeSceneApi.colliders || [];
     bounds = activeSceneApi.bounds || DEFAULT_BOUNDS;
@@ -180,10 +182,10 @@ export function createControls(domElement, state, sceneApi) {
             ? chosen.aphakicHoldZ
             : Number.isFinite(chosen.defaultHoldZ)
               ? chosen.defaultHoldZ
-              : 0.27;
+              : 0.26;
         state.heldOffset = {
           x: Number.isFinite(chosen.defaultHoldX) ? chosen.defaultHoldX : 0,
-          y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.11,
+          y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.10,
           z: initZ,
         };
       } else {
@@ -210,7 +212,7 @@ export function createControls(domElement, state, sceneApi) {
       state.eyeYaw = 0;
       state.eyePitch = 0;
     } else {
-      placeBackHeldObject();
+      placeBackHeldObject(true);
       state.mode = 'standing';
       state.lean = 0;
       seatPanX = 0;
@@ -221,6 +223,26 @@ export function createControls(domElement, state, sceneApi) {
       state.eyeYaw = 0;
       state.eyePitch = 0;
     }
+  }
+
+  function applySeatedPan(fwdInput, strafeInput, step) {
+    if (state.mode !== 'seated' || (fwdInput === 0 && strafeInput === 0)) return;
+    forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+    right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+    moveDir
+      .set(0, 0, 0)
+      .addScaledVector(forward, fwdInput)
+      .addScaledVector(right, strafeInput);
+    if (moveDir.lengthSq() <= 1e-6) return;
+    const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
+    const leanScale = activeSceneApi.canStand === false ? 0.18 : 0.28;
+    const panSpeed = 0.34 - 0.14 * clamp(state.lean, 0, 1);
+    moveDir.normalize().multiplyScalar(panSpeed * step);
+    const fwdLean = state.lean * leanScale;
+    const fwdX = -Math.sin(state.yaw) * fwdLean;
+    const fwdZ = -Math.cos(state.yaw) * fwdLean;
+    seatPanX = clamp(seatPanX + moveDir.x, panBounds.minX - fwdX, panBounds.maxX - fwdX);
+    seatPanZ = clamp(seatPanZ + moveDir.z, panBounds.minZ - fwdZ, panBounds.maxZ - fwdZ);
   }
 
   function collidesAt(x, z) {
@@ -424,6 +446,7 @@ export function createControls(domElement, state, sceneApi) {
         wheelDeltaAccum = 0;
         state.glassesPinned = false;
         state.glassesSlidingDown = false;
+        state.squinting = false;
       } else if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
@@ -521,6 +544,7 @@ export function createControls(domElement, state, sceneApi) {
     activeTouchId = null;
     state.glassesPinned = false;
     state.glassesSlidingDown = false;
+    state.squinting = false;
   };
 
   domElement.addEventListener('click', onCanvasClick);
@@ -576,6 +600,7 @@ export function createControls(domElement, state, sceneApi) {
       activeTouchId = null;
     }
     const suppressed = Boolean(state.settingsOpen);
+    state.squinting = !suppressed && !state.eyesClosed && keys.has('KeyC');
     const fwdInput = suppressed
       ? 0
       : (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
@@ -605,46 +630,19 @@ export function createControls(domElement, state, sceneApi) {
       const zDist = clamp(state.heldOffset.z, 0.07, 0.50);
       const xySpeed = 0.68 * zDist;
       const zSpeed = 0.20 + 0.45 * zDist;
-      const cabinHeld = heldItem?.anchorToHead === false;
-      state.heldOffset.x = clamp(
-        state.heldOffset.x + strafeInput * xySpeed * step,
-        cabinHeld ? -0.24 : -0.22,
-        cabinHeld ? 0.24 : 0.22
-      );
-      state.heldOffset.y = clamp(
-        state.heldOffset.y + fwdInput * xySpeed * step,
-        cabinHeld ? -0.22 : -0.18,
-        cabinHeld ? 0.14 : 0.16
-      );
-      // Scroll down (wheelStep < 0) pulls held object closer; scroll up (wheelStep > 0) pushes it further away
-      const zDelta = (leanIn - leanOut) * zSpeed * step - wheelStep * (0.014 + 0.045 * zDist);
-      state.heldOffset.z = clamp(state.heldOffset.z - zDelta, minZ, 0.65);
 
-      // Moving object closer (E or scroll down) guides into reading sweet spot (centered for cabin-held book; dominant bifocal for small props)
-      if (zDelta > 0 && strafeInput === 0 && fwdInput === 0) {
-        const pullAlpha = 1 - Math.exp(-(leanIn > 0 ? 8.5 * step : Math.abs(wheelStep) * 0.48));
-        if (cabinHeld) {
-          const targetX = Number.isFinite(heldItem.defaultHoldX) ? heldItem.defaultHoldX : 0;
-          const targetY = Number.isFinite(heldItem.defaultHoldY) ? heldItem.defaultHoldY : -0.11;
-          state.heldOffset.x += (targetX - state.heldOffset.x) * pullAlpha;
-          state.heldOffset.y += (targetY - state.heldOffset.y) * pullAlpha;
-        } else {
-          const domSign = state.settings?.dominantEye === 'OS' ? -1 : 1;
-          if (state.heldOffset.x * domSign < -0.005) {
-            state.heldOffset.x += (-0.029 * domSign - state.heldOffset.x) * pullAlpha;
-            state.heldOffset.y += (0 - state.heldOffset.y) * pullAlpha;
-          } else {
-            const target = computeHeldRestOffset(
-              state.heldOffset.z,
-              state.glassesOn,
-              state.settings?.dominantEye,
-              state.glassesSlide
-            );
-            state.heldOffset.x += (target.x - state.heldOffset.x) * pullAlpha;
-            state.heldOffset.y += (target.y - state.heldOffset.y) * pullAlpha;
-          }
-        }
+      if (heldItem?.anchorToHead === false) {
+        // Option A (seat-anchored comic): WASD moves head/torso across pages identically to Classroom workbook; E/Q/Scroll sets reading distance
+        applySeatedPan(fwdInput, strafeInput, step);
+      } else {
+        state.heldOffset.x = clamp(state.heldOffset.x + strafeInput * xySpeed * step, -0.22, 0.22);
+        state.heldOffset.y = clamp(state.heldOffset.y + fwdInput * xySpeed * step, -0.18, 0.16);
       }
+
+      // Scroll down (wheelStep < 0) pulls held object closer; scroll up (wheelStep > 0) pushes it further away
+      const maxZ = Number.isFinite(heldItem?.maxHoldZ) ? heldItem.maxHoldZ : 0.65;
+      const zDelta = (leanIn - leanOut) * zSpeed * step - wheelStep * (0.014 + 0.045 * zDist);
+      state.heldOffset.z = clamp(state.heldOffset.z - zDelta, minZ, maxZ);
     } else {
       // Lean control via E/Q or mouse scroll wheel
       const leanDelta = (leanIn - leanOut) * 1.5 * step + wheelStep * 0.14;
@@ -652,7 +650,9 @@ export function createControls(domElement, state, sceneApi) {
         state.lean = clamp(state.lean + leanDelta, -0.25, 1.0);
       }
 
-      if (fwdInput !== 0 || strafeInput !== 0) {
+      if (state.mode === 'seated') {
+        applySeatedPan(fwdInput, strafeInput, step);
+      } else if (state.mode === 'standing' && (fwdInput !== 0 || strafeInput !== 0)) {
         forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
         right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
         moveDir
@@ -660,27 +660,14 @@ export function createControls(domElement, state, sceneApi) {
           .addScaledVector(forward, fwdInput)
           .addScaledVector(right, strafeInput);
         if (moveDir.lengthSq() > 1e-6) {
-          if (state.mode === 'seated') {
-            // Smooth full-workbook torso panning while craned over desk (clamped directly on combined pose -> zero windup!)
-            const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-            const leanScale = activeSceneApi.canStand === false ? 0.18 : 0.28;
-            const panSpeed = 0.34 - 0.14 * clamp(state.lean, 0, 1);
-            moveDir.normalize().multiplyScalar(panSpeed * step);
-            const fwdLean = state.lean * leanScale;
-            const fwdX = -Math.sin(state.yaw) * fwdLean;
-            const fwdZ = -Math.cos(state.yaw) * fwdLean;
-            seatPanX = clamp(seatPanX + moveDir.x, panBounds.minX - fwdX, panBounds.maxX - fwdX);
-            seatPanZ = clamp(seatPanZ + moveDir.z, panBounds.minZ - fwdZ, panBounds.maxZ - fwdZ);
-          } else if (state.mode === 'standing') {
-            moveDir.normalize().multiplyScalar(2.4 * step);
-            const nextX = standPos.x + moveDir.x;
-            if (!collidesAt(nextX, standPos.z)) {
-              standPos.x = nextX;
-            }
-            const nextZ = standPos.z + moveDir.z;
-            if (!collidesAt(standPos.x, nextZ)) {
-              standPos.z = nextZ;
-            }
+          moveDir.normalize().multiplyScalar(2.4 * step);
+          const nextX = standPos.x + moveDir.x;
+          if (!collidesAt(nextX, standPos.z)) {
+            standPos.x = nextX;
+          }
+          const nextZ = standPos.z + moveDir.z;
+          if (!collidesAt(standPos.x, nextZ)) {
+            standPos.z = nextZ;
           }
         }
       }

@@ -650,6 +650,7 @@ export function applyCustomProfile(state, profile) {
   state.glassesSlidingDown = false;
   state.glassesHand = 0;
   state.glassesBounce = 0;
+  state.squinting = false;
   state.squint = 0;
   state.glassesOn =
     state.settings.lensProfile === 'none'
@@ -697,6 +698,7 @@ export function applyPersona(state, personaId) {
   state.glassesSlidingDown = false;
   state.glassesHand = 0;
   state.glassesBounce = 0;
+  state.squinting = false;
   state.squint = 0;
   state.glassesOn =
     typeof persona.defaultGlassesOn === 'boolean'

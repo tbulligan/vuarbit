@@ -59,6 +59,9 @@ export function createEyeOcclusionTracker({
   pickables = [],
   surfaceBounds = null,
   surfaceLiftOffset = 0.012,
+  seatAnchorPos = null,
+  worldBounds = null,
+  heldSwayFn = null,
   heldTiltFn = null,
   heldFocusMaxZ = 0.45,
   heldFocusMaxY = 0.08,
@@ -72,6 +75,16 @@ export function createEyeOcclusionTracker({
   let cachedEnvOcclOD = 0;
   let cachedEnvOcclOS = 0;
 
+  // Smooth pickup / put-down interpolation state (zero-GC)
+  let prevHeldEntry = null;
+  let grabT = 1;
+  const grabStartPos = new THREE.Vector3();
+  const grabStartQuat = new THREE.Quaternion();
+  let droppingEntry = null;
+  let dropT = 1;
+  const dropStartPos = new THREE.Vector3();
+  const dropStartQuat = new THREE.Quaternion();
+
   const raycaster = new THREE.Raycaster();
   const eyeOD = new THREE.Vector3();
   const eyeOS = new THREE.Vector3();
@@ -79,60 +92,161 @@ export function createEyeOcclusionTracker({
   const localEyeOS = new THREE.Vector3(-0.029, 0, 0);
   const localHeld = new THREE.Vector3();
   const heldWorldPos = new THREE.Vector3();
+  const targetHeldQuat = new THREE.Quaternion();
+  const swayQuat = new THREE.Quaternion();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const swayOut = { x: 0, y: 0, roll: 0 };
   const toTarget = new THREE.Vector3();
   const heldBox = new THREE.Box3();
   const heldRotEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const heldRotQuat = new THREE.Quaternion();
 
+  const smoothEase = (u) => {
+    const t = Math.max(0, Math.min(1, u));
+    return t * t * (3 - 2 * t);
+  };
+
+  function isTransitioning(id) {
+    return Boolean(droppingEntry && droppingEntry.id === id && dropT < 1);
+  }
+
   function update(dt, state, camera, forward) {
+    const step = Math.min(dt || 0, 0.1);
     let heldEntry = null;
     if (pickables.length > 0 && state.holding) {
       heldEntry = pickables.find((p) => p.id === state.holding) || null;
-      if (heldEntry) {
-        const off = state.heldOffset;
-        heldRotEuler.set(state.heldRot?.pitch || 0, state.heldRot?.yaw || 0, 0, 'YXZ');
-        heldRotQuat.setFromEuler(heldRotEuler);
-        const baseTilt = heldTiltFn ? heldTiltFn(heldEntry) : null;
-        if (heldEntry.anchorToHead === false) {
-          // Hands-in-cabin anchor: fixed orientation facing passenger so mouse look scans pages & glances up at road freely
-          heldWorldPos.set(
-            camera.position.x + off.x,
-            camera.position.y + off.y,
-            camera.position.z - off.z
-          );
-          heldEntry.mesh.position.copy(heldWorldPos);
-          heldEntry.mesh.quaternion.copy(heldRotQuat);
-          if (baseTilt) heldEntry.mesh.quaternion.multiply(baseTilt);
-        } else {
-          localHeld.set(off.x, off.y, -off.z);
-          heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
-          heldEntry.mesh.position.copy(heldWorldPos);
-          heldEntry.mesh.quaternion.copy(camera.quaternion).multiply(heldRotQuat);
-          if (baseTilt) heldEntry.mesh.quaternion.multiply(baseTilt);
-        }
-        heldEntry.mesh.updateMatrixWorld(true);
+    }
 
-        if (surfaceBounds) {
-          heldBox.setFromObject(heldEntry.mesh);
-          const overSurface =
-            heldBox.max.x >= surfaceBounds.minX &&
-            heldBox.min.x <= surfaceBounds.maxX &&
-            heldBox.max.z >= surfaceBounds.minZ &&
-            heldBox.min.z <= surfaceBounds.maxZ;
-          const minSurfaceY = surfaceBounds.y + surfaceLiftOffset;
-          const reqLift = overSurface && heldBox.min.y < minSurfaceY ? minSurfaceY - heldBox.min.y : 0;
-          if (reqLift >= heldLiftY) {
-            heldLiftY = reqLift;
-          } else {
-            heldLiftY += (reqLift - heldLiftY) * (1 - Math.exp(-12 * Math.min(dt || 0, 0.1)));
-            if (Math.abs(heldLiftY - reqLift) < 1e-4) heldLiftY = reqLift;
-          }
-          if (heldLiftY > 0) {
-            heldWorldPos.y += heldLiftY;
-            heldEntry.mesh.position.copy(heldWorldPos);
-            heldEntry.mesh.updateMatrixWorld(true);
+    // Detect grab & drop transitions for tactile pickup / put-down ease
+    if (heldEntry && heldEntry !== prevHeldEntry) {
+      grabStartPos.copy(heldEntry.mesh.position);
+      grabStartQuat.copy(heldEntry.mesh.quaternion);
+      grabT = 0;
+      if (droppingEntry === heldEntry) {
+        droppingEntry = null;
+        dropT = 1;
+      }
+    } else if (!heldEntry && prevHeldEntry) {
+      if (prevHeldEntry.mesh.position.distanceToSquared(prevHeldEntry.restPosition) > 1e-6) {
+        droppingEntry = prevHeldEntry;
+        dropStartPos.copy(prevHeldEntry.mesh.position);
+        dropStartQuat.copy(prevHeldEntry.mesh.quaternion);
+        dropT = 0;
+      }
+    }
+    prevHeldEntry = heldEntry;
+
+    if (droppingEntry) {
+      dropT = Math.min(1, dropT + step / 0.34);
+      const k = smoothEase(dropT);
+      droppingEntry.mesh.position.lerpVectors(dropStartPos, droppingEntry.restPosition, k);
+      // Gentle natural lift arc so books/cards clear dashboard/tray edges smoothly when set down
+      droppingEntry.mesh.position.y += Math.sin(k * Math.PI) * 0.038;
+      droppingEntry.mesh.quaternion.slerpQuaternions(dropStartQuat, droppingEntry.restQuaternion, k);
+      droppingEntry.mesh.updateMatrixWorld(true);
+      if (dropT >= 1) {
+        droppingEntry = null;
+      }
+    }
+
+    if (heldEntry) {
+      const off = state.heldOffset;
+      heldRotEuler.set(state.heldRot?.pitch || 0, state.heldRot?.yaw || 0, 0, 'YXZ');
+      heldRotQuat.setFromEuler(heldRotEuler);
+      const baseTilt = heldTiltFn ? heldTiltFn(heldEntry) : null;
+      if (heldEntry.anchorToHead === false) {
+        // Seat-anchored hands (Option A): comic stays steady in passenger lap/hands while WASD moves head/torso across pages like Classroom workbook
+        const anchorOrigin = seatAnchorPos || camera.position;
+        heldWorldPos.set(anchorOrigin.x + off.x, anchorOrigin.y + off.y, anchorOrigin.z - off.z);
+        // Yield gently forward if head pans/leans right up to held comic and sync heldOffset.z (zero Q-key windup)
+        if (seatAnchorPos) {
+          const minEyeClearance = (state.glassesOn ? 0.052 : 0.044) + (heldEntry.halfDepth || 0.036);
+          const maxWorldZ = camera.position.z - minEyeClearance;
+          if (heldWorldPos.z > maxWorldZ) {
+            heldWorldPos.z = maxWorldZ;
+            off.z = Math.max(minEyeClearance, anchorOrigin.z - maxWorldZ);
           }
         }
+        targetHeldQuat.copy(heldRotQuat);
+        if (baseTilt) targetHeldQuat.multiply(baseTilt);
+      } else {
+        localHeld.set(off.x, off.y, -off.z);
+        heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
+        targetHeldQuat.copy(camera.quaternion).multiply(heldRotQuat);
+        if (baseTilt) targetHeldQuat.multiply(baseTilt);
+      }
+
+      if (heldSwayFn) {
+        swayOut.x = 0;
+        swayOut.y = 0;
+        swayOut.roll = 0;
+        heldSwayFn(heldEntry, state, swayOut);
+        heldWorldPos.x += swayOut.x;
+        heldWorldPos.y += swayOut.y;
+        if (Math.abs(swayOut.roll) > 1e-5) {
+          swayQuat.setFromAxisAngle(zAxis, swayOut.roll);
+          targetHeldQuat.premultiply(swayQuat);
+        }
+      }
+
+      heldEntry.mesh.position.copy(heldWorldPos);
+      heldEntry.mesh.quaternion.copy(targetHeldQuat);
+      heldEntry.mesh.updateMatrixWorld(true);
+
+      if (surfaceBounds) {
+        heldBox.setFromObject(heldEntry.mesh);
+        const overSurface =
+          heldBox.max.x >= surfaceBounds.minX &&
+          heldBox.min.x <= surfaceBounds.maxX &&
+          heldBox.max.z >= surfaceBounds.minZ &&
+          heldBox.min.z <= surfaceBounds.maxZ;
+        const minSurfaceY = surfaceBounds.y + surfaceLiftOffset;
+        const reqLift = overSurface && heldBox.min.y < minSurfaceY ? minSurfaceY - heldBox.min.y : 0;
+        if (reqLift >= heldLiftY) {
+          heldLiftY = reqLift;
+        } else {
+          heldLiftY += (reqLift - heldLiftY) * (1 - Math.exp(-12 * step));
+          if (Math.abs(heldLiftY - reqLift) < 1e-4) heldLiftY = reqLift;
+        }
+        if (heldLiftY > 0) {
+          heldWorldPos.y += heldLiftY;
+          heldEntry.mesh.position.copy(heldWorldPos);
+          heldEntry.mesh.updateMatrixWorld(true);
+        }
+      }
+
+      if (worldBounds) {
+        heldBox.setFromObject(heldEntry.mesh);
+        let dx = 0;
+        let dy = 0;
+        let dz = 0;
+        if (Number.isFinite(worldBounds.minX) && heldBox.min.x < worldBounds.minX) dx = worldBounds.minX - heldBox.min.x;
+        else if (Number.isFinite(worldBounds.maxX) && heldBox.max.x > worldBounds.maxX) dx = worldBounds.maxX - heldBox.max.x;
+        if (Number.isFinite(worldBounds.minY) && heldBox.min.y < worldBounds.minY) dy = worldBounds.minY - heldBox.min.y;
+        else if (Number.isFinite(worldBounds.maxY) && heldBox.max.y > worldBounds.maxY) dy = worldBounds.maxY - heldBox.max.y;
+        if (Number.isFinite(worldBounds.minZ) && heldBox.min.z < worldBounds.minZ) dz = worldBounds.minZ - heldBox.min.z;
+        else if (Number.isFinite(worldBounds.maxZ) && heldBox.max.z > worldBounds.maxZ) dz = worldBounds.maxZ - heldBox.max.z;
+        if (dx !== 0 || dy !== 0 || dz !== 0) {
+          heldWorldPos.x += dx;
+          heldWorldPos.y += dy;
+          heldWorldPos.z += dz;
+          heldEntry.mesh.position.copy(heldWorldPos);
+          heldEntry.mesh.updateMatrixWorld(true);
+          // Sync Z clamp back into state.heldOffset.z so E/Q never winds up against dash without drifting fixed seat X/Y
+          if (heldEntry.anchorToHead === false && state.heldOffset && dz !== 0) {
+            state.heldOffset.z = Math.max(0.08, state.heldOffset.z - dz);
+          }
+        }
+      }
+
+      if (grabT < 1) {
+        grabT = Math.min(1, grabT + step / 0.30);
+        const k = smoothEase(grabT);
+        heldEntry.mesh.position.lerpVectors(grabStartPos, heldWorldPos, k);
+        heldEntry.mesh.position.y += Math.sin(k * Math.PI) * 0.022;
+        heldEntry.mesh.quaternion.slerpQuaternions(grabStartQuat, targetHeldQuat, k);
+        heldEntry.mesh.updateMatrixWorld(true);
+        heldWorldPos.copy(heldEntry.mesh.position);
       }
     } else {
       heldLiftY = 0;
@@ -236,5 +350,5 @@ export function createEyeOcclusionTracker({
     }
   }
 
-  return { update };
+  return { update, isTransitioning };
 }

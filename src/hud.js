@@ -454,6 +454,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     const isClosed = state.eyelidClose > 0.8 || state.activeZone === 'closed';
     const focusActive = Boolean(state.focusing) && !isClosed;
     const fatiguePct = Math.round(Math.min(100, Math.max(0, (state.fatigue || 0) * 100)));
+    const showFatigue = !compareNow && (showSuppression || Boolean(state.squinting) || fatiguePct >= 10);
     const slideMm = Math.round(Math.min(14, Math.max(0, (state.glassesSlide || 0) * 14)));
     const pinnedNow = Boolean(state.glassesPinned);
     const slidingNow = Boolean(state.glassesSlidingDown);
@@ -463,7 +464,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       !compareNow &&
       !isClosed &&
       (slideMm >= 1 || pinnedNow || slidingNow);
-    const hudSig = `${lang}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${isClosed}|${focusActive}|${fatiguePct}|${showSlide}|${slideMm}|${pinnedNow}|${slidingNow}`;
+    const hudSig = `${lang}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${showSlide}|${slideMm}|${pinnedNow}|${slidingNow}`;
     if (hudSig === lastHudSig) return;
     lastHudSig = hudSig;
 
@@ -478,7 +479,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     }
 
     focusRow.classList.toggle('is-hidden', !showSuppression);
-    fatigueRow.classList.toggle('is-hidden', !showSuppression);
+    fatigueRow.classList.toggle('is-hidden', !showFatigue);
 
     if (showSuppression) {
       focusPill.textContent = isClosed
@@ -487,7 +488,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
           ? t(lang, 'settings.on')
           : t(lang, 'settings.off');
       focusPill.classList.toggle('is-on', focusActive);
+    }
 
+    if (showFatigue) {
       fatigueMeter.value = fatiguePct;
       const isHigh = fatiguePct >= 70;
       const isMid = fatiguePct >= 45 && !isHigh;

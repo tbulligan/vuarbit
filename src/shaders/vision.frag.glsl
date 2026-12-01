@@ -215,6 +215,7 @@ vec3 sampleOD(
   float centerDepth,
   float depthCocShare,
   float isoBlurUV,
+  vec2 slitAspect,
   float astBlurUV,
   vec2 astDir,
   float hoaStrength,
@@ -237,8 +238,9 @@ vec3 sampleOD(
     col.b = texture2D(tColorOD, clamp(baseUv - cOff, vec2(0.001), vec2(0.999))).b;
   }
 
-  // Smooth crossfade into pre-blurred quarter-res OD (sigma ~0.0139 UV) only above 0.010 UV so moderate acuity/OTC astigmatism never gets swallowed by +13 D fog
-  float heavyBlurMix = smoothstep(0.010, 0.022, isoBlurUV);
+  // Smooth crossfade into pre-blurred quarter-res OD (sigma ~0.0139 UV); dampen under horizontal slit so vertical detail survives
+  float slitPreserve = clamp((1.0 - slitAspect.y) * 2.0, 0.0, 1.0);
+  float heavyBlurMix = smoothstep(0.010, 0.022, isoBlurUV) * mix(1.0, 0.55, slitPreserve);
   float fineBlurUV = min(isoBlurUV, 0.012);
   float blurDrive = fineBlurUV + motionSmearUV;
 
@@ -251,7 +253,7 @@ vec3 sampleOD(
       float r = sqrt((fi + 0.5) / float(TAPS));
       float theta = fi * 2.39996323 + angleSeed;
       vec2 disk = vec2(cos(theta), sin(theta)) * r;
-      vec2 off = disk * fineBlurUV + astDir * (disk.x * astBlurUV) + perpDir * (disk.y * astBlurUV * 0.25) + vec2(disk.x * motionSmearUV, 0.0);
+      vec2 off = (disk * slitAspect) * fineBlurUV + astDir * (disk.x * astBlurUV) + perpDir * (disk.y * astBlurUV * 0.25) + vec2(disk.x * motionSmearUV, 0.0);
       vec2 tapUv = clamp(baseUv + off * invAspect, vec2(0.001), vec2(0.999));
       float w = 1.0;
       if (depthCocShare > 0.25 && fineBlurUV > 0.0028) {
@@ -879,11 +881,23 @@ void main() {
 
   if (uEyelidClose < 0.995) {
     float dimness = 1.0 - clamp(uAmbientLight, 0.0, 1.0);
-    // Pupil dilation in dim light widens blur CoC & tightens DoF; reflex stenopeic squint narrows aperture up close
-    float pupilScale = (1.0 + 0.45 * smoothstep(0.10, 0.92, dimness)) * (1.0 - 0.36 * clamp(uSquint, 0.0, 1.0));
-
+    float sq = clamp(uSquint, 0.0, 1.0);
     float depthOD = linearizeDepth(texture2D(tDepthOD, clamp(uvOD, vec2(0.001), vec2(0.999))).x);
     float objVergence = 1.0 / max(depthOD, 0.02);
+
+    // Real horizontal-slit squint + near-reflex pupillary miosis:
+    // - Eyelid squint narrows VERTICAL aperture strongly (-66%) while leaving HORIZONTAL aperture wide at distance (-18%),
+    //   preventing overpowered distance sharpening (e.g. +17 D near bifocal at 3.8 m stays horizontally blurred).
+    // - Near-reflex miosis (< 40 cm, strongest in bright light) shrinks iris diameter up close, aiding close-up brute-forcing.
+    float darkDilate = 1.0 + 0.45 * smoothstep(0.10, 0.92, dimness);
+    float brightFactor = smoothstep(0.05, 0.55, clamp(uAmbientLight, 0.0, 1.0));
+    float nearReflex = smoothstep(0.40, 0.10, depthOD) * (0.45 + 0.55 * brightFactor);
+    float miosisScale = 1.0 - nearReflex * (0.18 + 0.24 * sq);
+    float pupilH = max(0.38, darkDilate * (1.0 - 0.18 * sq) * miosisScale);
+    float pupilV = max(0.24, darkDilate * (1.0 - 0.66 * sq) * miosisScale);
+    float pupilScale = 0.5 * (pupilH + pupilV);
+    vec2 slitAspect = vec2(pupilH / max(pupilScale, 0.05), pupilV / max(pupilScale, 0.05));
+
     // Exact per-zone vertex-distance power shift (0..14 mm slip) + spherical lens-power error relative to +13 D emmetropic aphakia:
     // Distance +13 D -> up to +15.89 D (blurs blackboard); Near +17 D -> up to +22.31 D (pulls crisp focus to ~10 cm loupe!)
     float slideM = clamp(uGlassesSlide, 0.0, 1.0) * 0.014;
@@ -893,7 +907,9 @@ void main() {
     float powerErrorD = isAphakic * inLens * (uLensPowerD - 13.0);
     float nearTargetFocus = 1.0 / max(0.35, 0.5454545 + uNearAddD);
     float targetVergence = mix(1.0 / 3.8, 1.0 / nearTargetFocus, inBifocal) + slideErrorD + powerErrorD;
-    float dofTolerance = mix(0.30, 0.72, inBifocal) / pupilScale;
+    // Use sqrt(pupilScale) for DoF deadzone so horizontal slit never grants unrealistic +2 D free focus at distance
+    float dofScale = sqrt(max(pupilScale, 0.25));
+    float dofTolerance = mix(0.30, 0.72, inBifocal) / dofScale;
     float aphakicCocD = isAphakic * max(0.0, abs(objVergence - targetVergence) - dofTolerance);
 
     // Real Jackson cross-cylinder vector subtraction: eye astigmatism minus toric lens correction (mismatched axis induces oblique astigmatism!)
@@ -907,7 +923,7 @@ void main() {
     // Over-minus (minFocusD < 0) lacks near convergence cue; involuntary hyperopic compensation caps ~1.5 D
     // Minus-cylinder Conoid of Sturm extends best-focus band up to +0.5*residualAstigD (circle of least confusion)
     float accAmp = isIol > 0.5 ? 0.0 : max(0.25, 5.5 - uPresbyopiaD * 1.38);
-    float refDofTol = (isIol > 0.5 ? 0.28 : 0.22) / pupilScale;
+    float refDofTol = (isIol > 0.5 ? 0.28 : 0.22) / dofScale;
     float minFocusD = uMyopiaD + effModernD;
     float effAccAmp = mix(accAmp, min(accAmp, 1.5), smoothstep(0.0, -1.0, minFocusD));
     float maxFocusD = minFocusD + effAccAmp + residualAstigD * 0.5;
@@ -932,10 +948,12 @@ void main() {
     baseAcuityBlur = max(baseAcuityBlur, uAlbinism * 0.0032);
     baseAcuityBlur += uCataract * 0.0095 + refBlur + residualAstigD * (0.00035 + 0.00045 * (1.0 - conoidAniso)) * pupilScale + palSwim * 0.0048;
     float periphBlur = isAphakic * inLens * periphFactor * periphFactor * 0.0055 * absPowerRatio;
-    float aphakicCocBlur = aphakicCocD * 0.0060 * absPowerRatio;
+    // Scale aphakic CoC once by pupilScale (no double-counting); slitAspect sharpens vertically while preserving horizontal blur
+    float aphakicCocBlur = aphakicCocD * 0.0060 * absPowerRatio * pupilScale;
     float depthCocBlur = aphakicCocBlur + refBlur;
     float correctedBlur = clamp(baseAcuityBlur + periphBlur + aphakicCocBlur, 0.0, 0.038);
-    float aphakicBlur = isAphakic * 0.044;
+    // Bare aphakic +13 D blur shrinks modestly under heavy squint + near miosis (shapes clearer, fine print still unreadable)
+    float aphakicBlur = isAphakic * mix(0.044, 0.026, sq * (0.45 + 0.55 * nearReflex));
     float inCorrection = mix(1.0, inLens, isAphakic);
     float isoBlurOD = mix(aphakicBlur, correctedBlur, inCorrection);
     float depthCocShare = inCorrection * clamp(depthCocBlur / max(isoBlurOD, 0.0005), 0.0, 1.0);
@@ -945,7 +963,7 @@ void main() {
     vec2 aphakicAstDir = vec2(cos(aphakicAxRad), sin(aphakicAxRad));
     vec2 astDirOD = isAphakic > 0.5 ? aphakicAstDir : conoidDir;
     float astBlurOD = isAphakic > 0.5
-      ? (mix(0.011, 0.0010 + inNonDomOnly * 0.0010 + periphFactor * 0.0032, inLens) + decomp * 0.0014) * aphakicAstScale * (1.0 - 0.35 * clamp(uSquint, 0.0, 1.0))
+      ? (mix(0.011, 0.0010 + inNonDomOnly * 0.0010 + periphFactor * 0.0032, inLens) + decomp * 0.0014) * aphakicAstScale * (1.0 - 0.40 * sq)
       : (residualAstigD * 0.0012 * conoidAniso * pupilScale + palSwim * 0.0055);
     float pupilHoaBoost = 1.0 + dimness * 0.75;
     float iolHaloOD = uIolHalo * (0.18 + 0.82 * smoothstep(0.08, 0.88, dimness));
@@ -957,8 +975,15 @@ void main() {
     float sunFilter = inLens * isSunglasses;
     float retinalVisOD = 1.0;
     vec3 linOD = sampleOD(
-      uvOD, depthOD, depthCocShare, isoBlurOD, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
+      uvOD, depthOD, depthCocShare, isoBlurOD, slitAspect, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
     );
+    // Faint vertical eyelash diffraction rays on HDR highlights under heavy squint (pinhole dimming applied post-rivalry so odStim stays exact)
+    if (sq > 0.25) {
+      vec3 lashUp = texture2D(tBlurOD, clamp(uvOD + vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
+      vec3 lashDn = texture2D(tBlurOD, clamp(uvOD - vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
+      vec3 lashBright = max(vec3(0.0), (lashUp + lashDn) * 0.5 - vec3(0.85));
+      linOD += lashBright * (sq - 0.25) * 0.28;
+    }
     linOD = applyLinearPathologies(linOD, uvOD, p, pFovea, false, sunFilter, retinalVisOD);
     // Genuine mesopic sensitivity attenuation in linear light for Glaucoma / Wet AMD / DR (strongest on dim unlit targets)
     float mesopicPath = dimness * mix(0.35, 1.0, pixelDarkMask) * max(max(uGlaucoma, uAmd), uDiabeticRetinopathy * 0.85);
@@ -1158,10 +1183,15 @@ void main() {
       }
     }
 
-    // Subtle reflex squint eyelid narrowing at ultra-close range (< 17 cm)
-    if (uSquint > 0.01) {
-      float sqEdge = smoothstep(0.44 - uSquint * 0.14, 0.52 - uSquint * 0.12, abs(p.y));
-      col *= (1.0 - sqEdge * uSquint * 0.52);
+    // Stenopeic squint eyelid narrowing + pinhole light-loss trade-off (~14% display dimming):
+    // subtle reflex at <17 cm, narrow horizontal viewing slit under heavy Hold-C squint
+    if (sq > 0.01) {
+      float slitOpen = mix(0.44, 0.14, sq);
+      float slitFeather = mix(0.08, 0.13, sq);
+      float lidY = abs(p.y) + 0.05 * (p.x * p.x);
+      float sqEdge = smoothstep(slitOpen, slitOpen + slitFeather, lidY);
+      float sqDark = mix(0.45, 0.94, smoothstep(0.25, 1.0, sq));
+      col *= (1.0 - sq * 0.14) * (1.0 - sqEdge * sq * sqDark);
     }
 
     // Asthenopia crash vignette appears only past the compensatory reserve tipping point
