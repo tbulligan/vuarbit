@@ -66,9 +66,11 @@ export function createControls(domElement, state, sceneApi) {
   function placeBackHeldObject() {
     state.heldRot.yaw = 0;
     state.heldRot.pitch = 0;
+    state.reticleFlipSide = null;
     if (!state.holding) return;
     const item = activeSceneApi.pickables.find((p) => p.id === state.holding);
     if (item) {
+      item.onDrop?.();
       item.mesh.position.copy(item.restPosition);
       item.mesh.quaternion.copy(item.restQuaternion);
       item.mesh.updateMatrixWorld(true);
@@ -97,6 +99,16 @@ export function createControls(domElement, state, sceneApi) {
   const MAX_PICKUP_CONE_RAD = 0.18; // ~10.3 deg cap
   const eyeOrigin = new THREE.Vector3();
 
+  function setDominantEyeRay(camera, near, far) {
+    camera.getWorldDirection(forward);
+    right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const domSign = state.compareNormal ? 0 : state.settings?.dominantEye === 'OS' ? -1 : 1;
+    eyeOrigin.copy(camera.position).addScaledVector(right, 0.029 * domSign);
+    raycaster.set(eyeOrigin, forward);
+    raycaster.near = near;
+    raycaster.far = far;
+  }
+
   function findAimedPickable(camera) {
     if (!camera || activeSceneApi.pickables.length === 0) return null;
     if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
@@ -108,15 +120,8 @@ export function createControls(domElement, state, sceneApi) {
       return null;
     }
 
-    // Raycast from rendered dominant eye position (+-2.9 cm) so close-range desk aim matches screen reticle
-    camera.getWorldDirection(forward);
-    right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    const domSign = state.compareNormal ? 0 : state.settings?.dominantEye === 'OS' ? -1 : 1;
-    eyeOrigin.copy(camera.position).addScaledVector(right, 0.029 * domSign);
-
-    raycaster.set(eyeOrigin, forward);
-    raycaster.near = 0.02;
-    raycaster.far = MAX_PICKUP_DIST;
+    // Raycast from rendered dominant eye position (+-2.9 cm) so close-range aim matches screen reticle
+    setDominantEyeRay(camera, 0.02, MAX_PICKUP_DIST);
     const hits = raycaster.intersectObjects(pickableMeshes, true);
     if (hits.length > 0) {
       const hitObj = hits[0].object;
@@ -152,6 +157,13 @@ export function createControls(domElement, state, sceneApi) {
     return chosen;
   }
 
+  function raycastHeldMesh(camera, item) {
+    if (!camera || !item?.mesh) return null;
+    setDominantEyeRay(camera, 0.02, 1.2);
+    const hits = raycaster.intersectObject(item.mesh, true);
+    return hits.length > 0 ? hits[0] : null;
+  }
+
   function tryTogglePickup(camera) {
     if (state.holding) {
       placeBackHeldObject();
@@ -162,9 +174,23 @@ export function createControls(domElement, state, sceneApi) {
     if (chosen) {
       state.holding = chosen.id;
       const isAphakic = state.settings?.lensProfile === 'aphakic_bifocal';
-      const initZ = !isAphakic && Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.22;
-      // Start centered in dominant eye's lower bifocal reading sweet spot (~22cm for +17 D, or clinical distance for exam cards)
-      state.heldOffset = computeHeldRestOffset(initZ, state.glassesOn, state.settings?.dominantEye, state.glassesSlide);
+      if (chosen.anchorToHead === false) {
+        const initZ =
+          isAphakic && Number.isFinite(chosen.aphakicHoldZ)
+            ? chosen.aphakicHoldZ
+            : Number.isFinite(chosen.defaultHoldZ)
+              ? chosen.defaultHoldZ
+              : 0.27;
+        state.heldOffset = {
+          x: Number.isFinite(chosen.defaultHoldX) ? chosen.defaultHoldX : 0,
+          y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.11,
+          z: initZ,
+        };
+      } else {
+        const initZ = !isAphakic && Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.22;
+        // Start centered in dominant eye's lower bifocal reading sweet spot (~22cm for +17 D, or clinical distance for exam cards)
+        state.heldOffset = computeHeldRestOffset(initZ, state.glassesOn, state.settings?.dominantEye, state.glassesSlide);
+      }
       state.heldRot.yaw = 0;
       state.heldRot.pitch = 0;
     }
@@ -294,6 +320,22 @@ export function createControls(domElement, state, sceneApi) {
     if (state.settingsOpen) return;
     if (e.button === 2) {
       rmbDown = true;
+    } else if (
+      e.button === 0 &&
+      state.pointerLocked &&
+      state.holding &&
+      !state.eyesClosed &&
+      (state.eyelidClose || 0) <= 0.15 &&
+      latestCamera &&
+      performance.now() - lockAcquiredAt > 120
+    ) {
+      const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+      if (heldItem?.onPrimaryClick) {
+        const hit = raycastHeldMesh(latestCamera, heldItem);
+        if (hit) {
+          heldItem.onPrimaryClick(hit, state);
+        }
+      }
     }
   };
 
@@ -563,28 +605,44 @@ export function createControls(domElement, state, sceneApi) {
       const zDist = clamp(state.heldOffset.z, 0.07, 0.50);
       const xySpeed = 0.68 * zDist;
       const zSpeed = 0.20 + 0.45 * zDist;
-      state.heldOffset.x = clamp(state.heldOffset.x + strafeInput * xySpeed * step, -0.22, 0.22);
-      state.heldOffset.y = clamp(state.heldOffset.y + fwdInput * xySpeed * step, -0.18, 0.16);
+      const cabinHeld = heldItem?.anchorToHead === false;
+      state.heldOffset.x = clamp(
+        state.heldOffset.x + strafeInput * xySpeed * step,
+        cabinHeld ? -0.24 : -0.22,
+        cabinHeld ? 0.24 : 0.22
+      );
+      state.heldOffset.y = clamp(
+        state.heldOffset.y + fwdInput * xySpeed * step,
+        cabinHeld ? -0.22 : -0.18,
+        cabinHeld ? 0.14 : 0.16
+      );
       // Scroll down (wheelStep < 0) pulls held object closer; scroll up (wheelStep > 0) pushes it further away
       const zDelta = (leanIn - leanOut) * zSpeed * step - wheelStep * (0.014 + 0.045 * zDist);
       state.heldOffset.z = clamp(state.heldOffset.z - zDelta, minZ, 0.65);
 
-      // Moving object closer (E or scroll down) guides into dominant bifocal lens—unless user shifted it to non-dominant side to test occlusion
+      // Moving object closer (E or scroll down) guides into reading sweet spot (centered for cabin-held book; dominant bifocal for small props)
       if (zDelta > 0 && strafeInput === 0 && fwdInput === 0) {
         const pullAlpha = 1 - Math.exp(-(leanIn > 0 ? 8.5 * step : Math.abs(wheelStep) * 0.48));
-        const domSign = state.settings?.dominantEye === 'OS' ? -1 : 1;
-        if (state.heldOffset.x * domSign < -0.005) {
-          state.heldOffset.x += (-0.029 * domSign - state.heldOffset.x) * pullAlpha;
-          state.heldOffset.y += (0 - state.heldOffset.y) * pullAlpha;
+        if (cabinHeld) {
+          const targetX = Number.isFinite(heldItem.defaultHoldX) ? heldItem.defaultHoldX : 0;
+          const targetY = Number.isFinite(heldItem.defaultHoldY) ? heldItem.defaultHoldY : -0.11;
+          state.heldOffset.x += (targetX - state.heldOffset.x) * pullAlpha;
+          state.heldOffset.y += (targetY - state.heldOffset.y) * pullAlpha;
         } else {
-          const target = computeHeldRestOffset(
-            state.heldOffset.z,
-            state.glassesOn,
-            state.settings?.dominantEye,
-            state.glassesSlide
-          );
-          state.heldOffset.x += (target.x - state.heldOffset.x) * pullAlpha;
-          state.heldOffset.y += (target.y - state.heldOffset.y) * pullAlpha;
+          const domSign = state.settings?.dominantEye === 'OS' ? -1 : 1;
+          if (state.heldOffset.x * domSign < -0.005) {
+            state.heldOffset.x += (-0.029 * domSign - state.heldOffset.x) * pullAlpha;
+            state.heldOffset.y += (0 - state.heldOffset.y) * pullAlpha;
+          } else {
+            const target = computeHeldRestOffset(
+              state.heldOffset.z,
+              state.glassesOn,
+              state.settings?.dominantEye,
+              state.glassesSlide
+            );
+            state.heldOffset.x += (target.x - state.heldOffset.x) * pullAlpha;
+            state.heldOffset.y += (target.y - state.heldOffset.y) * pullAlpha;
+          }
         }
       }
     } else {
@@ -684,6 +742,17 @@ export function createControls(domElement, state, sceneApi) {
       camera.updateMatrixWorld(true);
       const resting = Boolean(state.eyesClosed) || (state.eyelidClose || 0) > 0.15;
       state.aimingPickable = !state.holding && !state.settingsOpen && !resting && Boolean(findAimedPickable(camera));
+      if (state.holding && !state.settingsOpen && !resting) {
+        const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+        if (heldItem?.getFlipSideForHit) {
+          const hit = raycastHeldMesh(camera, heldItem);
+          state.reticleFlipSide = hit ? heldItem.getFlipSideForHit(hit) : null;
+        } else {
+          state.reticleFlipSide = null;
+        }
+      } else {
+        state.reticleFlipSide = null;
+      }
     }
   }
 

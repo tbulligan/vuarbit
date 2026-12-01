@@ -63,6 +63,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   let lastOverlayMode = null;
   let lastLang = null;
   let lastLegendKey = null;
+  let lastReticleTagKey = null;
   let lastTouchMode = null;
   let lastMobileBarSig = null;
   let lastHudSig = null;
@@ -271,7 +272,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     slideSlider.setAttribute('aria-label', t(lang, 'hud.row.glassesPos'));
     mutePill.setAttribute('aria-label', t(lang, 'settings.label.muteAudio'));
     mutePill.title = t(lang, 'settings.label.muteAudio');
-    setKeycapText(reticleTag, t(lang, 'hud.reticle.grab'));
     restHint.textContent = t(lang, 'hud.fatigue.restHint');
     slideHint.textContent = t(lang, 'hud.glasses.slideHint');
     comparePill.textContent = t(lang, 'hud.badge.compare');
@@ -302,6 +302,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       lastLang = lang;
       lastTouchMode = isTouch;
       lastLegendKey = null;
+      lastReticleTagKey = null;
       lastOverlayMode = null;
       updateStaticCopy(lang, isTouch);
       rootElement.classList.toggle('is-touch', isTouch);
@@ -389,10 +390,22 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     controlsLegend.classList.toggle('is-hidden', !state.hudVisible || isTouch);
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
     const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
-    const aimingTarget = !resting && Boolean(state.aimingPickable);
+    const aimingGrab = !resting && !state.holding && Boolean(state.aimingPickable);
+    const flipSide = !resting && Boolean(state.holding) ? state.reticleFlipSide || null : null;
+    const reticleTagKey = aimingGrab
+      ? 'hud.reticle.grab'
+      : flipSide === 'next'
+        ? 'hud.reticle.flipNext'
+        : flipSide === 'prev'
+          ? 'hud.reticle.flipPrev'
+          : null;
+    if (reticleTagKey && reticleTagKey !== lastReticleTagKey) {
+      lastReticleTagKey = reticleTagKey;
+      setKeycapText(reticleTag, t(lang, reticleTagKey));
+    }
     reticle.classList.toggle('is-hidden', !showReticle);
-    reticle.classList.toggle('is-target', aimingTarget);
-    reticleTag.classList.toggle('is-hidden', !showReticle || !aimingTarget || Boolean(state.holding));
+    reticle.classList.toggle('is-target', Boolean(reticleTagKey));
+    reticleTag.classList.toggle('is-hidden', !showReticle || !reticleTagKey);
     overlay.classList.toggle('is-hidden', entered);
 
     if (isTouch && entered) {

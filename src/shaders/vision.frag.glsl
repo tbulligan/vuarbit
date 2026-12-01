@@ -770,15 +770,16 @@ void main() {
 
   float dL = shapeRound > 0.5 ? sdCircle(pFrame, cL, lensR) : sdRoundedBox(pFrame - cL, boxHalf, boxRad);
   float dR = shapeRound > 0.5 ? sdCircle(pFrame, cR, lensR) : sdRoundedBox(pFrame - cR, boxHalf, boxRad);
-  float dLenses = min(dL, dR);
+  // Smooth round-frame nose-bridge arch (avoids sharp heart-cusp & protruding bar)
+  float dLenses = shapeRound > 0.5 ? smin(dL, dR, 0.055) : min(dL, dR);
 
-  float bridgeY = shapeRound > 0.5 ? 0.325 : 0.275;
-  float bridgeHalfW = shapeRound > 0.5 ? 0.048 : 0.042;
-  float bridgeR = shapeRound > 0.5 ? 0.016 : 0.008;
+  float bridgeY = 0.275;
+  float bridgeHalfW = 0.042;
+  float bridgeR = 0.008;
   float dBridge = sdSegment(pFrame, vec2(-bridgeHalfW, bridgeY), vec2(bridgeHalfW, bridgeY)) - bridgeR;
   float rimThickness = shapeWrap > 0.5 ? 0.028 : (shapeRound > 0.5 ? 0.025 : (shapeRoundedRect > 0.5 ? 0.019 : (shapeSemiRim > 0.5 ? 0.011 : 0.015)));
   float dRimFull = abs(dLenses) - rimThickness * 0.5;
-  float rimBand = shapeRimless > 0.5 ? dBridge : (shapeRound > 0.5 ? min(dRimFull, dBridge) : dRimFull);
+  float rimBand = shapeRimless > 0.5 ? dBridge : dRimFull;
 
   // Soft out-of-focus frame & lens edge (12 mm from eye -> deeply defocused, never razor-sharp)
   float rimBlur = isAphakic > 0.5 ? 0.022 : 0.011;

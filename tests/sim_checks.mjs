@@ -87,6 +87,25 @@ import {
   normalizeLanguage,
   t,
 } from '../src/i18n.js';
+import {
+  COMIC_ART_PATHS,
+  COMIC_CHARACTER_NAME,
+  COMIC_ISSUE_TITLE,
+  COMIC_PAGE_HEIGHT_M,
+  COMIC_PAGE_OVERLAYS,
+  COMIC_PAGE_WIDTH_M,
+  COMIC_REQUIRED_I18N_KEYS,
+  COMIC_SPREAD_WIDTH_M,
+  COMIC_STATE_BACK,
+  COMIC_STATE_FRONT,
+  COMIC_STATE_SPREAD_1,
+  COMIC_STATE_SPREAD_2,
+  clampComicState,
+  computeComicCabinShade,
+  getComicFlipDirection,
+  isComicOpen,
+  stepComicPage,
+} from '../src/scene/comic_data.js';
 
 function assertFiniteNumber(value, label) {
   assert.equal(typeof value, 'number', `${label} must be a number`);
@@ -1353,6 +1372,57 @@ assert.ok(mainSrc.includes("window.addEventListener('touchend', unlockAudio") &&
 assert.ok(hudSrc.includes('hud-reticle-tag') && hudSrc.includes('setKeycapText'), 'HUD must render CSP-safe keycap reticle grab tag');
 assert.ok(fragSrc.includes('rNorm = sqrt('), 'vision.frag.glsl must use area-uniform golden-angle floater disk');
 
+// 13. Validate P7 Car Passenger Bonelli-format comic book ("Dari Cjan — Aganis!")
+assert.equal(COMIC_CHARACTER_NAME, 'DARI CJAN');
+assert.equal(COMIC_ISSUE_TITLE, 'AGANIS!');
+assert.ok(Math.abs(COMIC_PAGE_WIDTH_M - 0.16) < 1e-6 && Math.abs(COMIC_PAGE_HEIGHT_M - 0.21) < 1e-6, 'comic must use 16x21 cm Bonelli format');
+assert.ok(Math.abs(COMIC_SPREAD_WIDTH_M - 0.32) < 1e-6);
+assert.equal(clampComicState(-5), COMIC_STATE_FRONT);
+assert.equal(clampComicState(99), COMIC_STATE_BACK);
+assert.equal(isComicOpen(COMIC_STATE_FRONT), false);
+assert.equal(isComicOpen(COMIC_STATE_SPREAD_1), true);
+assert.equal(isComicOpen(COMIC_STATE_SPREAD_2), true);
+assert.equal(isComicOpen(COMIC_STATE_BACK), false);
+
+// LMB right page = next, left page = prev, clamped cleanly at Front/Back covers
+assert.equal(getComicFlipDirection(COMIC_STATE_FRONT, 'left'), null);
+assert.equal(getComicFlipDirection(COMIC_STATE_FRONT, 'right'), 'next');
+assert.equal(stepComicPage(COMIC_STATE_FRONT, 'left'), COMIC_STATE_FRONT);
+assert.equal(stepComicPage(COMIC_STATE_FRONT, 'right'), COMIC_STATE_SPREAD_1);
+assert.equal(stepComicPage(COMIC_STATE_SPREAD_1, 'right'), COMIC_STATE_SPREAD_2);
+assert.equal(stepComicPage(COMIC_STATE_SPREAD_2, 'right'), COMIC_STATE_BACK);
+assert.equal(stepComicPage(COMIC_STATE_BACK, 'right'), COMIC_STATE_BACK);
+assert.equal(getComicFlipDirection(COMIC_STATE_BACK, 'right'), null);
+assert.equal(getComicFlipDirection(COMIC_STATE_BACK, 'left'), 'prev');
+assert.equal(stepComicPage(COMIC_STATE_BACK, 'left'), COMIC_STATE_SPREAD_2);
+assert.equal(stepComicPage(COMIC_STATE_SPREAD_2, 'left'), COMIC_STATE_SPREAD_1);
+assert.equal(stepComicPage(COMIC_STATE_SPREAD_1, 'left'), COMIC_STATE_FRONT);
+
+assert.deepEqual(Object.keys(COMIC_PAGE_OVERLAYS).map(Number), [1, 2, 3, 4], 'comic must have 4 interior strip pages');
+for (const key of COMIC_REQUIRED_I18N_KEYS) {
+  for (const lang of LANGUAGES) {
+    assert.notEqual(t(lang, key), key, `missing comic i18n key ${lang}.${key}`);
+  }
+}
+for (const key of ['hud.reticle.flipNext', 'hud.reticle.flipPrev']) {
+  for (const lang of LANGUAGES) {
+    assert.notEqual(t(lang, key), key, `missing flip reticle key ${lang}.${key}`);
+  }
+}
+assert.equal(createSimState().reticleFlipSide, null, 'initial state.reticleFlipSide must be null');
+const shadeDay = computeComicCabinShade(1.0, 0, 0);
+const shadeNightDark = computeComicCabinShade(0.02, 0, 0);
+const shadeNightStreet = computeComicCabinShade(0.02, 1.0, 0);
+const shadeNightHeadlight = computeComicCabinShade(0.02, 0, 1.0);
+assert.ok(shadeDay >= 0.99, 'daylight comic must be unshaded');
+assert.ok(shadeNightDark <= 0.25, `unlit night cabin comic must be dim (got ${shadeNightDark})`);
+assert.ok(shadeNightStreet > shadeNightDark + 0.3 && shadeNightHeadlight > shadeNightStreet, 'passing streetlights and oncoming headlights must illuminate night paper');
+for (const relPath of Object.values(COMIC_ART_PATHS)) {
+  const assetPath = new URL(`../public/${relPath}`, import.meta.url);
+  assert.ok(fs.existsSync(assetPath), `missing comic raster asset public/${relPath}`);
+  assert.ok(fs.statSync(assetPath).size > 4096, `comic raster asset public/${relPath} appears empty`);
+}
+
 console.log(
-  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room assertions green.`
+  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic assertions green.`
 );

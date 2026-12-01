@@ -90,14 +90,26 @@ export function createEyeOcclusionTracker({
       heldEntry = pickables.find((p) => p.id === state.holding) || null;
       if (heldEntry) {
         const off = state.heldOffset;
-        localHeld.set(off.x, off.y, -off.z);
-        heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
-        heldEntry.mesh.position.copy(heldWorldPos);
         heldRotEuler.set(state.heldRot?.pitch || 0, state.heldRot?.yaw || 0, 0, 'YXZ');
         heldRotQuat.setFromEuler(heldRotEuler);
         const baseTilt = heldTiltFn ? heldTiltFn(heldEntry) : null;
-        heldEntry.mesh.quaternion.copy(camera.quaternion).multiply(heldRotQuat);
-        if (baseTilt) heldEntry.mesh.quaternion.multiply(baseTilt);
+        if (heldEntry.anchorToHead === false) {
+          // Hands-in-cabin anchor: fixed orientation facing passenger so mouse look scans pages & glances up at road freely
+          heldWorldPos.set(
+            camera.position.x + off.x,
+            camera.position.y + off.y,
+            camera.position.z - off.z
+          );
+          heldEntry.mesh.position.copy(heldWorldPos);
+          heldEntry.mesh.quaternion.copy(heldRotQuat);
+          if (baseTilt) heldEntry.mesh.quaternion.multiply(baseTilt);
+        } else {
+          localHeld.set(off.x, off.y, -off.z);
+          heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
+          heldEntry.mesh.position.copy(heldWorldPos);
+          heldEntry.mesh.quaternion.copy(camera.quaternion).multiply(heldRotQuat);
+          if (baseTilt) heldEntry.mesh.quaternion.multiply(baseTilt);
+        }
         heldEntry.mesh.updateMatrixWorld(true);
 
         if (surfaceBounds) {
@@ -204,6 +216,7 @@ export function createEyeOcclusionTracker({
     const domX = domIsOS ? -0.029 : 0.029;
     if (
       heldEntry &&
+      heldEntry.anchorToHead !== false &&
       state.heldOffset.z <= heldFocusMaxZ &&
       Math.abs(state.heldOffset.x - domX) < 0.16 &&
       state.heldOffset.y < heldFocusMaxY
@@ -212,7 +225,7 @@ export function createEyeOcclusionTracker({
       return;
     }
 
-    raycaster.set(camera.position, forward);
+    raycaster.set(heldEntry?.anchorToHead === false ? domEye : camera.position, forward);
     raycaster.near = rayNear;
     raycaster.far = rayFar;
     const hits = raycaster.intersectObjects(focusTargets, true);

@@ -12,6 +12,7 @@ dist/
 *.jpg
 *.jpeg
 *.webp
+!public/assets/comic/*.webp
 
 # OS / Editor
 .DS_Store

@@ -315,6 +315,7 @@ export function createSimState(env) {
     ambientLight: 1.0,
     mode: 'standing',
     aimingPickable: false,
+    reticleFlipSide: null,
     glassesOn: true,
     glassesSlot: 'distance',
     glassesSlide: 0,

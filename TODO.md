@@ -36,13 +36,13 @@
 - [x] Tuned mobile speaker tinnitus baseline (`0.0035` vs `0.0009` desktop whisper) and clarified tinnitus-only audio in toast copy & mute tooltip (`EN` / `IT` / `NL`).
 - [x] World-anchored `[G] Grab` reticle cue when aiming at pickables (`EN` / `IT` / `NL`) + area-uniform golden-angle vitreous floater polish.
 
+### P7 — Car Passenger Pickable: Flippable 1990s Comic Book
+- [x] Added anonymized 1990s Italian Bonelli-format *fumetto* (`16 × 21 cm`, *"Dari Cjan — Aganis!"*, N. 14) resting on the passenger dash, pickable with `G`, cabin-held so mouse look scans pages & glances up at the moving road freely, and flippable across Cover, 2 B&W 6-panel spreads (pp. 1–4), and editorial Back Cover via `LMB` (right page next, left page prev) with live `EN` / `IT` / `NL` speech-balloon localization and reticle cues.
+- [x] Showcases real-world near↔far switching in motion: reading small comic speech-balloon & whispered lettering at `~0.23–0.27 m` (`+17 D` bifocal lower segment, `Vuarbit Grant` reading swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on glossy cover vs matte newsprint.
+
 ---
 
 ## Next Up
-
-### P7 — Car Passenger Pickable: Flippable 1990s Comic Book
-- [ ] Add an anonymized 1990s Italian *fumetto* (comic book) resting on the passenger lap/dash, pickable with `G` and flippable across multiple illustrated spreads (e.g. `LMB` or page-flip key).
-- [ ] Showcases real-world near↔far switching in motion: reading small speech-balloon text at `~0.20–0.25 m` (bifocal `+17 D` lower segment, `Vuarbit Grant` reading glasses swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on paper.
 
 ### P8 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Walking & Wayfinding)
 - [ ] Walkable (`WASD`) 1990s Italian town street (*via* / *piazza* edge) with sidewalks, curbs, zebra crosswalk, working red/amber/green traffic lights, parked cars, shopfronts, and passing pedestrians.

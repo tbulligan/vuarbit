@@ -24,6 +24,8 @@ import {
   createWetStreakTexture,
   paintMountainHorizonCanvas,
 } from './car_assets.js';
+import { createComicBookProp } from './comic_book.js';
+import { COMIC_THICKNESS_M, computeComicCabinShade } from './comic_data.js';
 
 // shortcut: procedural cabin/traffic/Friulian landscape geometry + additive wet-road speculars (no SSR/glTF), upgrade if custom vehicle models are added
 
@@ -383,6 +385,11 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
   passSeatBack.rotation.x = -0.10;
   const passHeadrest = new THREE.Mesh(headrestGeo, seatMat);
   passHeadrest.position.set(0.36, 1.22, 0.45);
+  const seatCushionGeo = new THREE.BoxGeometry(0.46, 0.14, 0.48);
+  const driverSeatCushion = new THREE.Mesh(seatCushionGeo, seatMat);
+  driverSeatCushion.position.set(-0.38, 0.46, 0.08);
+  const passSeatCushion = new THREE.Mesh(seatCushionGeo, seatMat);
+  passSeatCushion.position.set(0.36, 0.46, 0.12);
 
   const rearBench = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.18, 0.48), seatMat);
   rearBench.position.set(0, 0.48, 1.02);
@@ -469,8 +476,10 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
     cPillarR,
     driverSeatBack,
     driverHeadrest,
+    driverSeatCushion,
     passSeatBack,
     passHeadrest,
+    passSeatCushion,
     rearBench,
     rearSeatBack,
     parcelShelf,
@@ -951,6 +960,20 @@ export function createCarPassengerScene(renderer = null) {
     return { ...car, relZ: -25 - idx * (160 / oncomingSpecs.length) };
   });
 
+  // P7 pickable 1990s Bonelli-format comic book ("Dari Cjan — Aganis!") anchored to rolling passenger dash
+  const comicRestAnchor = new THREE.Object3D();
+  comicRestAnchor.position.set(0.44, 0.94 + COMIC_THICKNESS_M * 0.5 + 0.001, -0.43);
+  comicRestAnchor.rotation.set(0, -0.22, 0);
+  cabin.add(comicRestAnchor);
+  cabin.updateMatrixWorld(true);
+  const comicBook = createComicBookProp({
+    restPos: comicRestAnchor.getWorldPosition(new THREE.Vector3()),
+    restEuler: new THREE.Euler(0, -0.22, 0),
+    initialLang: 'en',
+  });
+  scene.add(addFocusMesh(comicBook.root));
+  const pickables = [comicBook.pickable];
+
   const seatPose = {
     position: new THREE.Vector3(0.36, 1.16, 0.20),
     yaw: 0.0,
@@ -972,15 +995,23 @@ export function createCarPassengerScene(renderer = null) {
   let closestOncomingZ = -999;
   let closestOncomingX = -3.9;
   let closestOncomingY = 0;
+  let comicStreetPulse = 0;
+  let comicHeadlightPulse = 0;
   const forward = new THREE.Vector3();
   const sunWorldDir = new THREE.Vector3(-0.24, 0.20, -0.95).normalize();
   const toOncoming = new THREE.Vector3();
+  // Tilt +Y comic face upright toward passenger with natural 22 deg upward reading angle
+  const comicTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.38, 0, 0));
   const eyeTracker = createEyeOcclusionTracker({
     focusTargets,
+    pickables,
+    heldTiltFn: () => comicTiltQuat,
+    heldFocusMaxZ: 0.55,
+    heldFocusMaxY: 0.16,
     defaultFocusDistM: 24.0,
-    rayNear: 0.05,
+    rayNear: 0.02,
     rayFar: CAR_FAR_CLIP,
-    minFocusDist: 0.15,
+    minFocusDist: 0.08,
   });
 
   function placeRouteObject(objGroup, itemS, lateralX, yawBias = 0, useEmbankment = false) {
@@ -1079,8 +1110,8 @@ export function createCarPassengerScene(renderer = null) {
 
       reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : 0.2;
       reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : 0.15;
-      dashBounceLight.intensity = todId === 'night' ? 0.085 : todId === 'dusk' ? 0.05 : 0.0;
-      scene.environmentIntensity = 0.08 + todPreset.outdoorLux * 0.26 + (currentRoadLight.streetlightsOn ? 0.06 : 0.0);
+      dashBounceLight.intensity = todId === 'night' ? 0.018 : todId === 'dusk' ? 0.025 : 0.0;
+      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.28 + (currentRoadLight.streetlightsOn ? 0.015 : 0.0);
     }
 
     if (worldDirty) {
@@ -1095,6 +1126,13 @@ export function createCarPassengerScene(renderer = null) {
       const steerAng = computeSteeringWheelAngle(travelDist);
       wheelPivot.rotation.z = steerAng;
       cabin.rotation.z = -steerAng * 0.022;
+      cabin.updateMatrixWorld(true);
+      comicRestAnchor.getWorldPosition(comicBook.pickable.restPosition);
+      comicRestAnchor.getWorldQuaternion(comicBook.pickable.restQuaternion);
+      if (state.holding !== comicBook.pickable.id) {
+        comicBook.root.position.copy(comicBook.pickable.restPosition);
+        comicBook.root.quaternion.copy(comicBook.pickable.restQuaternion);
+      }
 
       // Position looping route props & landmarks cleanly along the live curve (reuse placed pole x/y)
       let near1Z = -999;
@@ -1196,13 +1234,23 @@ export function createCarPassengerScene(renderer = null) {
       streetPools[1].position.set(near2X, near2Y + 5.5, near2Z > -900 ? near2Z : -45);
       streetPools[1].intensity = near2Z > -900 ? currentRoadLight.streetlightPoolIntensity * poolFade(near2Z) : 0;
 
+      // Cabin roof blocks overhead sky; only passing streetlights (-14..+2 m) & approaching headlights sweep paper
+      if (currentRoadLight.streetlightsOn && near1Z > -16.0 && near1Z < 3.0) {
+        const d = Math.abs(near1Z + 4.5) / 10.5;
+        comicStreetPulse = Math.max(0, 1.0 - d * d);
+      } else {
+        comicStreetPulse = 0;
+      }
+
       if (closestOncomingZ > -900 && currentRoadLight.headlightEmissive > 2.0) {
         oncomingFlashLight.position.set(closestOncomingX, closestOncomingY + 0.85, closestOncomingZ + 2.2);
         const prox = Math.max(0, 1.0 - Math.abs(closestOncomingZ) / 48.0);
         const nearFade = Math.min(1, Math.max(0, (-closestOncomingZ - 1.0) / 4.5));
         oncomingFlashLight.intensity = prox * prox * nearFade * currentRoadLight.headlightEmissive * 0.85;
+        comicHeadlightPulse = prox * prox * nearFade;
       } else {
         oncomingFlashLight.intensity = 0;
+        comicHeadlightPulse = 0;
       }
 
       // Sync horizonPivot world matrix before reading sun direction (no 1-frame shadow lag in bends or on T switch)
@@ -1243,10 +1291,13 @@ export function createCarPassengerScene(renderer = null) {
       Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.78) + streetFlux + oncomingGlare)
     );
 
+    const cabinShade = computeComicCabinShade(todPreset.outdoorLux, comicStreetPulse, comicHeadlightPulse);
+    comicBook.update(step, state.language, cabinShade);
     eyeTracker.update(dt, state, camera, forward);
   }
 
   function dispose() {
+    comicBook.dispose();
     disposeScene(scene, [skyTex, mtnTex, wetHeadTex, wetTailTex, wetStreetTex], envRT);
   }
 
@@ -1261,7 +1312,7 @@ export function createCarPassengerScene(renderer = null) {
     deskPos: new THREE.Vector3(0.36, 0.85, -0.35),
     seatPose,
     standPose,
-    pickables: [],
+    pickables,
     colliders: [],
     updateScene,
     dispose,
