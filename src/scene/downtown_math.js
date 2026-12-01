@@ -1,0 +1,539 @@
+/**
+ * Pure simulation math for P8 Downtown Udine & Bus Stop (Piazza Primo Maggio, 1990s):
+ * Italian right-hand traffic, traffic/pedestrian signal state machine, urban bus kinematics,
+ * curb ground elevation, crosswalk yielding, and day/dusk/night urban lighting.
+ * Zero DOM or Three.js dependencies so Node unit tests verify directly.
+ */
+
+export const DOWNTOWN_FAR_CLIP = 140.0;
+export const CURB_HEIGHT_M = 0.14;
+
+// Right-hand coordinate layout facing -Z (South along Piazza I Maggio east portici):
+// Left (-X): East portici & bus shelter sidewalk (X <= 0.0)
+// Middle:    2-lane street (X in (0.0, 7.0)); near lane X = +1.85 (+Z north), far lane X = +5.15 (-Z south)
+// Right (+X): Giardin Grande promenade (X >= 7.0) & Castello di Udine hill vista
+export const ROAD_EAST_CURB_X = 0.0;
+export const ROAD_WEST_CURB_X = 7.0;
+export const WEST_BAY_CURB_X = 9.1; // Recessed asphalt parallel-parking bay (X in [7.0, 9.1]) outside crosswalk bulb-out
+export const BULB_Z_MIN = -13.2;
+export const BULB_Z_MAX = -8.4;
+export const NEAR_LANE_X = 1.85;
+export const FAR_LANE_X = 5.15;
+
+export const CROSSWALK_Z_MIN = -12.2;
+export const CROSSWALK_Z_MAX = -9.4;
+export const NEAR_STOP_LINE_Z = -13.6;
+export const FAR_STOP_LINE_Z = -8.0;
+
+export const BUS_LENGTH_M = 10.6;
+export const BUS_HALF_LEN_M = BUS_LENGTH_M * 0.5;
+export const BUS_WIDTH_M = 2.48;
+export const BUS_STOP_Z = -2.6; // Front boarding door (+3.6) aligns with shelter; rear (-7.9) clears crosswalk (-9.4)
+export const BUS_SPAWN_Z = -58.0;
+export const BUS_DESPAWN_Z = 56.0;
+export const BUS_CRUISE_SPEED_MPS = 8.4; // ~30 km/h historic-center urban bus speed
+export const BUS_DWELL_SEC = 7.5;
+
+export const CAR_HALF_LEN_M = 2.08;
+export const CAR_WIDTH_M = 1.72;
+export const TRAFFIC_LOOP_MIN_Z = -60.0;
+export const TRAFFIC_LOOP_MAX_Z = 60.0;
+
+export const SIGNAL_CYCLE_SEC = 36.0;
+
+// Authentic 1990s Udine ATM urban lines serving Piazza Primo Maggio (clinically confusable digits: 1/7, 3/8/9)
+export const UDINE_BUS_ROUTES = Object.freeze([
+  Object.freeze({ line: '1', dest: 'STAZIONE FS', via: 'P.ZA I MAGGIO · CHIAVRIS', freqMin: 12 }),
+  Object.freeze({ line: '3', dest: 'PADERNO', via: 'P.ZA I MAGGIO · BASALDELLA', freqMin: 15 }),
+  Object.freeze({ line: '7', dest: 'GODIA', via: 'V.LE VAT · P.ZA I MAGGIO', freqMin: 20 }),
+  Object.freeze({ line: '8', dest: 'LUMIGNACCO', via: 'STAZIONE FS · P.ZA I MAGGIO', freqMin: 20 }),
+  Object.freeze({ line: '9', dest: 'RIZZI · FIERA', via: 'CIRCOLARE · P.ZA I MAGGIO', freqMin: 15 }),
+  Object.freeze({ line: '2', dest: 'FELETTO U.', via: 'RIZZI · P.ZA I MAGGIO', freqMin: 15 }),
+]);
+
+function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+/**
+ * Sidewalk vs roadway elevation for physical 14 cm granite curb step feel.
+ * Respects crosswalk curb bulb-out (X >= 7.0 in [-13.2, -8.4]) and recessed west asphalt parking bay (7.0..9.1).
+ */
+export function getDowntownGroundY(x, z = 0) {
+  const safeX = Number.isFinite(x) ? x : 0;
+  const safeZ = Number.isFinite(z) ? z : 0;
+  if (safeX <= ROAD_EAST_CURB_X) return CURB_HEIGHT_M;
+  if (safeX >= WEST_BAY_CURB_X) return CURB_HEIGHT_M;
+  if (safeX >= ROAD_WEST_CURB_X && safeZ >= BULB_Z_MIN && safeZ <= BULB_Z_MAX) {
+    return CURB_HEIGHT_M;
+  }
+  return 0.0;
+}
+
+/**
+ * True when a point (e.g. player position) is actively on or stepping into the zebra crosswalk roadway.
+ */
+export function isOnCrosswalk(x, z, marginX = 0.35, marginZ = 0.55) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  return (
+    x > ROAD_EAST_CURB_X - marginX &&
+    x < ROAD_WEST_CURB_X + marginX &&
+    z >= CROSSWALK_Z_MIN - marginZ &&
+    z <= CROSSWALK_Z_MAX + marginZ
+  );
+}
+
+/**
+ * Deterministic 36 s Italian 3-aspect vehicle + pedestrian traffic signal cycle.
+ * Enforces 1.5 s all-red clearance on both transitions so road Green and pedestrian Green never overlap.
+ */
+export function computeTrafficSignalState(simTime) {
+  const safeT = Number.isFinite(simTime) ? simTime : 0;
+  const phase = ((safeT % SIGNAL_CYCLE_SEC) + SIGNAL_CYCLE_SEC) % SIGNAL_CYCLE_SEC;
+
+  if (phase < 16.0) {
+    return { roadAspect: 'green', pedAspect: 'red', pedFlashing: false, phaseRemainingSec: 16.0 - phase };
+  }
+  if (phase < 19.5) {
+    return { roadAspect: 'amber', pedAspect: 'red', pedFlashing: false, phaseRemainingSec: 19.5 - phase };
+  }
+  if (phase < 21.0) {
+    return { roadAspect: 'red', pedAspect: 'red', pedFlashing: false, phaseRemainingSec: 21.0 - phase };
+  }
+  if (phase < 31.0) {
+    return { roadAspect: 'red', pedAspect: 'green', pedFlashing: false, phaseRemainingSec: 31.0 - phase };
+  }
+  if (phase < 34.5) {
+    return {
+      roadAspect: 'red',
+      pedAspect: 'amber',
+      pedFlashing: Math.floor(phase * 2.5) % 2 === 0,
+      phaseRemainingSec: 34.5 - phase,
+    };
+  }
+  return { roadAspect: 'red', pedAspect: 'red', pedFlashing: false, phaseRemainingSec: SIGNAL_CYCLE_SEC - phase };
+}
+
+/**
+ * Create initial urban bus agent already approaching at ~30 m so users immediately see the hero wayfinding target.
+ */
+export function createBusState(startZ = -32.0, routeIndex = 0) {
+  return {
+    z: startZ,
+    speed: BUS_CRUISE_SPEED_MPS * 0.85,
+    state: 'approaching', // 'approaching' | 'waiting_light' | 'dwelling' | 'departing'
+    dwellTimer: 0,
+    doorOpen: 0,
+    brakeLightOn: false,
+    routeIndex: ((routeIndex % UDINE_BUS_ROUTES.length) + UDINE_BUS_ROUTES.length) % UDINE_BUS_ROUTES.length,
+  };
+}
+
+/**
+ * Advance urban bus kinematics along the near lane (+Z):
+ * obeys red/amber stop line, yields if player stands on crosswalk or ahead in near lane,
+ * stops smoothly at shelter, opens doors during dwell, departs, and recycles clear of lead traffic.
+ */
+export function stepBusKinematics(
+  bus,
+  dt,
+  signalState,
+  playerOnCrosswalk = false,
+  blockerCenterZ = Infinity,
+  playerInLaneZ = Infinity,
+  respawnMinZ = Infinity
+) {
+  const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+  if (step <= 0) return bus;
+
+  const frontZ = bus.z + BUS_HALF_LEN_M;
+  const mustHoldCrosswalk =
+    signalState.roadAspect === 'red' ||
+    (signalState.roadAspect === 'amber' && frontZ < NEAR_STOP_LINE_Z - 1.2) ||
+    playerOnCrosswalk;
+
+  if (bus.state === 'dwelling') {
+    bus.speed = 0;
+    bus.brakeLightOn = true;
+    bus.dwellTimer += step;
+    const opening = bus.dwellTimer < BUS_DWELL_SEC - 1.2;
+    bus.doorOpen = clamp(bus.doorOpen + (opening ? 1.6 : -1.6) * step, 0, 1);
+    if (bus.dwellTimer >= BUS_DWELL_SEC && bus.doorOpen <= 0.02) {
+      bus.doorOpen = 0;
+      bus.state = 'departing';
+    }
+    return bus;
+  }
+
+  bus.doorOpen = Math.max(0, bus.doorOpen - 2.2 * step);
+
+  // Determine nearest forward stop constraint (in bus-center Z coordinates)
+  let stopTargetZ = Infinity;
+  let stopReason = null;
+
+  // 1. Crosswalk stop line (only when front bumper hasn't already crossed it)
+  const stopLineCenterZ = NEAR_STOP_LINE_Z - BUS_HALF_LEN_M - 0.35;
+  if (mustHoldCrosswalk && bus.z <= stopLineCenterZ + 0.6) {
+    stopTargetZ = Math.min(stopTargetZ, stopLineCenterZ);
+    stopReason = 'light';
+  }
+
+  // 2. Bus shelter stop zone (when approaching/waiting_light and before shelter)
+  if (bus.state !== 'departing' && bus.z <= BUS_STOP_Z + 0.25) {
+    if (BUS_STOP_Z < stopTargetZ) {
+      stopTargetZ = BUS_STOP_Z;
+      stopReason = 'shelter';
+    }
+  }
+
+  // 3. Lead vehicle in near lane
+  if (Number.isFinite(blockerCenterZ) && blockerCenterZ > bus.z) {
+    const gapLimitZ = blockerCenterZ - CAR_HALF_LEN_M - BUS_HALF_LEN_M - 2.6;
+    if (gapLimitZ < stopTargetZ) {
+      stopTargetZ = gapLimitZ;
+      stopReason = 'traffic';
+    }
+  }
+
+  // 4. Player standing directly ahead in near lane (never drive through viewer)
+  if (Number.isFinite(playerInLaneZ) && playerInLaneZ > frontZ - 0.35) {
+    const playerLimitZ = playerInLaneZ - BUS_HALF_LEN_M - 1.65;
+    if (playerLimitZ < stopTargetZ) {
+      stopTargetZ = playerLimitZ;
+      stopReason = 'pedestrian';
+    }
+  }
+
+  let targetSpeed = BUS_CRUISE_SPEED_MPS;
+  if (Number.isFinite(stopTargetZ)) {
+    const dist = stopTargetZ - bus.z;
+    if (dist <= 0.08) {
+      targetSpeed = 0;
+      if (stopReason === 'shelter') {
+        bus.z = BUS_STOP_Z;
+        bus.speed = 0;
+        bus.state = 'dwelling';
+        bus.dwellTimer = 0;
+        bus.brakeLightOn = true;
+        return bus;
+      }
+      if (stopReason === 'light') {
+        bus.state = 'waiting_light';
+      }
+    } else if (dist < 18.0) {
+      targetSpeed = Math.min(targetSpeed, Math.sqrt(2.0 * 2.1 * dist));
+    }
+  } else if (bus.state === 'waiting_light') {
+    bus.state = 'approaching';
+  }
+
+  const accel = targetSpeed < bus.speed ? 4.4 : 2.3;
+  if (bus.speed < targetSpeed) {
+    bus.speed = Math.min(targetSpeed, bus.speed + accel * step);
+    bus.brakeLightOn = false;
+  } else if (bus.speed > targetSpeed + 0.08) {
+    bus.speed = Math.max(targetSpeed, bus.speed - accel * step);
+    bus.brakeLightOn = true;
+  } else {
+    bus.speed = targetSpeed;
+    bus.brakeLightOn = bus.speed < 0.25;
+  }
+
+  bus.z += bus.speed * step;
+
+  // Recycle smoothly beyond northern vista, strictly clear of any near-lane car near spawn
+  if (bus.z > BUS_DESPAWN_Z) {
+    const safeSpawnZ = Number.isFinite(respawnMinZ)
+      ? Math.min(BUS_SPAWN_Z, respawnMinZ - BUS_HALF_LEN_M - CAR_HALF_LEN_M - 4.5)
+      : BUS_SPAWN_Z;
+    bus.z = safeSpawnZ;
+    bus.speed = BUS_CRUISE_SPEED_MPS * 0.75;
+    bus.state = 'approaching';
+    bus.dwellTimer = 0;
+    bus.doorOpen = 0;
+    bus.routeIndex = (bus.routeIndex + 1) % UDINE_BUS_ROUTES.length;
+  }
+
+  return bus;
+}
+
+/**
+ * Advance a 1990s urban traffic car in either near (+1) or far (-1) lane.
+ * Respects traffic signals, crosswalk/in-lane pedestrian yield, lead vehicle headway, and safe wrap clearance.
+ */
+export function stepTrafficCar(
+  car,
+  dt,
+  signalState,
+  blockerDistM = Infinity,
+  playerOnCrosswalk = false,
+  respawnClearZ = null
+) {
+  const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+  if (step <= 0) return car;
+
+  const dir = car.dir >= 0 ? 1 : -1;
+  const maxSpeed = car.cruiseSpeed || 9.2;
+  let stopDist = Infinity;
+
+  const distToStopLine =
+    dir > 0
+      ? NEAR_STOP_LINE_Z - (car.z + CAR_HALF_LEN_M)
+      : (car.z - CAR_HALF_LEN_M) - FAR_STOP_LINE_Z;
+
+  const mustStopLight =
+    signalState.roadAspect === 'red' ||
+    (signalState.roadAspect === 'amber' && distToStopLine > 1.4) ||
+    playerOnCrosswalk;
+
+  if (mustStopLight && distToStopLine >= -0.45) {
+    stopDist = Math.min(stopDist, Math.max(0, distToStopLine - 0.35));
+  }
+
+  if (Number.isFinite(blockerDistM) && blockerDistM >= -0.5) {
+    stopDist = Math.min(stopDist, Math.max(0, blockerDistM - 2.3));
+  }
+
+  let targetSpeed = maxSpeed;
+  if (Number.isFinite(stopDist)) {
+    if (stopDist <= 0.08) {
+      targetSpeed = 0;
+    } else if (stopDist < 16.0) {
+      targetSpeed = Math.min(targetSpeed, Math.sqrt(2.0 * 2.8 * stopDist));
+    }
+  }
+
+  const prevSpeed = car.speed;
+  const rate = targetSpeed < car.speed ? 5.6 : 3.0;
+  if (car.speed < targetSpeed) {
+    car.speed = Math.min(targetSpeed, car.speed + rate * step);
+  } else {
+    car.speed = Math.max(targetSpeed, car.speed - rate * step);
+  }
+  car.brakeLightOn = car.speed < 0.25 || car.speed < prevSpeed - 0.03;
+  car.z += dir * car.speed * step;
+
+  if (dir > 0 && car.z > TRAFFIC_LOOP_MAX_Z) {
+    car.z = Number.isFinite(respawnClearZ) ? Math.min(TRAFFIC_LOOP_MIN_Z, respawnClearZ) : TRAFFIC_LOOP_MIN_Z;
+    car.speed = maxSpeed * 0.65;
+  } else if (dir < 0 && car.z < TRAFFIC_LOOP_MIN_Z) {
+    car.z = Number.isFinite(respawnClearZ) ? Math.max(TRAFFIC_LOOP_MAX_Z, respawnClearZ) : TRAFFIC_LOOP_MAX_Z;
+    car.speed = maxSpeed * 0.65;
+  }
+
+  return car;
+}
+
+/**
+ * Advance a pedestrian (kind: 'sidewalk' walking along Z, or 'crosswalk' crossing X on green).
+ * Pauses politely if player stands directly in their path so nobody ever clips through the viewer.
+ */
+export function stepPedestrian(ped, dt, signalState, playerPos = null) {
+  const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+  if (step <= 0) return ped;
+
+  if (ped.kind === 'idle') {
+    ped.walking = false;
+    ped.walkPhase = (ped.walkPhase || 0) + step * 1.4;
+    return ped;
+  }
+
+  if (ped.kind === 'sidewalk') {
+    const speed = ped.speed || 1.25;
+    // Yield politely if player stands directly ahead within ~0.85 m
+    if (playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)) {
+      const dx = playerPos.x - ped.x;
+      const dz = (playerPos.z - ped.z) * ped.dir;
+      if (Math.abs(dx) < 0.65 && dz > 0.0 && dz < 0.92) {
+        ped.walking = false;
+        ped.yaw = ped.dir > 0 ? Math.PI : 0;
+        return ped;
+      }
+    }
+    ped.z += ped.dir * speed * step;
+    if (ped.z > ped.maxZ) {
+      ped.z = ped.minZ;
+    } else if (ped.z < ped.minZ) {
+      ped.z = ped.maxZ;
+    }
+    // Stylized person faces local -Z: yaw=0 -> -Z, yaw=PI -> +Z
+    ped.yaw = ped.dir > 0 ? Math.PI : 0;
+    ped.walking = true;
+    ped.walkPhase = (ped.walkPhase || 0) + step * speed * 4.8;
+    return ped;
+  }
+
+  if (ped.kind === 'crosswalk') {
+    const speed = ped.speed || 1.3;
+    const onRoad = ped.x > ROAD_EAST_CURB_X - 0.15 && ped.x < ROAD_WEST_CURB_X + 0.15;
+    const canStart = signalState.pedAspect === 'green';
+    const nearStartCurb =
+      (ped.dir > 0 && ped.x <= ROAD_EAST_CURB_X - 0.45 && ped.x >= ROAD_EAST_CURB_X - 1.15) ||
+      (ped.dir < 0 && ped.x >= ROAD_WEST_CURB_X + 0.45 && ped.x <= ROAD_WEST_CURB_X + 1.15);
+
+    if (nearStartCurb && !onRoad && !canStart) {
+      ped.walking = false;
+      ped.yaw = ped.dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+      return ped;
+    }
+
+    if (playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)) {
+      const dz = playerPos.z - ped.z;
+      const dx = (playerPos.x - ped.x) * ped.dir;
+      if (Math.abs(dz) < 0.65 && dx > 0.0 && dx < 0.92) {
+        ped.walking = false;
+        ped.yaw = ped.dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+        return ped;
+      }
+    }
+
+    // Walk slightly brisker if caught on road during flashing amber clearance
+    const effSpeed = onRoad && signalState.pedAspect !== 'green' ? speed * 1.32 : speed;
+    ped.x += ped.dir * effSpeed * step;
+    if (ped.x >= ped.maxX) {
+      ped.x = ped.maxX;
+      ped.dir = -1;
+    } else if (ped.x <= ped.minX) {
+      ped.x = ped.minX;
+      ped.dir = 1;
+    }
+    ped.yaw = ped.dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    ped.walking = true;
+    ped.walkPhase = (ped.walkPhase || 0) + step * effSpeed * 4.8;
+    return ped;
+  }
+
+  return ped;
+}
+
+/**
+ * Urban day/overcast/dusk/night lighting & HDR emissive parameters for Piazza Primo Maggio.
+ */
+export function computeDowntownLighting(timeOfDay, lightsOn) {
+  const tod =
+    timeOfDay === 'overcast' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
+  const streetOn = lightsOn !== false && (tod === 'dusk' || tod === 'night');
+
+  if (tod === 'sunny') {
+    return {
+      tod,
+      streetlightsOn: false,
+      skyTop: '#3e84d2',
+      skyMid: '#8ec0ec',
+      skyHorizon: '#e5eef6',
+      fogColor: '#cedde9',
+      fogNear: 52.0,
+      fogFar: 138.0,
+      sunVisible: true,
+      sunPos: [-48.0, 26.0, -34.0],
+      sunEmissive: 10.5,
+      sunInt: 3.1,
+      hemiInt: 0.72,
+      roadRoughness: 0.84,
+      roadMetalness: 0.04,
+      wetness: 0.0,
+      headlightEmissive: 0.65,
+      taillightEmissive: 0.7,
+      brakeEmissive: 3.2,
+      busSignEmissive: 2.2,
+      signalEmissive: 3.8,
+      streetlightEmissive: 0.05,
+      streetlightPoolIntensity: 0.0,
+      shopWindowEmissive: 0.25,
+      pharmacyEmissive: 1.8,
+      timetableEmissive: 0.15,
+    };
+  }
+
+  if (tod === 'overcast') {
+    return {
+      tod,
+      streetlightsOn: false,
+      skyTop: '#6e7c8a',
+      skyMid: '#96a3b0',
+      skyHorizon: '#bcc5ce',
+      fogColor: '#adb7c0',
+      fogNear: 38.0,
+      fogFar: 118.0,
+      sunVisible: false,
+      sunPos: [-36.0, 32.0, -24.0],
+      sunEmissive: 0.0,
+      sunInt: 0.45,
+      hemiInt: 0.62,
+      roadRoughness: 0.62,
+      roadMetalness: 0.08,
+      wetness: 0.12,
+      headlightEmissive: 2.8,
+      taillightEmissive: 1.8,
+      brakeEmissive: 4.5,
+      busSignEmissive: 3.4,
+      signalEmissive: 5.0,
+      streetlightEmissive: 0.08,
+      streetlightPoolIntensity: 0.0,
+      shopWindowEmissive: 0.65,
+      pharmacyEmissive: 3.2,
+      timetableEmissive: 0.45,
+    };
+  }
+
+  if (tod === 'dusk') {
+    return {
+      tod,
+      streetlightsOn: streetOn,
+      skyTop: '#192044',
+      skyMid: '#684463',
+      skyHorizon: '#d9703c',
+      fogColor: '#4c3448',
+      fogNear: 30.0,
+      fogFar: 112.0,
+      sunVisible: true,
+      sunPos: [62.0, 9.5, -28.0], // Low sunset behind Castello hill (+X West) casting grazing glare across crosswalk
+      sunEmissive: 13.0,
+      sunInt: 1.55,
+      hemiInt: streetOn ? 0.30 : 0.18,
+      roadRoughness: 0.30,
+      roadMetalness: 0.18,
+      wetness: 0.58,
+      headlightEmissive: 8.8,
+      taillightEmissive: 4.4,
+      brakeEmissive: 7.2,
+      busSignEmissive: 5.8,
+      signalEmissive: 7.8,
+      streetlightEmissive: streetOn ? 6.5 : 0.04,
+      streetlightPoolIntensity: streetOn ? 11.0 : 0.0,
+      shopWindowEmissive: streetOn ? 1.8 : 0.22,
+      pharmacyEmissive: streetOn ? 6.4 : 0.6,
+      timetableEmissive: streetOn ? 1.25 : 0.08,
+    };
+  }
+
+  // Night: streetOn illuminates warm Udine sodium lamps & shops; streetOn=false tests severe RP nyctalopia
+  return {
+    tod: 'night',
+    streetlightsOn: streetOn,
+    skyTop: '#03060f',
+    skyMid: '#070e20',
+    skyHorizon: '#121c34',
+    fogColor: streetOn ? '#0c1220' : '#04070e',
+    fogNear: streetOn ? 24.0 : 18.0,
+    fogFar: streetOn ? 98.0 : 76.0,
+    sunVisible: false,
+    sunPos: [48.0, 22.0, -24.0],
+    sunEmissive: 0.0,
+    sunInt: 0.12,
+    hemiInt: streetOn ? 0.14 : 0.032,
+    roadRoughness: 0.24,
+    roadMetalness: 0.22,
+    wetness: 0.78,
+    headlightEmissive: 11.5,
+    taillightEmissive: 5.4,
+    brakeEmissive: 8.8,
+    busSignEmissive: 7.2,
+    signalEmissive: 9.2,
+    streetlightEmissive: streetOn ? 8.2 : 0.02,
+    streetlightPoolIntensity: streetOn ? 15.5 : 0.0,
+    shopWindowEmissive: streetOn ? 2.4 : 0.08,
+    pharmacyEmissive: streetOn ? 8.0 : 0.35,
+    timetableEmissive: streetOn ? 1.65 : 0.03,
+  };
+}

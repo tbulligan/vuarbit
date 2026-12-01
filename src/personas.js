@@ -25,6 +25,14 @@ export const SCENES = Object.freeze([
     seatedOnly: true,
   }),
   Object.freeze({
+    id: 'downtown_udine',
+    label: 'Bus Stop',
+    shortName: 'Bus Stop',
+    description: 'Walkable 1994 Italian downtown street & bus shelter with compact timetable, approaching urban bus route signs, working traffic lights, zebra crosswalk, and hillside vista.',
+    defaultMode: 'standing',
+    seatedOnly: false,
+  }),
+  Object.freeze({
     id: 'exam_room',
     label: 'Optometry Exam Room',
     shortName: 'Exam Room',
@@ -36,6 +44,19 @@ export const SCENES = Object.freeze([
 
 export function getSceneById(id) {
   return SCENES.find((scene) => scene.id === id);
+}
+
+export function cycleSceneId(current) {
+  const idx = SCENES.findIndex((scene) => scene.id === current);
+  return SCENES[(idx + 1) % SCENES.length].id;
+}
+
+export function cyclePersonaId(current, step = 1) {
+  const n = PERSONAS.length;
+  const dir = step < 0 ? -1 : 1;
+  const idx = PERSONAS.findIndex((p) => p.id === current);
+  if (idx < 0) return PERSONAS[dir > 0 ? 0 : n - 1].id;
+  return PERSONAS[((idx + dir) % n + n) % n].id;
 }
 
 export const TIME_OF_DAY_PRESETS = Object.freeze({
@@ -121,6 +142,10 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
   if (sceneId === 'car_passenger') {
     const roadArtLux = lightsOn && (timeOfDay === 'dusk' || timeOfDay === 'night') ? 0.11 : 0.0;
     return clamp(preset.outdoorLux + roadArtLux, 0.03, 1.0);
+  }
+  if (sceneId === 'downtown_udine') {
+    const streetArtLux = lightsOn && (timeOfDay === 'dusk' || timeOfDay === 'night') ? 0.15 : 0.0;
+    return clamp(preset.outdoorLux + streetArtLux, 0.03, 1.0);
   }
   const artLux = lightsOn ? 0.52 : 0.0;
   return clamp(preset.outdoorLux * 0.78 + artLux, 0.03, 1.0);

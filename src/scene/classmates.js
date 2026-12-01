@@ -12,6 +12,9 @@ export function createPersonAssets() {
       eye: new THREE.SphereGeometry(0.011, 8, 6),
       nose: new THREE.BoxGeometry(0.015, 0.024, 0.018),
       brow: new THREE.BoxGeometry(0.026, 0.006, 0.008),
+      mouthBar: new THREE.BoxGeometry(0.028, 0.0045, 0.006),
+      mouthSmile: new THREE.TorusGeometry(0.020, 0.0032, 6, 12, Math.PI * 0.68),
+      mouthWarmOpen: new THREE.CircleGeometry(0.011, 10),
       hairCap: new THREE.SphereGeometry(0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
       hairBackShort: new THREE.BoxGeometry(0.16, 0.08, 0.055),
       hairBobSide: new THREE.BoxGeometry(0.042, 0.155, 0.11),
@@ -28,6 +31,8 @@ export function createPersonAssets() {
       shoe: new THREE.BoxGeometry(0.105, 0.055, 0.17),
     },
     eyeMat: new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.5 }),
+    mouthMat: new THREE.MeshStandardMaterial({ color: '#8f524a', roughness: 0.72 }),
+    mouthInnerMat: new THREE.MeshStandardMaterial({ color: '#452422', roughness: 0.85 }),
     shoeMat: new THREE.MeshStandardMaterial({ color: '#332e2b', roughness: 0.82 }),
     bandMat: new THREE.MeshStandardMaterial({ color: '#c44646', roughness: 0.65 }),
   };
@@ -43,10 +48,18 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
     scale = 1,
     collarColor = '#e6e2d8',
     skinColor = '#e1b594',
+    expression = 'neutral',
     assets = createPersonAssets(),
   } = opts;
 
-  const { geos, eyeMat: sharedEyeMat, shoeMat: sharedShoeMat, bandMat: sharedBandMat } = assets;
+  const {
+    geos,
+    eyeMat: sharedEyeMat,
+    mouthMat: sharedMouthMat,
+    mouthInnerMat: sharedMouthInnerMat,
+    shoeMat: sharedShoeMat,
+    bandMat: sharedBandMat,
+  } = assets;
   const group = new THREE.Group();
   if (scale !== 1) group.scale.setScalar(scale);
 
@@ -89,13 +102,37 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
   lEye.position.set(-0.035, 0.100, -0.095);
   const rEye = new THREE.Mesh(geos.eye, sharedEyeMat);
   rEye.position.set(0.035, 0.100, -0.095);
+  const browY = expression === 'focused' ? 0.115 : expression === 'warm' || expression === 'smile' ? 0.120 : 0.118;
+  const browTilt = expression === 'focused' ? -0.11 : expression === 'warm' ? 0.10 : expression === 'smile' ? 0.06 : 0.0;
   const lBrow = new THREE.Mesh(geos.brow, hairMat);
-  lBrow.position.set(-0.035, 0.118, -0.094);
+  lBrow.position.set(-0.035, browY, -0.094);
+  lBrow.rotation.z = browTilt;
   const rBrow = new THREE.Mesh(geos.brow, hairMat);
-  rBrow.position.set(0.035, 0.118, -0.094);
+  rBrow.position.set(0.035, browY, -0.094);
+  rBrow.rotation.z = -browTilt;
   const nose = new THREE.Mesh(geos.nose, skinMat);
   nose.position.set(0, 0.080, -0.101);
   headPivot.add(lEye, rEye, lBrow, rBrow, nose);
+
+  // Subtle anatomical mouth expression (clinically relevant for face/expression legibility in AMD/cataracts/low acuity)
+  if (expression === 'smile' || expression === 'warm') {
+    const smile = new THREE.Mesh(geos.mouthSmile, sharedMouthMat);
+    smile.position.set(0, 0.072, -0.097);
+    smile.rotation.z = Math.PI + (Math.PI - Math.PI * 0.68) * 0.5;
+    headPivot.add(smile);
+    if (expression === 'warm') {
+      const openM = new THREE.Mesh(geos.mouthWarmOpen, sharedMouthInnerMat);
+      openM.position.set(0, 0.057, -0.0962);
+      openM.rotation.y = Math.PI; // True front normal faces -Z outward
+      openM.scale.set(1.2, 0.52, 1);
+      headPivot.add(openM);
+    }
+  } else {
+    const mouth = new THREE.Mesh(geos.mouthBar, sharedMouthMat);
+    mouth.position.set(0, 0.055, -0.0962);
+    if (expression === 'focused') mouth.scale.x = 0.82;
+    headPivot.add(mouth);
+  }
 
   const hairCap = new THREE.Mesh(geos.hairCap, hairMat);
   hairCap.position.set(0, 0.098, 0.012);
@@ -151,17 +188,23 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
   const leftArm = buildArm(-0.205);
   const rightArm = buildArm(0.205);
 
-  // Legs + shoes (no castShadow on legs per shadow budget)
+  // Legs + shoes (hip-pivoted for standing walk cycles; no castShadow on legs per shadow budget)
+  let leftLeg = null;
+  let rightLeg = null;
   if (!seated) {
-    const lLeg = new THREE.Mesh(geos.standLeg, pantsMat);
-    lLeg.position.set(-0.085, 0.47, 0);
-    const rLeg = new THREE.Mesh(geos.standLeg, pantsMat);
-    rLeg.position.set(0.085, 0.47, 0);
-    const lShoe = new THREE.Mesh(geos.shoe, sharedShoeMat);
-    lShoe.position.set(-0.085, 0.028, -0.022);
-    const rShoe = new THREE.Mesh(geos.shoe, sharedShoeMat);
-    rShoe.position.set(0.085, 0.028, -0.022);
-    group.add(lLeg, rLeg, lShoe, rShoe);
+    const buildStandLeg = (xPos) => {
+      const hip = new THREE.Group();
+      hip.position.set(xPos, 0.89, 0);
+      const leg = new THREE.Mesh(geos.standLeg, pantsMat);
+      leg.position.set(0, -0.42, 0);
+      const shoe = new THREE.Mesh(geos.shoe, sharedShoeMat);
+      shoe.position.set(0, -0.862, -0.022);
+      hip.add(leg, shoe);
+      group.add(hip);
+      return hip;
+    };
+    leftLeg = buildStandLeg(-0.085);
+    rightLeg = buildStandLeg(0.085);
   } else {
     const lThigh = new THREE.Mesh(geos.thigh, pantsMat);
     lThigh.position.set(-0.082, 0.495, -0.13);
@@ -178,7 +221,7 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
     group.add(lThigh, rThigh, lShin, rShin, lShoe, rShoe);
   }
 
-  return { group, head, headPivot, leftArm, rightArm, torso };
+  return { group, head, headPivot, leftArm, rightArm, leftLeg, rightLeg, torso };
 }
 
 // 15 deterministic 1994 Friulian 2ª Media student profiles (authentic fair Alpine to warm olive-tanned tones; zero personal names)
@@ -249,6 +292,8 @@ function createSharedOpenPageTexture(makeCanvasTexture) {
     }
   });
 }
+
+const STUDENT_EXPRESSIONS = Object.freeze(['focused', 'neutral', 'smile', 'focused', 'warm']);
 
 // Seat keys that MUST remain empty: Vuarbit (0,0,1) + 4 absent/empty seats
 const EMPTY_SEAT_KEYS = new Set(['0,0,1', '1,1,2', '2,0,0', '3,1,0', '3,1,2']);
@@ -345,6 +390,7 @@ export function populateClassmates({
           scale: profile.scale,
           collarColor: profile.collar,
           skinColor: profile.skin,
+          expression: STUDENT_EXPRESSIONS[idx % STUDENT_EXPRESSIONS.length],
           assets: personAssets,
         });
         person.group.position.set(cx, 0, cz);

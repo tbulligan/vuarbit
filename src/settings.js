@@ -591,7 +591,11 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       glareRow.classList.toggle('is-hidden', sceneId !== 'exam_room');
       lightsLbl.textContent = t(
         lang,
-        sceneId === 'car_passenger' ? 'settings.label.roadLights' : 'settings.label.ceilingLights'
+        sceneId === 'car_passenger'
+          ? 'settings.label.roadLights'
+          : sceneId === 'downtown_udine'
+            ? 'settings.label.streetLights'
+            : 'settings.label.ceilingLights'
       );
     }
 

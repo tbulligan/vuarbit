@@ -17,6 +17,8 @@ import {
   FRAME_COLORS,
   getPersonaById,
   getSceneById,
+  cycleSceneId,
+  cyclePersonaId,
   createDefaultVisualSettings,
   sanitizeVisualSettings,
   sanitizeCustomName,
@@ -61,6 +63,8 @@ export {
   FRAME_COLORS,
   getPersonaById,
   getSceneById,
+  cycleSceneId,
+  cyclePersonaId,
   createDefaultVisualSettings,
   sanitizeVisualSettings,
   sanitizeCustomName,
@@ -135,11 +139,12 @@ export function filterPointerLockDelta(dx, dy, maxStepPx = 260) {
 /**
  * Apply pixel look delta to simulation yaw/pitch with anatomical posture clamp.
  */
-export function applyLookDelta(state, dx, dy, sensitivity = 0.0021) {
+export function applyLookDelta(state, dx, dy, sensitivity = 0.0021, centerYaw = 0) {
   if (!state || typeof state !== 'object') return state;
   const sens = Number.isFinite(sensitivity) ? sensitivity : 0.0021;
   const safeDx = Number.isFinite(dx) ? dx : 0;
   const safeDy = Number.isFinite(dy) ? dy : 0;
+  const baseYaw = Number.isFinite(centerYaw) ? centerYaw : 0;
   state.yaw = (Number.isFinite(state.yaw) ? state.yaw : 0) - safeDx * sens;
   state.pitch = clamp(
     (Number.isFinite(state.pitch) ? state.pitch : 0) - safeDy * sens,
@@ -148,7 +153,7 @@ export function applyLookDelta(state, dx, dy, sensitivity = 0.0021) {
   );
   const maxYaw = computeMaxYaw(state.mode, state.lean);
   if (Number.isFinite(maxYaw)) {
-    state.yaw = clamp(state.yaw, -maxYaw, maxYaw);
+    state.yaw = clamp(state.yaw, baseYaw - maxYaw, baseYaw + maxYaw);
   }
   return state;
 }

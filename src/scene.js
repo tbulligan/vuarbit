@@ -1039,7 +1039,7 @@ export function createClassroomScene(renderer = null) {
 
   // Standing teacher near blackboard, angled toward class (+Z) while gesturing
   const personAssets = createPersonAssets();
-  const teacher = createStylizedPerson('#3e6259', '#323842', '#4c382c', false, { scale: 1.08, assets: personAssets });
+  const teacher = createStylizedPerson('#3e6259', '#323842', '#4c382c', false, { scale: 1.08, expression: 'warm', assets: personAssets });
   teacher.group.position.set(-0.05, 0, -3.05);
   teacher.group.rotation.y = Math.PI - 0.28;
   scene.add(teacher.group);

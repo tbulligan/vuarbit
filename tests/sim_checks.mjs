@@ -10,6 +10,8 @@ import {
   IOL_GLASSES_SLOTS,
   getPersonaById,
   getSceneById,
+  cycleSceneId,
+  cyclePersonaId,
   createDefaultVisualSettings,
   sanitizeVisualSettings,
   sanitizeCustomName,
@@ -106,6 +108,28 @@ import {
   isComicOpen,
   stepComicPage,
 } from '../src/scene/comic_data.js';
+import {
+  BUS_DWELL_SEC,
+  BUS_HALF_LEN_M,
+  BUS_STOP_Z,
+  CROSSWALK_Z_MAX,
+  CROSSWALK_Z_MIN,
+  CURB_HEIGHT_M,
+  DOWNTOWN_FAR_CLIP,
+  NEAR_STOP_LINE_Z,
+  ROAD_EAST_CURB_X,
+  ROAD_WEST_CURB_X,
+  SIGNAL_CYCLE_SEC,
+  UDINE_BUS_ROUTES,
+  computeDowntownLighting,
+  computeTrafficSignalState,
+  createBusState,
+  getDowntownGroundY,
+  isOnCrosswalk,
+  stepBusKinematics,
+  stepPedestrian,
+  stepTrafficCar,
+} from '../src/scene/downtown_math.js';
 
 function assertFiniteNumber(value, label) {
   assert.equal(typeof value, 'number', `${label} must be a number`);
@@ -1145,13 +1169,30 @@ assert.deepEqual(filterPointerLockDelta(-1200, 10), { dx: 0, dy: 0, rejected: tr
 assert.deepEqual(filterPointerLockDelta(230, 230), { dx: 0, dy: 0, rejected: true });
 assert.deepEqual(filterPointerLockDelta(NaN, Infinity), { dx: 0, dy: 0, rejected: false });
 
-// 8. Validate P3/P4 Scene Registry & Exam Room Clinical Calibration Math
-assert.equal(SCENES.length, 3, 'must register 3 scenes (classroom, car_passenger, exam_room)');
-assert.deepEqual(SCENES.map((s) => s.id), ['classroom', 'car_passenger', 'exam_room'], 'scenes ordered by impact');
+// 8. Validate P3/P4/P8 Scene Registry & Exam Room Clinical Calibration Math
+assert.equal(SCENES.length, 4, 'must register 4 scenes (classroom, car_passenger, downtown_udine, exam_room)');
+assert.deepEqual(
+  SCENES.map((s) => s.id),
+  ['classroom', 'car_passenger', 'downtown_udine', 'exam_room'],
+  'real-world scenes first, clinical exam room last'
+);
+assert.equal(cycleSceneId('classroom'), 'car_passenger');
+assert.equal(cycleSceneId('car_passenger'), 'downtown_udine');
+assert.equal(cycleSceneId('downtown_udine'), 'exam_room');
+assert.equal(cycleSceneId('exam_room'), 'classroom');
+assert.equal(cyclePersonaId(PERSONAS[0].id, 1), PERSONAS[1].id);
+assert.equal(cyclePersonaId(PERSONAS[0].id, -1), PERSONAS[PERSONAS.length - 1].id);
+assert.equal(cyclePersonaId(PERSONAS[PERSONAS.length - 1].id, 1), PERSONAS[0].id);
+assert.equal(cyclePersonaId('custom', 1), PERSONAS[0].id);
+assert.equal(t('en', 'scene.downtown_udine.label'), 'Bus Stop');
+assert.equal(t('it', 'scene.downtown_udine.label'), 'Fermata Bus');
+assert.equal(t('nl', 'scene.downtown_udine.label'), 'Bushalte');
 assert.equal(getSceneById('classroom')?.defaultMode, 'standing');
 assert.equal(getSceneById('exam_room')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
+assert.equal(getSceneById('downtown_udine')?.defaultMode, 'standing');
+assert.equal(getSceneById('downtown_udine')?.seatedOnly, false);
 assert.equal(getSceneById('nonexistent_scene'), undefined);
 
 const stScene = createSimState();
@@ -1457,6 +1498,156 @@ assert.ok(audioSrc.includes('playPaperFlip') && audioSrc.includes('pendingAudioC
 assert.ok(!examSceneSrc.includes('anchorToHead: false'), 'Exam Room clinical near cards must stay head-anchored for exact OD/bifocal/Amsler foveal alignment');
 assert.equal(createSimState().pendingAudioCue, null);
 
+// 16. Validate P8 Downtown Udine (Piazza Primo Maggio) math, signals, bus/traffic/pedestrians, curb, lighting & privacy
+assert.ok(DOWNTOWN_FAR_CLIP >= 120, 'downtown Udine outdoor scene must extend far clip past indoor 30m');
+assert.equal(UDINE_BUS_ROUTES.length, 6, 'Piazza Primo Maggio must serve 6 authentic Udine urban routes');
+assert.equal(getDowntownGroundY(-1.5, 0), CURB_HEIGHT_M, 'east portici sidewalk must sit at +14cm curb height');
+assert.equal(getDowntownGroundY(9.8, 0), CURB_HEIGHT_M, 'west Giardin Grande promenade must sit at +14cm curb height');
+assert.equal(getDowntownGroundY(7.8, -10.8), CURB_HEIGHT_M, 'west crosswalk curb bulb-out must sit at +14cm');
+assert.equal(getDowntownGroundY(8.05, 0), 0.0, 'west recessed parallel-parking bay must sit at 0.0m road asphalt');
+assert.equal(getDowntownGroundY(3.5, -10.8), 0.0, 'roadway & crosswalk must sit at 0.0m');
+assert.equal(isOnCrosswalk(3.5, (CROSSWALK_Z_MIN + CROSSWALK_Z_MAX) * 0.5), true);
+assert.equal(isOnCrosswalk(-1.5, 0.0), false);
+
+// Ambient light outdoor urban scaling
+assert.ok(computeAmbientLight('sunny', true, 'downtown_udine') >= 0.99);
+const udNightOn = computeAmbientLight('night', true, 'downtown_udine');
+const udNightOff = computeAmbientLight('night', false, 'downtown_udine');
+assert.ok(udNightOn > udNightOff + 0.1 && udNightOff <= 0.04, 'downtown street lights toggle must control night ambient lux');
+
+// Traffic signal cycle: full 36 s sweep must never allow simultaneous road green & pedestrian green
+let sawRoadGreen = false;
+let sawRoadAmber = false;
+let sawPedGreen = false;
+let sawAllRed = false;
+for (let sec = 0; sec < SIGNAL_CYCLE_SEC; sec += 0.25) {
+  const sig = computeTrafficSignalState(sec);
+  assert.ok(!(sig.roadAspect === 'green' && sig.pedAspect === 'green'), `signal conflict at t=${sec}`);
+  assert.ok(!(sig.roadAspect === 'amber' && sig.pedAspect === 'green'), `amber/ped-green conflict at t=${sec}`);
+  if (sig.roadAspect === 'green') sawRoadGreen = true;
+  if (sig.roadAspect === 'amber') sawRoadAmber = true;
+  if (sig.pedAspect === 'green') sawPedGreen = true;
+  if (sig.roadAspect === 'red' && sig.pedAspect === 'red') sawAllRed = true;
+}
+assert.ok(sawRoadGreen && sawRoadAmber && sawPedGreen && sawAllRed, 'signal cycle must cover green, amber, ped-green, and all-red clearance');
+
+// Bus kinematics: simulate 120 s verifying stop-line hold, shelter dwell with open doors, departure & route cycling
+const testBus = createBusState(-30.0, 0);
+let sawDwelling = false;
+let maxDoorOpen = 0;
+const seenRoutes = new Set([testBus.routeIndex]);
+for (let i = 0; i < 2400; i += 1) {
+  const sig = computeTrafficSignalState(4.0 + i * 0.05);
+  stepBusKinematics(testBus, 0.05, sig, false);
+  assertFiniteNumber(testBus.z, 'bus.z');
+  assertFiniteNumber(testBus.speed, 'bus.speed');
+  if (testBus.state === 'dwelling') {
+    sawDwelling = true;
+    assert.ok(Math.abs(testBus.z - BUS_STOP_Z) < 0.05, 'dwelling bus must stop at BUS_STOP_Z');
+    assert.ok(testBus.z - BUS_HALF_LEN_M > CROSSWALK_Z_MAX, 'dwelling bus rear bumper must stay clear of zebra crosswalk');
+  }
+  maxDoorOpen = Math.max(maxDoorOpen, testBus.doorOpen);
+  seenRoutes.add(testBus.routeIndex);
+}
+assert.ok(sawDwelling && maxDoorOpen > 0.9, `bus must dwell at shelter and open folding doors (maxDoor=${maxDoorOpen})`);
+assert.ok(seenRoutes.size >= 2, 'bus must recycle and advance Udine route numbers');
+
+// Bus yields cleanly before crosswalk when player stands on zebra stripes OR anywhere ahead in near lane
+const yieldBus = createBusState(-26.0, 1);
+const greenSig = { roadAspect: 'green', pedAspect: 'red', pedFlashing: false };
+for (let i = 0; i < 160; i += 1) {
+  stepBusKinematics(yieldBus, 0.05, greenSig, true);
+}
+assert.ok(yieldBus.z + BUS_HALF_LEN_M <= NEAR_STOP_LINE_Z + 0.1, 'bus must yield before stop line when player is on crosswalk');
+assert.ok(yieldBus.speed < 0.05, 'yielding bus must come to a full stop');
+
+const inLaneBus = createBusState(-24.0, 2);
+for (let i = 0; i < 160; i += 1) {
+  stepBusKinematics(inLaneBus, 0.05, greenSig, false, Infinity, -5.0);
+}
+assert.ok(inLaneBus.z + BUS_HALF_LEN_M < -5.0 - 1.0 && inLaneBus.speed < 0.05, 'bus must stop before a player standing in near lane outside crosswalk');
+
+// Near-lane bus + car 300 s simulation must NEVER overlap even across simultaneous wraps
+const simBus = createBusState(-30.0, 0);
+const simNearCar = { z: 16.0, dir: 1, speed: 6.5, cruiseSpeed: 9.0, brakeLightOn: false };
+for (let i = 0; i < 6000; i += 1) {
+  const sig = computeTrafficSignalState(4.0 + i * 0.05);
+  const busBlockerZ = simNearCar.z > simBus.z ? simNearCar.z : Infinity;
+  stepBusKinematics(simBus, 0.05, sig, false, busBlockerZ, Infinity, simNearCar.z);
+  const carBlockerDist = simBus.z > simNearCar.z ? simBus.z - BUS_HALF_LEN_M - (simNearCar.z + 2.08) : Infinity;
+  const carRespawnZ = simBus.z - BUS_HALF_LEN_M - 2.08 - 4.5;
+  stepTrafficCar(simNearCar, 0.05, sig, carBlockerDist, false, carRespawnZ);
+  assert.ok(
+    Math.abs(simBus.z - simNearCar.z) >= BUS_HALF_LEN_M + 2.08 + 0.25,
+    `near-lane bus (${simBus.z.toFixed(2)}) and car (${simNearCar.z.toFixed(2)}) overlapped at step ${i}`
+  );
+}
+
+// Traffic car yields on red light & crosswalk pedestrian
+const testCar = { z: -26.0, dir: 1, speed: 9.0, cruiseSpeed: 9.0, brakeLightOn: false };
+for (let i = 0; i < 120; i += 1) {
+  stepTrafficCar(testCar, 0.05, { roadAspect: 'red', pedAspect: 'green' }, Infinity, false);
+}
+assert.ok(testCar.z + 2.08 <= NEAR_STOP_LINE_Z + 0.1 && testCar.speed < 0.05 && testCar.brakeLightOn, 'near-lane car must brake & hold at red light');
+
+// Crosswalk pedestrian holds at curb on red, crosses on green, and pauses when player blocks path
+const cwPed = { kind: 'crosswalk', x: -0.75, z: -10.5, minX: -1.15, maxX: 8.1, dir: 1, speed: 1.3, walking: false, walkPhase: 0, yaw: 0 };
+stepPedestrian(cwPed, 0.1, { roadAspect: 'green', pedAspect: 'red' });
+assert.equal(cwPed.walking, false, 'crosswalk pedestrian must wait at curb on red');
+assert.equal(cwPed.x, -0.75);
+stepPedestrian(cwPed, 0.1, { roadAspect: 'red', pedAspect: 'green' });
+assert.equal(cwPed.walking, true, 'crosswalk pedestrian must step out on green');
+assert.ok(cwPed.x > -0.75);
+const swPed = { kind: 'sidewalk', x: -0.92, z: -2.0, minZ: -20, maxZ: 20, dir: 1, speed: 1.2, walking: true, walkPhase: 0, yaw: 0 };
+stepPedestrian(swPed, 0.1, { roadAspect: 'green', pedAspect: 'red' }, { x: -0.92, z: -1.4 });
+assert.equal(swPed.walking, false, 'sidewalk pedestrian must pause politely instead of walking through player');
+
+// Seated yaw clamp centered on non-zero seatPose.yaw (bench facing diagonally toward street)
+const stBench = createSimState();
+stBench.mode = 'seated';
+stBench.yaw = -0.62;
+applyLookDelta(stBench, 5000, 0, 0.004, -0.62);
+assert.ok(Math.abs(stBench.yaw - (-0.62 - computeMaxYaw('seated', 0))) < 1e-6, 'seated yaw clamp must center on seatPose.yaw');
+
+// Downtown UI labels must stay universal (no city name in scene dropdown/HUD)
+for (const lang of LANGUAGES) {
+  assert.equal(/udine/i.test(t(lang, 'scene.downtown_udine.label')), false, `${lang} scene label must omit city name`);
+  assert.equal(/udine/i.test(t(lang, 'scene.downtown_udine.short')), false, `${lang} scene short name must omit city name`);
+}
+
+// Downtown lighting table monotonicity & RP night unlit switch
+const dtSunny = computeDowntownLighting('sunny', true);
+const dtOvercast = computeDowntownLighting('overcast', true);
+const dtDusk = computeDowntownLighting('dusk', true);
+const dtNightOn = computeDowntownLighting('night', true);
+const dtNightOff = computeDowntownLighting('night', false);
+assert.equal(dtSunny.sunVisible, true);
+assert.equal(dtSunny.streetlightsOn, false);
+assert.ok(dtDusk.sunVisible && dtDusk.sunPos[0] > 0, 'dusk sun must sit west behind Castello hill');
+assert.ok(dtNightOn.streetlightsOn && dtNightOn.streetlightPoolIntensity > 10 && dtNightOn.pharmacyEmissive > 6);
+assert.equal(dtNightOff.streetlightsOn, false, 'L OFF at night must disable urban streetlights for RP nyctalopia');
+assert.equal(dtNightOff.streetlightPoolIntensity, 0);
+assert.ok(dtNightOn.wetness > dtOvercast.wetness && dtOvercast.wetness > dtSunny.wetness);
+
+// P8 source privacy, CSP, and lazy-chunk guards
+for (const rel of ['../src/scene/downtown_math.js', '../src/scene/downtown_assets.js', '../src/scene/downtown_udine.js']) {
+  const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+  for (const pat of forbiddenPatterns) {
+    assert.equal(pat.test(src), false, `${rel} matched forbidden privacy pattern ${pat}`);
+  }
+  assert.equal(/innerHTML|outerHTML|document\.write|\beval\(/.test(src), false, `${rel} must remain strictly CSP-safe`);
+}
+assert.ok(mainSrc.includes("import('./scene/downtown_udine.js')"), 'main.js must lazy code-split downtown_udine scene');
+const downtownSrc = fs.readFileSync(new URL('../src/scene/downtown_udine.js', import.meta.url), 'utf8');
+assert.ok(downtownSrc.includes('playerShadow.update(state, camera)'), 'downtown_udine must pass (state, camera) to playerShadow.update');
+assert.ok(downtownSrc.includes('heldTiltFn'), 'downtown_udine must tilt held pocket timetable upright toward viewer');
+assert.ok(downtownSrc.includes('depthWrite: false') && downtownSrc.includes('pedMinDistSq'), 'downtown_udine must disable depthWrite on shelter glass and collide dynamically with pedestrians');
+assert.ok(controlsSrc.includes("e.code === 'KeyN'") && mainSrc.includes('onCycleScene') && mainSrc.includes('pendingSceneId'), 'N hotkey must cycle scenes without async keypress races');
+assert.ok(controlsSrc.includes("e.code === 'KeyI'") && controlsSrc.includes("e.code === 'KeyO'") && mainSrc.includes('onCyclePersona'), 'I/O hotkeys must cycle presets backward/forward');
+const classmatesSrc = fs.readFileSync(new URL('../src/scene/classmates.js', import.meta.url), 'utf8');
+assert.ok(classmatesSrc.includes('mouthSmile') && classmatesSrc.includes('expression'), 'createStylizedPerson must render facial expressions across all scenes');
+assert.ok(ROAD_WEST_CURB_X > ROAD_EAST_CURB_X && BUS_DWELL_SEC >= 5.0);
+
 console.log(
-  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic assertions green.`
+  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic/downtown-udine assertions green.`
 );

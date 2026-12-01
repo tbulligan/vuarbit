@@ -16,7 +16,7 @@ import {
  * Pointer-lock mouse look, standing collision movement, seating toggle,
  * object pickup/manipulation, and clinical toggle keybinds.
  */
-export function createControls(domElement, state, sceneApi) {
+export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const keys = new Set();
   const DEFAULT_BOUNDS = { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 };
   let activeSceneApi = sceneApi;
@@ -24,6 +24,8 @@ export function createControls(domElement, state, sceneApi) {
   let bounds = activeSceneApi.bounds || DEFAULT_BOUNDS;
   const standPos = activeSceneApi.standPose.position.clone();
   let standEyeY = activeSceneApi.standPose.position.y || 1.40;
+  let standBaseGroundY = activeSceneApi.getGroundY ? activeSceneApi.getGroundY(standPos.x, standPos.z) : 0;
+  let smoothedGroundY = standBaseGroundY;
   let seatPos = activeSceneApi.seatPose.position;
   let pickableMeshes = activeSceneApi.pickables.map((p) => p.mesh);
   const playerRadius = 0.30;
@@ -38,6 +40,8 @@ export function createControls(domElement, state, sceneApi) {
   const moveDir = new THREE.Vector3();
   const toItem = new THREE.Vector3();
 
+  const getSeatCenterYaw = () => (state.mode === 'seated' ? activeSceneApi.seatPose?.yaw || 0 : 0);
+
   let seatPanX = 0;
   let seatPanZ = 0;
 
@@ -51,6 +55,8 @@ export function createControls(domElement, state, sceneApi) {
     seatPanZ = 0;
     standPos.copy(targetApi.standPose.position);
     standEyeY = targetApi.standPose.position.y || 1.40;
+    standBaseGroundY = targetApi.getGroundY ? targetApi.getGroundY(standPos.x, standPos.z) : 0;
+    smoothedGroundY = standBaseGroundY;
     seatPos = targetApi.seatPose.position;
     const pose = startMode === 'seated' ? targetApi.seatPose : targetApi.standPose;
     state.yaw = pose.yaw;
@@ -218,6 +224,8 @@ export function createControls(domElement, state, sceneApi) {
       seatPanX = 0;
       seatPanZ = 0;
       standPos.copy(activeSceneApi.standPose.position);
+      standBaseGroundY = activeSceneApi.getGroundY ? activeSceneApi.getGroundY(standPos.x, standPos.z) : 0;
+      smoothedGroundY = standBaseGroundY;
       state.headYaw = state.yaw;
       state.headPitch = state.pitch;
       state.eyeYaw = 0;
@@ -257,6 +265,9 @@ export function createControls(domElement, state, sceneApi) {
       ) {
         return true;
       }
+    }
+    if (activeSceneApi.collidesDynamic?.(x, z, playerRadius)) {
+      return true;
     }
     return false;
   }
@@ -323,7 +334,7 @@ export function createControls(domElement, state, sceneApi) {
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
     // Drag-to-pan viewport naturally; measure actual post-clamp delta so seated yaw stops never spike gazeVel
-    applyLookDelta(state, -dx, -dy, touchSens);
+    applyLookDelta(state, -dx, -dy, touchSens, getSeatCenterYaw());
     dxAccum += -(state.yaw - prevYaw);
     dyAccum += state.pitch - prevPitch;
   };
@@ -406,7 +417,7 @@ export function createControls(domElement, state, sceneApi) {
     const sens = 0.0021;
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
-    applyLookDelta(state, dx, dy, sens);
+    applyLookDelta(state, dx, dy, sens, getSeatCenterYaw());
     // Measure actual post-clamp delta so bumping seated yaw limit never injects phantom gaze velocity
     dxAccum += -(state.yaw - prevYaw);
     dyAccum += state.pitch - prevPitch;
@@ -476,6 +487,25 @@ export function createControls(domElement, state, sceneApi) {
     if (!e.repeat && e.code === 'KeyL') {
       if (state.settingsOpen) e.preventDefault();
       state.lightsOn = state.lightsOn === false;
+      return;
+    }
+
+    if (!e.repeat && e.code === 'KeyN') {
+      if (state.settingsOpen) {
+        e.preventDefault();
+        if (document.activeElement?.tagName === 'SELECT') {
+          document.activeElement.blur();
+        }
+      }
+      callbacks.onCycleScene?.();
+      return;
+    }
+
+    if (!e.repeat && (e.code === 'KeyI' || e.code === 'KeyO')) {
+      if (state.settingsOpen) {
+        e.preventDefault();
+      }
+      callbacks.onCyclePersona?.(e.code === 'KeyI' ? -1 : 1);
       return;
     }
 
@@ -675,7 +705,8 @@ export function createControls(domElement, state, sceneApi) {
 
     const maxYaw = computeMaxYaw(state.mode, state.lean);
     if (Number.isFinite(maxYaw)) {
-      state.yaw = clamp(state.yaw, -maxYaw, maxYaw);
+      const seatCenterYaw = getSeatCenterYaw();
+      state.yaw = clamp(state.yaw, seatCenterYaw - maxYaw, seatCenterYaw + maxYaw);
     }
 
     // Eye-in-head gaze lead computed after final yaw/lean clamp so headYaw & eyeYaw never lag a clamped turn
@@ -720,9 +751,14 @@ export function createControls(domElement, state, sceneApi) {
       } else {
         const fwdLean = state.lean * 0.20;
         const dropLean = Math.max(0, state.lean) * 0.08;
+        const targetGroundY = activeSceneApi.getGroundY
+          ? activeSceneApi.getGroundY(standPos.x, standPos.z)
+          : standBaseGroundY;
+        smoothedGroundY += (targetGroundY - smoothedGroundY) * (1 - Math.exp(-14 * step));
+        const groundDeltaY = smoothedGroundY - standBaseGroundY;
         camera.position.set(
           standPos.x - Math.sin(state.yaw) * fwdLean,
-          standEyeY - dropLean,
+          standEyeY + groundDeltaY - dropLean,
           standPos.z - Math.cos(state.yaw) * fwdLean
         );
       }

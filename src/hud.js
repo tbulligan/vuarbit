@@ -158,7 +158,8 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const helpMoveLine = makeEl('div', 'hud-controls-line', '');
   const helpOpticsLine = makeEl('div', 'hud-controls-line', '');
   const helpEnvLine = makeEl('div', 'hud-controls-line', '');
-  controlsLegend.replaceChildren(helpMoveLine, helpOpticsLine, helpEnvLine);
+  const helpAppLine = makeEl('div', 'hud-controls-line', '');
+  controlsLegend.replaceChildren(helpMoveLine, helpOpticsLine, helpEnvLine, helpAppLine);
 
   const mobileBar = makeEl('div', 'mobile-action-bar is-hidden');
   mobileBar.setAttribute('role', 'toolbar');
@@ -277,6 +278,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     comparePill.textContent = t(lang, 'hud.badge.compare');
     helpOpticsLine.textContent = t(lang, 'hud.help.optics');
     helpEnvLine.textContent = t(lang, 'hud.help.env');
+    helpAppLine.textContent = t(lang, 'hud.help.app');
     langBar.setAttribute('aria-label', t(lang, 'settings.label.language'));
     for (const [code, btn] of langButtons) {
       const active = code === lang;
@@ -346,7 +348,11 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       toastSeeded = true;
     } else if (entered) {
       const personaOrSceneChanged = state.personaId !== prevPersonaId || sceneId !== prevSceneId;
-      if (compareNow !== prevCompare && !personaOrSceneChanged) {
+      if (sceneId !== prevSceneId) {
+        showToast(`${t(lang, 'settings.section.scene')}: ${t(lang, `scene.${sceneId}.label`)}`);
+      } else if (state.personaId !== prevPersonaId && state.personaId !== 'custom') {
+        showToast(personaLabel(state, lang));
+      } else if (compareNow !== prevCompare && !personaOrSceneChanged) {
         showToast(
           compareNow
             ? t(lang, 'toast.compareOn')
@@ -368,9 +374,13 @@ export function createHud(rootElement, initialState, callbacks = {}) {
             ? lightsNow
               ? 'toast.roadLightsOn'
               : 'toast.roadLightsOff'
-            : lightsNow
-              ? 'toast.lightsOn'
-              : 'toast.lightsOff';
+            : sceneId === 'downtown_udine'
+              ? lightsNow
+                ? 'toast.streetLightsOn'
+                : 'toast.streetLightsOff'
+              : lightsNow
+                ? 'toast.lightsOn'
+                : 'toast.lightsOff';
         showToast(t(lang, key));
       } else if (mutedNow !== prevMuted) {
         showToast(mutedNow ? t(lang, 'toast.audioMuted') : t(lang, 'toast.audioOn'));

@@ -13,6 +13,8 @@ import {
   TIME_OF_DAY_PRESETS,
   applyCustomProfile,
   applyPersona,
+  cyclePersonaId,
+  cycleSceneId,
   decodeCustomProfileParams,
   encodeCustomProfileParams,
   getSceneById,
@@ -84,6 +86,7 @@ const SCENE_LOADERS = {
   classroom: () => import('./scene.js').then((m) => m.createClassroomScene),
   exam_room: () => import('./scene/exam_room.js').then((m) => m.createExamRoomScene),
   car_passenger: () => import('./scene/car_passenger.js').then((m) => m.createCarPassengerScene),
+  downtown_udine: () => import('./scene/downtown_udine.js').then((m) => m.createDowntownUdineScene),
 };
 
 async function loadSceneFactory(sceneId) {
@@ -273,6 +276,8 @@ async function init() {
     return;
   }
 
+  let pendingSceneId = state.sceneId;
+
   try {
     // High-DPI realism rendering (auto DPR cap + 4x MSAA on OD render target)
     renderer = new THREE.WebGLRenderer({
@@ -291,7 +296,15 @@ async function init() {
 
     sceneApi = initialSceneFactory(renderer);
     optics = createOpticsRenderer(renderer, sceneApi.scene, waveformData, sceneApi.farClip);
-    controls = createControls(canvas, state, sceneApi);
+    controls = createControls(canvas, state, sceneApi, {
+      onCycleScene() {
+        switchScene(cycleSceneId(pendingSceneId));
+      },
+      onCyclePersona(dir) {
+        applyPersona(state, cyclePersonaId(state.personaId, dir));
+        clearUrlQuery();
+      },
+    });
     audio = createTinnitusAudio();
     // Warm-compile shaders and render initial 3D frame behind welcome card before enabling start click
     controls.update(0.016, optics.odCamera);
@@ -317,10 +330,11 @@ async function init() {
   let sceneLoadSeq = 0;
 
   async function switchScene(nextSceneId) {
-    if (!getSceneById(nextSceneId) || !Object.hasOwn(SCENE_LOADERS, nextSceneId) || nextSceneId === state.sceneId) {
+    if (!getSceneById(nextSceneId) || !Object.hasOwn(SCENE_LOADERS, nextSceneId) || nextSceneId === pendingSceneId) {
       return;
     }
     const loadToken = ++sceneLoadSeq;
+    pendingSceneId = nextSceneId;
     state.sceneLoading = true;
     try {
       const factory = await loadSceneFactory(nextSceneId);
@@ -339,7 +353,9 @@ async function init() {
       optics.setScene(nextSceneApi.scene, nextSceneApi.farClip);
       prevSceneApi.dispose?.();
     } catch {
-      // Keep active scene running if dynamic chunk fetch fails
+      if (loadToken === sceneLoadSeq) {
+        pendingSceneId = state.sceneId;
+      }
     } finally {
       if (loadToken === sceneLoadSeq) {
         state.sceneLoading = false;
