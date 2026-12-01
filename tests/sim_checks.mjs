@@ -43,6 +43,7 @@ import {
   toggleGlasses,
   updateSimState,
 } from '../src/state.js';
+import { computeTinnitusGain } from '../src/audio.js';
 import {
   AMSLER_SPEC,
   ETDRS_ROWS,
@@ -1331,6 +1332,26 @@ for (const p of PERSONAS) {
 }
 assert.equal(t('it', 'toast.compareOff', { preset: 'Frut' }), 'Ritorno a Frut');
 assert.equal(t('nl', 'hud.fatigue.restHint'), 'Laat ogen rusten (R)');
+
+// 11. Validate tinnitus gain curve (desktop whisper floor + mobile speaker lift + unlock hooks)
+const gDeskRest = computeTinnitusGain({ isTouchDevice: false, fatigue: 0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
+const gTouchRest = computeTinnitusGain({ isTouchDevice: true, fatigue: 0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
+const gMid = computeTinnitusGain({ isTouchDevice: false, fatigue: 0.5, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
+const gHigh = computeTinnitusGain({ isTouchDevice: false, fatigue: 1.0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
+const gMax = computeTinnitusGain({ isTouchDevice: true, fatigue: 1.0, muted: false, compareNormal: false, settings: { tinnitus: 2 } });
+assert.ok(Math.abs(gDeskRest - 0.0009) < 1e-6, `desktop rested tinnitus must stay at gentle 0.0009 (got ${gDeskRest})`);
+assert.ok(gTouchRest >= 0.003 && gTouchRest <= 0.005, `mobile rested tinnitus must clear phone speaker floor gently (got ${gTouchRest})`);
+assert.ok(gMid > gDeskRest && gHigh > gMid, 'tinnitus gain must rise with fatigue & decompensation');
+assert.ok(gMax <= 0.028 + 1e-9, `tinnitus gain must stay capped <= 0.028 (got ${gMax})`);
+assert.equal(computeTinnitusGain({ fatigue: 0.8, muted: true, compareNormal: false, settings: { tinnitus: 1 } }), 0);
+assert.equal(computeTinnitusGain({ fatigue: 0.8, muted: false, compareNormal: true, settings: { tinnitus: 1 } }), 0);
+assert.equal(computeTinnitusGain({ fatigue: 0.8, muted: false, compareNormal: false, settings: { tinnitus: 0 } }), 0);
+assert.ok(audioSrc.includes('audioSession') && audioSrc.includes("ctx.state !== 'running'"), 'audio.js must configure iOS playback AudioSession and resume suspended/interrupted states');
+assert.ok(mainSrc.includes("window.addEventListener('touchend', unlockAudio") && mainSrc.includes('visibilitychange'), 'main.js must unlock audio on capture touchend/click/keydown and visibilitychange');
+
+// 12. Validate reticle grab tag and area-uniform golden-angle vitreous floater disk invariant
+assert.ok(hudSrc.includes('hud-reticle-tag') && hudSrc.includes('setKeycapText'), 'HUD must render CSP-safe keycap reticle grab tag');
+assert.ok(fragSrc.includes('rNorm = sqrt('), 'vision.frag.glsl must use area-uniform golden-angle floater disk');
 
 console.log(
   `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room assertions green.`

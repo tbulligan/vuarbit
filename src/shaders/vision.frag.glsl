@@ -1198,20 +1198,21 @@ void main() {
     }
   }
 
-  // Full-FOV drifting vitreous floaters (muscae volitantes): premacular-biased 3D depth, hooked S-filaments, beaded chains, fluid-shear flex & retinal masking
+  // Full-FOV drifting vitreous floaters (muscae volitantes): area-uniform 3D vitreous depth, hooked S-filaments, beaded chains, fluid-shear flex & retinal masking
   if (uCompareNormal < 0.5 && uFloaterScale > 0.005) {
     float fScale = clamp(uFloaterScale, 0.0, 2.0);
-    // Piecewise VDM ramp: 100% = subtle everyday baseline (~5-6 floaters); 100..200% = dense paracentral VDM cobweb (all 14)
-    float effScale = fScale <= 1.0 ? fScale * 0.68 : 0.68 + (fScale - 1.0) * 1.32;
+    // Piecewise VDM ramp: 100% = subtle everyday baseline (~5-6 spread floaters); 100..200% = dense clinical VDM (all 14)
+    float effScale = fScale <= 1.0 ? fScale * 0.65 : 0.65 + (fScale - 1.0) * 1.35;
     float opticVis = 1.0 - max(smoothstep(0.92, 1.0, uGlaucoma), smoothstep(0.93, 1.0, uRetinitisPigmentosa));
     float bgLumaF = dot(col, vec3(0.299, 0.587, 0.114));
-    float lumaGate = mix(smoothstep(0.14, 0.72, bgLumaF), 0.12 * clamp(uEyelidLight * 1.4, 0.0, 1.0), uEyelidClose);
+    // Gentle on neutral indoor walls (~0.55 luma), full prominence on bright sky/white charts (>0.85 luma)
+    float lumaGate = mix(smoothstep(0.18, 0.88, bgLumaF), 0.12 * clamp(uEyelidLight * 1.4, 0.0, 1.0), uEyelidClose);
     float floaterVis = lumaGate * clamp(retinalVis, 0.0, 1.0) * opticVis;
     if (floaterVis > 0.005) {
       float speckShadow = 0.0;
       float fringeBright = 0.0;
       float halfW = uAspect * 0.48;
-      float densityGain = 0.72 + 0.30 * effScale;
+      float densityGain = 0.68 + 0.42 * effScale;
       float dimPupil = 1.0 - clamp(uAmbientLight, 0.0, 1.0);
       vec2 shear = uFloaterLagSlow - uFloaterLag;
       const int FLOATERS = 14;
@@ -1221,19 +1222,19 @@ void main() {
         if (kOnset <= 0.002) continue;
         // 3D vitreous depth (0 = posterior near-retina crisp/tight lag, 1 = anterior liquefied core softer/sluggish wide glide)
         float zDepth = hash12(vec2(fk, 11.4));
-        float edgeSoft = (0.78 + 0.58 * zDepth) * (1.0 + 0.50 * dimPupil);
-        float depthAlpha = mix(1.10, 0.62, zDepth) * (1.0 - 0.22 * dimPupil);
+        float edgeSoft = (0.84 + 0.58 * zDepth) * (1.0 + 0.50 * dimPupil);
+        float depthAlpha = mix(1.04, 0.60, zDepth) * (1.0 - 0.22 * dimPupil);
         vec2 layerLag = mix(
           uFloaterLag * (0.78 + 0.32 * zDepth),
           uFloaterLagSlow * (0.88 + 0.42 * zDepth),
           zDepth
         );
-        // Premacular-biased polar distribution: ~70% in central/paracentral 10-25 deg reading field, ~30% outer stragglers
-        float posAng = hash12(vec2(fk, 2.3)) * 6.2831853 + fk * 1.1;
-        float rBias = pow(hash12(vec2(fk, 5.7)), 1.55);
+        // Area-uniform golden-angle disk across 10-45 deg field (sqrt radial slot eliminates 1/r foveal clumping)
+        float posAng = fk * 2.39996323 + 0.55 + (hash12(vec2(fk, 2.3)) - 0.5) * 0.45;
+        float rNorm = sqrt(clamp(fract((fk + 0.35) * 0.61803399), 0.03, 1.0));
         vec2 basePos = vec2(
-          cos(posAng) * (0.065 + rBias * halfW * 0.72),
-          sin(posAng) * (0.055 + rBias * 0.36)
+          cos(posAng) * (0.05 + rNorm * halfW * 0.84),
+          sin(posAng) * (0.04 + rNorm * 0.42)
         );
         vec2 drift = vec2(
           sin(fk * 1.93 + uTime * (0.10 + mod(fk, 4.0) * 0.018)) * (0.028 + 0.020 * zDepth),
@@ -1251,8 +1252,8 @@ void main() {
           float blob1 = 1.0 - smoothstep(r1 * 0.25, r1 * 2.1 * edgeSoft, d1);
           float blob2 = (1.0 - smoothstep(r1 * 0.20, r1 * 1.7 * edgeSoft, length(d - off2))) * 0.72;
           float blob3 = (1.0 - smoothstep(r1 * 0.18, r1 * 1.5 * edgeSoft, length(d - off3))) * 0.55;
-          float halo = (1.0 - smoothstep(r1 * 0.6, r1 * 2.0 * edgeSoft, abs(d1 - r1 * 1.6 * edgeSoft))) * 0.007;
-          speckShadow += max(blob1, max(blob2, blob3)) * 0.072 * depthAlpha * kOnset;
+          float halo = (1.0 - smoothstep(r1 * 0.6, r1 * 2.0 * edgeSoft, abs(d1 - r1 * 1.6 * edgeSoft))) * 0.006;
+          speckShadow += max(blob1, max(blob2, blob3)) * 0.056 * depthAlpha * kOnset;
           fringeBright += halo * depthAlpha * kOnset;
         } else if (kind == 1) {
           // Curled S-curve / hooked vitreous filament ("worm") with tapered width & fluid-shear flex
@@ -1273,8 +1274,8 @@ void main() {
           float thick = (0.0014 + 0.0010 * (0.5 + 0.5 * sin(uC * 5.2 + fk))) * edgeSoft;
           float core = (1.0 - smoothstep(thick, thick * 3.4, wDist)) * endFade;
           float fringe = (1.0 - smoothstep(thick * 1.8, thick * 4.6, abs(wDist - thick * 2.8))) * endFade;
-          speckShadow += core * 0.078 * depthAlpha * kOnset;
-          fringeBright += fringe * 0.009 * depthAlpha * kOnset;
+          speckShadow += core * 0.060 * depthAlpha * kOnset;
+          fringeBright += fringe * 0.008 * depthAlpha * kOnset;
         } else {
           // Curved beaded collagen chain ("pearls on a string": distinct tiny droplets along gossamer arc)
           float shearAng = clamp(-shear.x * 1.2 + shear.y * 1.0, -0.40, 0.40) * (0.45 + 0.55 * zDepth);
@@ -1301,10 +1302,10 @@ void main() {
             float bd = length(vec2(ru - bu, rv - bv));
             beads = max(beads, 1.0 - smoothstep(beadR * 0.30, beadR * 1.9, bd));
           }
-          speckShadow += max(strand, beads * 0.92) * 0.076 * depthAlpha * kOnset;
+          speckShadow += max(strand, beads * 0.92) * 0.058 * depthAlpha * kOnset;
         }
       }
-      float shadowAmt = clamp(speckShadow * densityGain * floaterVis, 0.0, mix(0.16, 0.30, clamp(fScale - 1.0, 0.0, 1.0)));
+      float shadowAmt = clamp(speckShadow * densityGain * floaterVis, 0.0, mix(0.12, 0.26, clamp(fScale - 1.0, 0.0, 1.0)));
       col *= (1.0 - shadowAmt);
       col += vec3(fringeBright * min(fScale, 1.6) * floaterVis);
     }

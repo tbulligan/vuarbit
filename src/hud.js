@@ -8,6 +8,23 @@ function makeEl(tag, className, text) {
   return el;
 }
 
+/**
+ * Safely populate an element with plain text and <kbd> keycaps parsed from [Key] tokens (zero innerHTML, CSP-safe).
+ */
+function setKeycapText(target, rawText) {
+  const parts = String(rawText || '').split(/(\[[^\]]+\])/g);
+  const nodes = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith('[') && part.endsWith(']') && part.length > 2) {
+      nodes.push(makeEl('kbd', 'hud-kbd', part.slice(1, -1)));
+    } else {
+      nodes.push(document.createTextNode(part));
+    }
+  }
+  target.replaceChildren(...nodes);
+}
+
 function fmtD(v) {
   return `${v > 0.001 ? '+' : ''}${v.toFixed(1)} D`;
 }
@@ -179,6 +196,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   mobileSitBtn.addEventListener('click', onMobileSit);
 
   const reticle = makeEl('div', 'hud-reticle');
+  const reticleTag = makeEl('div', 'hud-reticle-tag is-hidden', '');
 
   const overlay = makeEl('div', 'hud-overlay');
   const card = makeEl('div', 'hud-card');
@@ -244,7 +262,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   };
   overlay.addEventListener('click', onOverlayClick);
 
-  rootElement.replaceChildren(panel, toast, controlsLegend, mobileBar, reticle, overlay);
+  rootElement.replaceChildren(panel, toast, controlsLegend, mobileBar, reticle, reticleTag, overlay);
 
   function updateStaticCopy(lang, touchMode) {
     focusLabel.textContent = t(lang, 'hud.row.focus');
@@ -252,6 +270,8 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     fatigueMeter.setAttribute('aria-label', t(lang, 'hud.row.fatigue'));
     slideSlider.setAttribute('aria-label', t(lang, 'hud.row.glassesPos'));
     mutePill.setAttribute('aria-label', t(lang, 'settings.label.muteAudio'));
+    mutePill.title = t(lang, 'settings.label.muteAudio');
+    setKeycapText(reticleTag, t(lang, 'hud.reticle.grab'));
     restHint.textContent = t(lang, 'hud.fatigue.restHint');
     slideHint.textContent = t(lang, 'hud.glasses.slideHint');
     comparePill.textContent = t(lang, 'hud.badge.compare');
@@ -368,8 +388,11 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     // H toggles bottom-left keymap legend only; top-left status HUD stays visible
     controlsLegend.classList.toggle('is-hidden', !state.hudVisible || isTouch);
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
-    reticle.classList.toggle('is-hidden', isTouch || !state.pointerLocked || Boolean(state.settingsOpen) || resting);
-    reticle.classList.toggle('is-target', !resting && Boolean(state.aimingPickable));
+    const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
+    const aimingTarget = !resting && Boolean(state.aimingPickable);
+    reticle.classList.toggle('is-hidden', !showReticle);
+    reticle.classList.toggle('is-target', aimingTarget);
+    reticleTag.classList.toggle('is-hidden', !showReticle || !aimingTarget || Boolean(state.holding));
     overlay.classList.toggle('is-hidden', entered);
 
     if (isTouch && entered) {

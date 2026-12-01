@@ -31,24 +31,28 @@
 - [x] Vite dynamic `import()` per-scene code-splitting for fast cold-start loads.
 - [x] `Vuarbit Grant` persona + pseudophakic IOL optical profile (fixed focal plane, mild IOL night halos/dysphotopsia) + 3-glasses cycle (distance, intermediate, near).
 
+### P6 — Mobile Web Audio Reliability & Reticle Grab Cue
+- [x] Fixed iOS/Android Web Audio unlock: capture-phase `touchend` / `click` / `keydown` + `visibilitychange` recovery, `ctx.state !== 'running'` resume (`suspended` & iOS `interrupted`), one-shot WebKit silent unlock prime, and `navigator.audioSession.type = 'playback'` (iOS 17+ silent-switch bypass).
+- [x] Tuned mobile speaker tinnitus baseline (`0.0035` vs `0.0009` desktop whisper) and clarified tinnitus-only audio in toast copy & mute tooltip (`EN` / `IT` / `NL`).
+- [x] World-anchored `[G] Grab` reticle cue when aiming at pickables (`EN` / `IT` / `NL`) + area-uniform golden-angle vitreous floater polish.
+
 ---
 
 ## Next Up
 
-### P6 — Car Passenger Pickable: Flippable 1990s Comic Book
+### P7 — Car Passenger Pickable: Flippable 1990s Comic Book
 - [ ] Add an anonymized 1990s Italian *fumetto* (comic book) resting on the passenger lap/dash, pickable with `G` and flippable across multiple illustrated spreads (e.g. `LMB` or page-flip key).
 - [ ] Showcases real-world near↔far switching in motion: reading small speech-balloon text at `~0.20–0.25 m` (bifocal `+17 D` lower segment, `Vuarbit Grant` reading glasses swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on paper.
 
-### P7 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Walking & Wayfinding)
+### P8 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Walking & Wayfinding)
 - [ ] Walkable (`WASD`) 1990s Italian town street (*via* / *piazza* edge) with sidewalks, curbs, zebra crosswalk, working red/amber/green traffic lights, parked cars, shopfronts, and passing pedestrians.
 - [ ] Bus stop shelter with close-up printed timetable (`0.25–0.40 m`) and approaching urban buses displaying illuminated route numbers (`15–30 m`) to spot and read before arrival.
 - [ ] Highest-impact daily-life low-vision scenario: distance wayfinding & route-number anxiety (aphakia/myopia/AMD/cataracts/nystagmus), curb/pedestrian peripheral hazards (glaucoma/RP tunnel vision & aphakic ring scotoma), CVD traffic-signal ambiguity, and dusk/night urban shopfront & headlight glare.
 
-### P8 — Fifth Scene: 1990s Home Study (Radiant CRT PC & Intermediate Distance)
+### P9 — Fifth Scene: 1990s Home Study (Radiant CRT PC & Intermediate Distance)
 - [ ] Autobiographical 1990s bedroom/study desk: curved 15" beige CRT monitor displaying glowing high-contrast text (`0.65 m` intermediate dead zone), warm desk lamp, bookshelf, pickable floppy/book (`0.25 m`), and evening Friuli window (`3.5 m`).
 - [ ] Unlocks radiant-screen optics impossible on paper: glowing light-on-dark halation, astigmatism/OS diplopia doubling glowing text lines, dark-room photopic screen vs scotopic room contrast, and `+13/+17 D` / presbyopia / IOL intermediate focus gap.
 
-### P9 — Polish, Accessibility & Future Platforms
+### P10 — Polish & Future Platforms
 - [ ] Optional touch tap-to-grab button in Mobile Observer Mode when aiming at a pickable.
-- [ ] Opt-in diegetic guided prompts (off by default, no timers/scores) walking first-time visitors through real failure modes (bifocal switch, ring scotoma, bus route reading, glare).
 - [ ] WebXR / stereo VR headset dual-eye rendering mode.

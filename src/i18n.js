@@ -206,8 +206,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.lightsOff': 'Ceiling Lights: OFF',
     'toast.roadLightsOn': 'Road Lights: ON',
     'toast.roadLightsOff': 'Road Lights: OFF',
-    'toast.audioOn': 'Audio: ON',
-    'toast.audioMuted': 'Audio: Muted',
+    'toast.audioOn': 'Tinnitus Audio: ON',
+    'toast.audioMuted': 'Tinnitus Audio: Muted',
     'toast.customSaved': 'Custom profile saved',
     'toast.linkCopied': 'Shareable link copied',
     'toast.urlUpdated': 'Shareable URL ready in address bar',
@@ -229,6 +229,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.mobile.glasses': 'Glasses',
     'hud.mobile.sit': 'Sit',
     'hud.mobile.stand': 'Stand',
+    'hud.reticle.grab': '[G] Grab',
   }),
 
   it: Object.freeze({
@@ -401,8 +402,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.lightsOff': 'Luci soffitto: OFF',
     'toast.roadLightsOn': 'Lampioni strada: ON',
     'toast.roadLightsOff': 'Lampioni strada: OFF',
-    'toast.audioOn': 'Audio: ON',
-    'toast.audioMuted': 'Audio: Muto',
+    'toast.audioOn': 'Audio acufene: ON',
+    'toast.audioMuted': 'Audio acufene: Muto',
     'toast.customSaved': 'Profilo salvato',
     'toast.linkCopied': 'Link copiato',
     'toast.urlUpdated': 'URL pronto nella barra indirizzi',
@@ -424,6 +425,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.mobile.glasses': 'Occhiali',
     'hud.mobile.sit': 'Siedi',
     'hud.mobile.stand': 'Alzati',
+    'hud.reticle.grab': '[G] Prendi',
   }),
 
   nl: Object.freeze({
@@ -596,8 +598,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.lightsOff': 'Plafondlicht: UIT',
     'toast.roadLightsOn': 'Straatverlichting: AAN',
     'toast.roadLightsOff': 'Straatverlichting: UIT',
-    'toast.audioOn': 'Audio: AAN',
-    'toast.audioMuted': 'Audio: Gedempt',
+    'toast.audioOn': 'Tinnitus-audio: AAN',
+    'toast.audioMuted': 'Tinnitus-audio: Gedempt',
     'toast.customSaved': 'Profiel opgeslagen',
     'toast.linkCopied': 'Deellink gekopieerd',
     'toast.urlUpdated': 'Deel-URL klaar in adresbalk',
@@ -619,6 +621,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.mobile.glasses': 'Bril',
     'hud.mobile.sit': 'Zitten',
     'hud.mobile.stand': 'Staan',
+    'hud.reticle.grab': '[G] Pak',
   }),
 });
 

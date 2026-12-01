@@ -214,6 +214,17 @@ async function init() {
     },
   });
 
+  const unlockAudio = () => {
+    if (audio && !audio.isRunning()) {
+      audio.start();
+    }
+  };
+  const onVisibilityChange = () => {
+    if (!document.hidden) {
+      unlockAudio();
+    }
+  };
+
   const onResize = () => {
     if (!renderer || !optics) return;
     const dprCap = computeAutoDprCap();
@@ -227,6 +238,10 @@ async function init() {
     disposed = true;
     cancelAnimationFrame(rafId);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('touchend', unlockAudio, true);
+    window.removeEventListener('click', unlockAudio, true);
+    window.removeEventListener('keydown', unlockAudio, true);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     controls?.dispose();
     optics?.dispose();
     sceneApi?.dispose?.();
@@ -421,9 +436,11 @@ async function init() {
   hud.update(state);
   settings.sync(state);
 
-  const startAudioOnce = () => audio.start();
-  window.addEventListener('pointerdown', startAudioOnce, { once: true });
-  window.addEventListener('keydown', startAudioOnce, { once: true });
+  // Capture-phase mobile/desktop audio unlock (handles iOS touchend/click requirement, stopPropagation, and interruption recovery)
+  window.addEventListener('touchend', unlockAudio, { capture: true, passive: true });
+  window.addEventListener('click', unlockAudio, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
 
   window.addEventListener('resize', onResize);
 

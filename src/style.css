@@ -283,6 +283,21 @@ body {
   transform: translate(-50%, 0);
 }
 
+.hud-kbd {
+  display: inline-block;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  border: 1px solid rgba(245, 211, 140, 0.45);
+  background: rgba(245, 211, 140, 0.14);
+  color: #f7deb0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+
 .hud-controls {
   position: absolute;
   bottom: 14px;
@@ -446,6 +461,26 @@ body {
   transform: scale(1.45);
   background: rgba(245, 211, 140, 0.92);
   box-shadow: 0 0 0 2px rgba(245, 211, 140, 0.35);
+}
+
+.hud-reticle-tag {
+  position: absolute;
+  top: calc(50% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  background: rgba(14, 16, 20, 0.68);
+  border: 1px solid rgba(245, 211, 140, 0.42);
+  color: #f7deb0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .settings-drawer {
