@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { computeOcclusionFromDistance, TIME_OF_DAY_PRESETS } from '../state.js';
+import { TIME_OF_DAY_PRESETS } from '../state.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
+import { createEyeOcclusionTracker, disposeScene } from './scene_utils.js';
 import { EXAM_VIEW_DISTANCE_M } from './exam_calibration.js';
 import {
   createAmslerTexture,
@@ -15,7 +16,7 @@ import {
   createPelliRobsonTexture,
 } from './exam_charts.js';
 
-// shortcut: procedural clinical geometry + canvas diagnostic charts (no external glTF assets); occlusion/held loop duplicates scene.js until a 3rd scene (P4) justifies a shared helper
+// shortcut: procedural clinical geometry + canvas diagnostic charts (no external glTF assets)
 
 const FRONT_CHART_Z = -2.25;
 const SEATED_EYE_Z = FRONT_CHART_Z + EXAM_VIEW_DISTANCE_M; // +1.75 m -> exact 4.000 m to ETDRS plane
@@ -821,7 +822,7 @@ export function createExamRoomScene(renderer = null) {
     id: 'jaeger_card',
     width: 0.115,
     height: 0.18,
-    texture: createJaegerCardTexture(0.115, 0.18),
+    texture: null,
     restPos: new THREE.Vector3(trayX - 0.15, trayTopY + 0.003, trayZ + 0.06),
     rotY: -0.12,
     defaultHoldZ: 0.35,
@@ -865,40 +866,35 @@ export function createExamRoomScene(renderer = null) {
   const playerShadow = createPlayerShadowCaster(scene);
 
   // Reusable zero-GC update scratch objects
-  let heldLiftY = 0;
-  let envRayFrame = 0;
-  let cachedEnvOcclOD = 0;
-  let cachedEnvOcclOS = 0;
   let lastTimeOfDay = null;
   let lastLightsOn = null;
   let lastGlareOn = null;
   let lastSkyTod = 'sunny';
-  let lastJaegerLang = 'en';
+  let lastJaegerLang = null;
   const jaegerFaceMat = jaegerCard.mesh.material[2];
   const artHemiSky = new THREE.Color('#eef4fb');
   const artHemiGround = new THREE.Color('#99a3ae');
-  const raycaster = new THREE.Raycaster();
   const forward = new THREE.Vector3();
   const windowLightDir = new THREE.Vector3(-1, 0.25, 0).normalize();
-  const eyeOD = new THREE.Vector3();
-  const eyeOS = new THREE.Vector3();
-  const localEyeOD = new THREE.Vector3(0.029, 0, 0);
-  const localEyeOS = new THREE.Vector3(-0.029, 0, 0);
-  const localHeld = new THREE.Vector3();
-  const heldWorldPos = new THREE.Vector3();
   const toTarget = new THREE.Vector3();
-  const heldBox = new THREE.Box3();
   // Rotate card +Y top face directly toward viewer (+Z camera local) with upright reading orientation
   const cardTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
-  const heldRotEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-  const heldRotQuat = new THREE.Quaternion();
-  const trayBounds = {
-    minX: trayX - 0.27,
-    maxX: trayX + 0.27,
-    y: trayTopY,
-    minZ: trayZ - 0.22,
-    maxZ: trayZ + 0.22,
-  };
+  const eyeTracker = createEyeOcclusionTracker({
+    focusTargets,
+    pickables,
+    surfaceBounds: {
+      minX: trayX - 0.27,
+      maxX: trayX + 0.27,
+      y: trayTopY,
+      minZ: trayZ - 0.22,
+      maxZ: trayZ + 0.22,
+    },
+    surfaceLiftOffset: 0.010,
+    heldTiltFn: () => cardTiltQuat,
+    heldFocusMaxZ: 0.50,
+    heldFocusMaxY: 0.08,
+    defaultFocusDistM: EXAM_VIEW_DISTANCE_M,
+  });
 
   function updateScene(dt, state, camera) {
     if (!camera) return;
@@ -979,152 +975,11 @@ export function createExamRoomScene(renderer = null) {
       Math.max(0.02, 0.03 + todPreset.outdoorLux * 0.55 * (0.14 + winAlign * 0.65) + ceilFlux * (0.10 + ceilAlign * 0.48) + glareFlux)
     );
 
-    // Move held diagnostic card into camera-relative reading space
-    let heldEntry = null;
-    if (state.holding) {
-      heldEntry = pickables.find((p) => p.id === state.holding) || null;
-      if (heldEntry) {
-        const off = state.heldOffset;
-        localHeld.set(off.x, off.y, -off.z);
-        heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
-        heldEntry.mesh.position.copy(heldWorldPos);
-        heldRotEuler.set(state.heldRot?.pitch || 0, state.heldRot?.yaw || 0, 0, 'YXZ');
-        heldRotQuat.setFromEuler(heldRotEuler);
-        heldEntry.mesh.quaternion.copy(camera.quaternion).multiply(heldRotQuat).multiply(cardTiltQuat);
-        heldEntry.mesh.updateMatrixWorld(true);
-
-        heldBox.setFromObject(heldEntry.mesh);
-        const overTray =
-          heldBox.max.x >= trayBounds.minX &&
-          heldBox.min.x <= trayBounds.maxX &&
-          heldBox.max.z >= trayBounds.minZ &&
-          heldBox.min.z <= trayBounds.maxZ;
-        const minSurfaceY = trayBounds.y + 0.010;
-        const reqLift = overTray && heldBox.min.y < minSurfaceY ? minSurfaceY - heldBox.min.y : 0;
-        if (reqLift >= heldLiftY) {
-          heldLiftY = reqLift;
-        } else {
-          heldLiftY += (reqLift - heldLiftY) * (1 - Math.exp(-12 * Math.min(dt || 0, 0.1)));
-          if (Math.abs(heldLiftY - reqLift) < 1e-4) heldLiftY = reqLift;
-        }
-        if (heldLiftY > 0) {
-          heldWorldPos.y += heldLiftY;
-          heldEntry.mesh.position.copy(heldWorldPos);
-          heldEntry.mesh.updateMatrixWorld(true);
-        }
-      }
-    } else {
-      heldLiftY = 0;
-    }
-
-    eyeOD.copy(localEyeOD).applyMatrix4(camera.matrixWorld);
-    eyeOS.copy(localEyeOS).applyMatrix4(camera.matrixWorld);
-
-    let occlOD = 0;
-    let occlOS = 0;
-
-    if (heldEntry) {
-      const r = heldEntry.occluderRadius;
-      const evalHeldOccl = (eyePos, maxLat) => {
-        toTarget.copy(heldWorldPos).sub(eyePos);
-        const depthAlongRay = toTarget.dot(forward);
-        if (depthAlongRay <= 0.01) return 0;
-        const distSq = toTarget.lengthSq();
-        const lateralDist = Math.sqrt(Math.max(0, distSq - depthAlongRay * depthAlongRay));
-        if (lateralDist > maxLat) return 0;
-        return computeOcclusionFromDistance(Math.max(0.01, Math.sqrt(distSq) - r * 0.45));
-      };
-      const domIsOS = state.settings?.dominantEye === 'OS';
-      occlOD = Math.max(occlOD, evalHeldOccl(eyeOD, domIsOS ? 0.038 : 0.055));
-      occlOS = Math.max(occlOS, evalHeldOccl(eyeOS, domIsOS ? 0.055 : 0.038));
-    }
-
-    if (state.eyelidClose <= 0.8 && !state.compareNormal) {
-      if (envRayFrame % 2 === 0) {
-        const heldRoot = heldEntry?.mesh || null;
-        const isHeldObj = (obj) => {
-          let cur = obj;
-          while (cur) {
-            if (cur === heldRoot) return true;
-            cur = cur.parent;
-          }
-          return false;
-        };
-        const evalEyeRayOccl = (eyePos) => {
-          raycaster.set(eyePos, forward);
-          raycaster.near = 0.01;
-          raycaster.far = 0.25;
-          const eyeHits = raycaster.intersectObjects(focusTargets, true);
-          for (let i = 0; i < eyeHits.length; i += 1) {
-            if (!heldRoot || !isHeldObj(eyeHits[i].object)) {
-              return computeOcclusionFromDistance(eyeHits[i].distance);
-            }
-          }
-          return 0;
-        };
-        cachedEnvOcclOD = evalEyeRayOccl(eyeOD);
-        cachedEnvOcclOS = evalEyeRayOccl(eyeOS);
-      }
-      envRayFrame += 1;
-      occlOD = Math.max(occlOD, cachedEnvOcclOD);
-      occlOS = Math.max(occlOS, cachedEnvOcclOS);
-    } else {
-      cachedEnvOcclOD = 0;
-      cachedEnvOcclOS = 0;
-    }
-
-    state.occlOD = occlOD;
-    state.occlOS = occlOS;
-
-    if (state.eyelidClose > 0.8) {
-      state.focusDistM = 0;
-      return;
-    }
-    const domEye = state.settings?.dominantEye === 'OS' ? eyeOS : eyeOD;
-    const domX = state.settings?.dominantEye === 'OS' ? -0.029 : 0.029;
-    if (
-      heldEntry &&
-      state.heldOffset.z <= 0.50 &&
-      Math.abs(state.heldOffset.x - domX) < 0.16 &&
-      state.heldOffset.y < 0.08
-    ) {
-      state.focusDistM = Math.min(20.0, Math.max(0.04, domEye.distanceTo(heldWorldPos)));
-      return;
-    }
-    raycaster.set(camera.position, forward);
-    raycaster.near = 0.02;
-    raycaster.far = 20.0;
-    const hits = raycaster.intersectObjects(focusTargets, true);
-    if (hits.length > 0) {
-      state.focusDistM = Math.min(20.0, Math.max(0.04, hits[0].distance));
-    } else {
-      state.focusDistM = EXAM_VIEW_DISTANCE_M;
-    }
+    eyeTracker.update(dt, state, camera, forward);
   }
 
   function dispose() {
-    const geos = new Set();
-    const mats = new Set();
-    const texs = new Set([skyTex]);
-    const mapKeys = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'normalMap', 'emissiveMap', 'alphaMap'];
-    scene.traverse((obj) => {
-      if (obj.geometry) geos.add(obj.geometry);
-      if (!obj.material) return;
-      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of list) {
-        if (!mat) continue;
-        mats.add(mat);
-        for (const key of mapKeys) {
-          if (mat[key]?.dispose) texs.add(mat[key]);
-        }
-      }
-    });
-    for (const g of geos) g.dispose();
-    for (const t of texs) t.dispose();
-    for (const m of mats) m.dispose();
-    envRT?.dispose();
-    scene.environment = null;
-    scene.background = null;
+    disposeScene(scene, [skyTex], envRT);
   }
 
   return {

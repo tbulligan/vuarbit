@@ -109,7 +109,7 @@ export const TIME_OF_DAY_PRESETS = Object.freeze({
   }),
 });
 
-export const TIME_OF_DAY_ORDER = Object.freeze(['sunny', 'overcast', 'dusk', 'night']);
+const TIME_OF_DAY_ORDER = Object.freeze(['sunny', 'overcast', 'dusk', 'night']);
 
 export function cycleTimeOfDay(current) {
   const idx = TIME_OF_DAY_ORDER.indexOf(current);
@@ -140,6 +140,7 @@ export const LENS_PROFILES = Object.freeze([
   'single_vision',
   'bifocal',
   'progressive',
+  'sunglasses',
   'none',
 ]);
 
@@ -458,16 +459,21 @@ export const PERSONAS = Object.freeze([
   Object.freeze({
     id: 'albinism',
     group: 'condition',
-    defaultGlassesOn: false,
+    defaultGlassesOn: true,
     name: 'Albinism',
     shortName: 'Albinism',
-    description: 'Underdeveloped fovea (reduced sharpness), strong bright-light photophobia glare, and continuous horizontal nystagmus (~3.8 Hz).',
+    description: 'Underdeveloped fovea (reduced sharpness), congenital astigmatism, bright-light photophobia glare, and continuous horizontal nystagmus (~3.8 Hz). Starts with wrap-around tinted Rx sunglasses; press Z to remove.',
     settings: Object.freeze(sanitizeVisualSettings({
       ...EMMETROPIC_BASE,
+      lensProfile: 'sunglasses',
+      lensCylD: 2.0,
+      lensAxisDeg: 90,
+      astigmatismD: 2.0,
+      astigmatismAxisDeg: 90,
       vodAcuity: 0.25,
       vosAcuity: 0.25,
       mlnScale: 0.0,
-      floaters: 0.15,
+      floaters: 0.0,
       albinism: 0.75,
     })),
   }),
@@ -729,6 +735,9 @@ export function updateVisualSetting(state, key, value) {
     } else if (validated === 'aphakic_bifocal') {
       if ((state.settings.lensPowerD || 0) < 6) state.settings.lensPowerD = 13.0;
       if ((state.settings.nearAddD || 0) < 0.5) state.settings.nearAddD = 4.0;
+    } else if (validated === 'sunglasses') {
+      if ((state.settings.lensPowerD || 0) > 6) state.settings.lensPowerD = 0.0;
+      state.settings.nearAddD = 0.0;
     }
   } else if (key === 'dominantEye' && state.holding && state.heldOffset) {
     const absX = Math.abs(state.heldOffset.x || 0);

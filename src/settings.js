@@ -15,6 +15,7 @@ const LENS_PROFILE_OPTIONS = [
   { value: 'single_vision', key: 'opt.lens.single_vision' },
   { value: 'bifocal', key: 'opt.lens.bifocal' },
   { value: 'progressive', key: 'opt.lens.progressive' },
+  { value: 'sunglasses', key: 'opt.lens.sunglasses' },
   { value: 'none', key: 'opt.lens.none' },
 ];
 
@@ -624,8 +625,10 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
 
     const s = state.settings || {};
     const lensDisabled = s.lensProfile === 'none';
-    const addDisabled = s.lensProfile === 'none' || s.lensProfile === 'single_vision';
-    const cylDisabled = s.lensProfile === 'none' || s.lensProfile === 'aphakic_bifocal';
+    const isAphakic = s.lensProfile === 'aphakic_bifocal';
+    const addDisabled =
+      s.lensProfile === 'none' || s.lensProfile === 'single_vision' || s.lensProfile === 'sunglasses';
+    const cylDisabled = s.lensProfile === 'none' || isAphakic;
     const lensAxisDisabled = cylDisabled || (s.lensCylD || 0) <= 0.05;
     const astigDisabled = (s.astigmatismD || 0) <= 0.05;
     const cvdDisabled = !s.cvdType || s.cvdType === 'none';
@@ -711,6 +714,8 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
 
       if (key === 'lensPowerD' || key === 'frameShape' || key === 'frameColor') {
         setDisabled(ctrl, lensDisabled);
+      } else if (key === 'myopiaD' || key === 'presbyopiaD') {
+        setDisabled(ctrl, isAphakic);
       } else if (key === 'nearAddD') {
         setDisabled(ctrl, addDisabled);
       } else if (key === 'lensCylD') {

@@ -28,6 +28,7 @@ import {
   createSimState,
   detectTouchDevice,
   computeAutoDprCap,
+  filterPointerLockDelta,
   applyLookDelta,
   computeOcclusionFromDistance,
   computeDiplopiaOffsetDeg,
@@ -417,7 +418,7 @@ const expectedPersonas = {
   cataracts: { shortName: 'Cataracts', lensProfile: 'none', vodAcuity: 0.40, vosAcuity: 0.35, cataract: 0.72 },
   diabetic_retinopathy: { shortName: 'Diabetic Retinop.', lensProfile: 'none', diabeticRetinopathy: 0.65 },
   retinitis_pigmentosa: { shortName: 'Retinitis Pigm.', lensProfile: 'none', retinitisPigmentosa: 0.65 },
-  albinism: { shortName: 'Albinism', lensProfile: 'none', vodAcuity: 0.25, vosAcuity: 0.25, albinism: 0.75, mlnScale: 0.0 },
+  albinism: { shortName: 'Albinism', lensProfile: 'sunglasses', vodAcuity: 0.25, vosAcuity: 0.25, astigmatismD: 2.0, lensCylD: 2.0, floaters: 0.0, albinism: 0.75, mlnScale: 0.0 },
   deuteranopia: { shortName: 'Deuteranopia', lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, cvdType: 'deutan', cvdSeverity: 1.0 },
   myopia: { shortName: 'Myopia', lensProfile: 'single_vision', lensPowerD: -4.0, myopiaD: 4.0 },
   astigmatism: { shortName: 'Astigmatism', lensProfile: 'single_vision', astigmatismD: 2.75, astigmatismAxisDeg: 135, lensCylD: 2.75, lensAxisDeg: 135 },
@@ -558,7 +559,41 @@ stAlb.focusing = true;
 for (let i = 0; i < 30; i++) {
   updateSimState(stAlb, 0.05);
 }
-assert.ok(stAlb.mlnIntensity < albUnfocused, 'focus effort must modestly damp albinism nystagmus');
+assert.ok(stAlb.mlnIntensity < albUnfocused * 0.6, 'focus effort must strongly damp albinism nystagmus');
+const stAlbBrightNear = createSimState();
+applyPersona(stAlbBrightNear, 'albinism');
+stAlbBrightNear.focusDistM = 0.35;
+stAlbBrightNear.eyelidLight = 0.90;
+const stAlbDimFar = createSimState();
+applyPersona(stAlbDimFar, 'albinism');
+stAlbDimFar.focusDistM = 3.8;
+stAlbDimFar.eyelidLight = 0.15;
+for (let i = 0; i < 40; i++) {
+  updateSimState(stAlbBrightNear, 0.05);
+  updateSimState(stAlbDimFar, 0.05);
+}
+assert.ok(
+  stAlbBrightNear.fatigue > stAlbDimFar.fatigue + 0.005,
+  'albinism near reading + bright photophobia glare must build fatigue faster than dim distance'
+);
+// Albinism sunglasses (Z) start ON (clinical norm: wrap-around tinted Rx sunglasses), toggling OFF exposes raw glare & faster fatigue
+assert.equal(stAlb.glassesOn, true, 'albinism preset must start wearing wrap-around tinted sunglasses');
+const stAlbSunOn = createSimState();
+applyPersona(stAlbSunOn, 'albinism');
+stAlbSunOn.eyelidLight = 0.90;
+const stAlbSunOff = createSimState();
+applyPersona(stAlbSunOff, 'albinism');
+toggleGlasses(stAlbSunOff);
+assert.equal(stAlbSunOff.glassesOn, false, 'Z must remove albinism sunglasses');
+stAlbSunOff.eyelidLight = 0.90;
+for (let i = 0; i < 40; i++) {
+  updateSimState(stAlbSunOn, 0.05);
+  updateSimState(stAlbSunOff, 0.05);
+}
+assert.ok(
+  stAlbSunOn.fatigue < stAlbSunOff.fatigue - 0.002,
+  'tinted sunglasses must relieve bright-light photophobia fatigue in albinism'
+);
 
 // Suppression gating: non-aphakic conditions must NOT suffer +13 D uncorrected glasses fatigue penalty
 assert.equal(hasSuppressionMechanics(getPersonaById('vuarbit_frut').settings), true);
@@ -1034,10 +1069,23 @@ assert.ok(hudSrc.includes('resting') && hudSrc.includes('reticle.classList.toggl
 assert.ok(fragSrc.includes('uGlassesHand') && fragSrc.includes('smin('), 'vision.frag.glsl must render smooth smin left-hand silhouette while pinning/sliding glasses');
 const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 assert.ok(mainSrc.includes('clearUrlQuery'), 'switching preset or saving custom must clear stale URL query so tab reload does not resurrect old link');
+assert.ok(mainSrc.includes('createOpticsRenderer(renderer, sceneApi.scene, waveformData, sceneApi.farClip)'), 'initial scene boot must pass sceneApi.farClip to optics renderer');
 const audioSrc = fs.readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
 assert.ok(audioSrc.includes('0.0009'), 'tinnitus rested baseline must stay gentle (~0.0009) before fatigue buildup');
-const propsSrc = fs.readFileSync(new URL('../src/scene/props.js', import.meta.url), 'utf8');
-assert.ok(!propsSrc.includes('Non-pickable metallic pencil sharpener'), 'props.js must not keep obsolete non-pickable sharpener comment');
+// Strict uniform parity between src/shaders/vision.frag.glsl and src/optics.js
+const opticsSrc = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
+const fragUniforms = [...fragSrc.matchAll(/^uniform\s+\w+\s+(\w+);/gm)].map((m) => m[1]).sort();
+const optUniformBlock = opticsSrc.slice(opticsSrc.indexOf('const uniforms = {'), opticsSrc.indexOf('const quadGeo'));
+const optUniforms = [...optUniformBlock.matchAll(/^\s+(\w+):\s*\{/gm)].map((m) => m[1]).sort();
+assert.deepEqual(fragUniforms, optUniforms, 'vision.frag.glsl and optics.js uniforms must stay in exact 1:1 parity');
+assert.ok(fragSrc.includes('uFloaterLag') && fragSrc.includes('uFloaterLagSlow') && fragSrc.includes('edgeSoft') && fragSrc.includes('lumaGate') && fragSrc.includes('retinalVis') && fragSrc.includes('kOnset'), 'floaters must use 2-layer vitreous lag, depth/pupil edge softness, luminance gating, retinal masking, and VDM onset');
+assert.ok(fragSrc.includes('isSunglasses') && fragSrc.includes('sunFilter') && fragSrc.includes('shapeWrap'), 'shader must support wrap-around tinted sunglasses filter and albinism glare attenuation');
+assert.ok(fragSrc.includes('vec3(0.05, 0.62, 0.33)'), 'achromatopsia must use scotopic rod Purkinje luminance weights');
+assert.ok(fragSrc.includes('conoidDir') && fragSrc.includes('powerErrorD'), 'shader must include Conoid of Sturm flip and aphakic lens power error');
+assert.ok(fragSrc.includes('aphakicAxRad') && !fragSrc.includes('normalize(mix(vec2(cos(uAstigmatismAxisRad)'), 'aphakic axis blend must interpolate angle directly (zero NaN at 180 deg)');
+assert.ok(settingsSrc.includes("key === 'myopiaD' || key === 'presbyopiaD'"), 'settings must disable myopia/presbyopia sliders in aphakic_bifocal profile');
+const sceneUtilsSrc = fs.readFileSync(new URL('../src/scene/scene_utils.js', import.meta.url), 'utf8');
+assert.ok(sceneUtilsSrc.includes('evalHeldRay') && controlsSrc.includes('state.heldOffset.x * domSign < -0.005'), 'held occlusion must raycast held mesh for both eyes and preserve non-dominant side pull');
 assert.ok(computeRoadLighting('sunny', true).fogFar < 114, 'car scene fog.far must stay inside mountainRing radius (114 m) to prevent asset pop-in');
 assert.ok(computeAmbientLight('night', true, 'car_passenger') < 0.20, 'car night with streetlights must stay genuinely dark (no indoor ceiling-lamp lux lift)');
 assert.equal(computeAmbientLight('sunny', true, 'car_passenger'), 1.0, 'car sunny daylight must reach full 1.0 outdoor ambient');
@@ -1069,6 +1117,13 @@ assert.equal(stTouch.pitch, 1.15, 'touch look pitch must obey seated upper clamp
 applyLookDelta(stTouch, NaN, Infinity, NaN);
 assertFiniteNumber(stTouch.yaw, 'non-finite look delta must keep yaw finite');
 assertFiniteNumber(stTouch.pitch, 'non-finite look delta must keep pitch finite');
+
+// Pointer-lock spike filter rejects Chromium/Linux cursor-warp snaps while keeping normal flicks
+assert.deepEqual(filterPointerLockDelta(42, -18), { dx: 42, dy: -18, rejected: false });
+assert.deepEqual(filterPointerLockDelta(960, 0), { dx: 0, dy: 0, rejected: true });
+assert.deepEqual(filterPointerLockDelta(-1200, 10), { dx: 0, dy: 0, rejected: true });
+assert.deepEqual(filterPointerLockDelta(230, 230), { dx: 0, dy: 0, rejected: true });
+assert.deepEqual(filterPointerLockDelta(NaN, Infinity), { dx: 0, dy: 0, rejected: false });
 
 // 8. Validate P3/P4 Scene Registry & Exam Room Clinical Calibration Math
 assert.equal(SCENES.length, 3, 'must register 3 scenes (classroom, car_passenger, exam_room)');

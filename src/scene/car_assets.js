@@ -1,21 +1,4 @@
-import * as THREE from 'three';
-
-function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 1) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  drawFn(ctx, width, height);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  if (repeatX !== 1 || repeatY !== 1) {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-  }
-  return tex;
-}
+import { makeCanvasTexture } from './scene_utils.js';
 
 /**
  * Seamless 2-lane Friulian provincial asphalt road texture (8.4 m wide x 16 m longitudinal tile).

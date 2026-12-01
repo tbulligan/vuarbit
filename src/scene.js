@@ -1,28 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { computeOcclusionFromDistance, TIME_OF_DAY_PRESETS } from './state.js';
-import { createStylizedPerson, populateClassmates } from './scene/classmates.js';
+import { TIME_OF_DAY_PRESETS } from './state.js';
+import { createPersonAssets, createStylizedPerson, populateClassmates } from './scene/classmates.js';
 import { createUpgradedPickables, populateClassroomProps } from './scene/props.js';
 import { createPlayerShadowCaster } from './scene/player_shadow.js';
+import { createEyeOcclusionTracker, disposeScene, makeCanvasTexture } from './scene/scene_utils.js';
 
 // shortcut: procedural geometry + canvas textures only (no external glTF models), upgrade if custom rigged/scanned meshes are ever added
-
-function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 1) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  drawFn(ctx, width, height);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  if (repeatX !== 1 || repeatY !== 1) {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-  }
-  return tex;
-}
 
 function createTerrazzoTexture() {
   return makeCanvasTexture(
@@ -573,7 +557,7 @@ function createCorkboardTexture() {
   });
 }
 
-function buildDeskRowGroup(seats, frameMat, sharedMats, sharedGeos) {
+function buildDeskRowGroup(seats, frameMat, sharedMats, sharedGeos, addFocusMesh) {
   const group = new THREE.Group();
   const seatWidth = 0.66;
   const totalWidth = seats * seatWidth;
@@ -585,7 +569,7 @@ function buildDeskRowGroup(seats, frameMat, sharedMats, sharedGeos) {
   deskTop.position.set(0, 0.7175, 0);
   deskTop.castShadow = true;
   deskTop.receiveShadow = true;
-  group.add(deskTop);
+  group.add(addFocusMesh ? addFocusMesh(deskTop) : deskTop);
 
   // Under-desk book shelf
   const shelf = new THREE.Mesh(new THREE.BoxGeometry(totalWidth - 0.08, 0.015, 0.36), woodEdgeMat);
@@ -1054,10 +1038,13 @@ export function createClassroomScene(renderer = null) {
   colliders.push({ minX: 0.14, maxX: 1.56, minZ: -3.55, maxZ: -2.56 });
 
   // Standing teacher near blackboard, angled toward class (+Z) while gesturing
-  const teacher = createStylizedPerson('#3e6259', '#323842', '#4c382c', false, { scale: 1.08 });
+  const personAssets = createPersonAssets();
+  const teacher = createStylizedPerson('#3e6259', '#323842', '#4c382c', false, { scale: 1.08, assets: personAssets });
   teacher.group.position.set(-0.05, 0, -3.05);
   teacher.group.rotation.y = Math.PI - 0.28;
-  scene.add(addFocusMesh(teacher.group));
+  scene.add(teacher.group);
+  addFocusMesh(teacher.torso);
+  addFocusMesh(teacher.head);
   colliders.push({ minX: -0.35, maxX: 0.25, minZ: -3.35, maxZ: -2.75 });
 
   // 4 rows deep: left column 4x2 (window side, Vuarbit sits row 1), right column 4x3 (shared materials/geometries for FPS)
@@ -1086,9 +1073,15 @@ export function createClassroomScene(renderer = null) {
   for (let r = 0; r < rowsZ.length; r += 1) {
     for (let c = 0; c < deskColumns.length; c += 1) {
       const colSpec = deskColumns[c];
-      const rowGroup = buildDeskRowGroup(colSpec.seats, frameMats[(r + c) % 2], sharedDeskMats, sharedDeskGeos);
+      const rowGroup = buildDeskRowGroup(
+        colSpec.seats,
+        frameMats[(r + c) % 2],
+        sharedDeskMats,
+        sharedDeskGeos,
+        addFocusMesh
+      );
       rowGroup.position.set(colSpec.x, 0, rowsZ[r]);
-      scene.add(addFocusMesh(rowGroup));
+      scene.add(rowGroup);
       const halfW = (colSpec.seats * 0.66) / 2 + 0.02;
       colliders.push({
         minX: colSpec.x - halfW,
@@ -1106,6 +1099,7 @@ export function createClassroomScene(renderer = null) {
     rowsZ,
     deskColumns,
     makeCanvasTexture,
+    personAssets,
   });
 
   // Vuarbit's desk (RIGHT half of Row 1 Left 4x2 column: X = -2.25 + 0.33 = -1.92)
@@ -1158,32 +1152,26 @@ export function createClassroomScene(renderer = null) {
 
   // Reusable scratch objects for zero-GC update loop
   let simTime = 0;
-  let heldLiftY = 0;
-  let envRayFrame = 0;
-  let cachedEnvOcclOD = 0;
-  let cachedEnvOcclOS = 0;
   let lastTimeOfDay = null;
   let lastLightsOn = null;
   let lastSkyTod = 'sunny';
   const artHemiSky = new THREE.Color('#eef3fa');
   const artHemiGround = new THREE.Color('#8f806b');
-  const raycaster = new THREE.Raycaster();
   const forward = new THREE.Vector3();
   const windowLightDir = new THREE.Vector3(-1, 0.25, 0).normalize();
-  const eyeOD = new THREE.Vector3();
-  const eyeOS = new THREE.Vector3();
-  const localEyeOD = new THREE.Vector3(0.029, 0, 0);
-  const localEyeOS = new THREE.Vector3(-0.029, 0, 0);
-  const localHeld = new THREE.Vector3();
-  const heldWorldPos = new THREE.Vector3();
-  const toTarget = new THREE.Vector3();
-  const heldBox = new THREE.Box3();
   const heldTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0.45, -0.55));
   // Orient eraser broad sleeve face (+Y) directly toward viewer so small printed text is inspectable up close
   const eraserTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.38, -0.08, 0));
-  const heldRotEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-  const heldRotQuat = new THREE.Quaternion();
-  const deskBounds = { minX: -2.91, maxX: -1.59, y: 0.73, minZ: -1.72, maxZ: -1.18 };
+  const eyeTracker = createEyeOcclusionTracker({
+    focusTargets,
+    pickables,
+    surfaceBounds: { minX: -2.91, maxX: -1.59, y: 0.73, minZ: -1.72, maxZ: -1.18 },
+    surfaceLiftOffset: 0.014,
+    heldTiltFn: (entry) => (entry.id === 'eraser' ? eraserTiltQuat : heldTiltQuat),
+    heldFocusMaxZ: 0.45,
+    heldFocusMaxY: 0.06,
+    defaultFocusDistM: 3.8,
+  });
 
   function updateScene(dt, state, camera) {
     simTime += Math.min(dt || 0, 0.1);
@@ -1255,158 +1243,11 @@ export function createClassroomScene(renderer = null) {
       Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.14 + winAlign * 0.72) + ceilFlux * (0.08 + ceilAlign * 0.48))
     );
 
-    // Move held pickable into camera-relative space; apply transient lift on desk collision so it returns smoothly when clear
-    let heldEntry = null;
-    if (state.holding) {
-      heldEntry = pickables.find((p) => p.id === state.holding) || null;
-      if (heldEntry) {
-        const off = state.heldOffset;
-        localHeld.set(off.x, off.y, -off.z);
-        heldWorldPos.copy(localHeld).applyMatrix4(camera.matrixWorld);
-        heldEntry.mesh.position.copy(heldWorldPos);
-        heldRotEuler.set(state.heldRot?.pitch || 0, state.heldRot?.yaw || 0, 0, 'YXZ');
-        heldRotQuat.setFromEuler(heldRotEuler);
-        const baseTilt = heldEntry.id === 'eraser' ? eraserTiltQuat : heldTiltQuat;
-        heldEntry.mesh.quaternion.copy(camera.quaternion).multiply(heldRotQuat).multiply(baseTilt);
-        heldEntry.mesh.updateMatrixWorld(true);
-
-        heldBox.setFromObject(heldEntry.mesh);
-        const overDesk =
-          heldBox.max.x >= deskBounds.minX &&
-          heldBox.min.x <= deskBounds.maxX &&
-          heldBox.max.z >= deskBounds.minZ &&
-          heldBox.min.z <= deskBounds.maxZ;
-        const minSurfaceY = deskBounds.y + 0.014; // clears y=0.73 desk and y=0.742 open workbook
-        const reqLift = overDesk && heldBox.min.y < minSurfaceY ? minSurfaceY - heldBox.min.y : 0;
-        if (reqLift >= heldLiftY) {
-          heldLiftY = reqLift;
-        } else {
-          heldLiftY += (reqLift - heldLiftY) * (1 - Math.exp(-12 * Math.min(dt || 0, 0.1)));
-          if (Math.abs(heldLiftY - reqLift) < 1e-4) heldLiftY = reqLift;
-        }
-        if (heldLiftY > 0) {
-          heldWorldPos.y += heldLiftY;
-          heldEntry.mesh.position.copy(heldWorldPos);
-          heldEntry.mesh.updateMatrixWorld(true);
-        }
-      }
-    } else {
-      heldLiftY = 0;
-    }
-
-    // Eye world positions: OD (+0.029m right), OS (-0.029m left)
-    eyeOD.copy(localEyeOD).applyMatrix4(camera.matrixWorld);
-    eyeOS.copy(localEyeOS).applyMatrix4(camera.matrixWorld);
-
-    let occlOD = 0;
-    let occlOS = 0;
-
-    // 1. Held object monocular occlusion: check per-eye proximity along each eye's sightline
-    //    (OD accepts lower-right-lens sightline up to 5.5cm while rejecting bilateral center overlap)
-    if (heldEntry) {
-      const r = heldEntry.occluderRadius;
-      const evalHeldOccl = (eyePos, maxLat) => {
-        toTarget.copy(heldWorldPos).sub(eyePos);
-        const depthAlongRay = toTarget.dot(forward);
-        if (depthAlongRay <= 0.01) return 0;
-        const distSq = toTarget.lengthSq();
-        const lateralDist = Math.sqrt(Math.max(0, distSq - depthAlongRay * depthAlongRay));
-        if (lateralDist > maxLat) return 0;
-        // Use near-surface distance (half bounding radius) so 11 cm inspection ramps occlusion gently (~40%) rather than 80%
-        return computeOcclusionFromDistance(Math.max(0.01, Math.sqrt(distSq) - r * 0.45));
-      };
-      const domIsOS = state.settings?.dominantEye === 'OS';
-      occlOD = Math.max(occlOD, evalHeldOccl(eyeOD, domIsOS ? 0.038 : 0.055));
-      occlOS = Math.max(occlOS, evalHeldOccl(eyeOS, domIsOS ? 0.055 : 0.038));
-    }
-
-    // 2. Per-eye surface occlusion (desk edge, workbook, props, walls, classmate) via short per-eye rays
-    //    Throttled to every 2nd frame and zero-allocation ancestry check (skips held item without .filter())
-    if (state.eyelidClose <= 0.8 && !state.compareNormal) {
-      if (envRayFrame % 2 === 0) {
-        const heldRoot = heldEntry?.mesh || null;
-        const isHeldObj = (obj) => {
-          let cur = obj;
-          while (cur) {
-            if (cur === heldRoot) return true;
-            cur = cur.parent;
-          }
-          return false;
-        };
-        const evalEyeRayOccl = (eyePos) => {
-          raycaster.set(eyePos, forward);
-          raycaster.near = 0.01;
-          raycaster.far = 0.25;
-          const eyeHits = raycaster.intersectObjects(focusTargets, true);
-          for (let i = 0; i < eyeHits.length; i += 1) {
-            if (!heldRoot || !isHeldObj(eyeHits[i].object)) {
-              return computeOcclusionFromDistance(eyeHits[i].distance);
-            }
-          }
-          return 0;
-        };
-        cachedEnvOcclOD = evalEyeRayOccl(eyeOD);
-        cachedEnvOcclOS = evalEyeRayOccl(eyeOS);
-      }
-      envRayFrame += 1;
-      occlOD = Math.max(occlOD, cachedEnvOcclOD);
-      occlOS = Math.max(occlOS, cachedEnvOcclOS);
-    } else {
-      cachedEnvOcclOD = 0;
-      cachedEnvOcclOS = 0;
-    }
-
-    state.occlOD = occlOD;
-    state.occlOS = occlOS;
-
-    // 3. Focus distance telemetry (use held item only when within near inspection cone; otherwise center raycast)
-    if (state.eyelidClose > 0.8) {
-      state.focusDistM = 0;
-      return;
-    }
-    if (
-      heldEntry &&
-      state.heldOffset.z <= 0.45 &&
-      Math.abs(state.heldOffset.x - 0.029) < 0.16 &&
-      state.heldOffset.y < 0.06
-    ) {
-      state.focusDistM = Math.min(20.0, Math.max(0.04, eyeOD.distanceTo(heldWorldPos)));
-      return;
-    }
-    raycaster.set(camera.position, forward);
-    raycaster.near = 0.02;
-    raycaster.far = 20.0;
-    const hits = raycaster.intersectObjects(focusTargets, true);
-    if (hits.length > 0) {
-      state.focusDistM = Math.min(20.0, Math.max(0.04, hits[0].distance));
-    } else {
-      state.focusDistM = 3.8;
-    }
+    eyeTracker.update(dt, state, camera, forward);
   }
 
   function dispose() {
-    const geos = new Set();
-    const mats = new Set();
-    const texs = new Set([skyTex]);
-    const mapKeys = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'normalMap', 'emissiveMap', 'alphaMap'];
-    scene.traverse((obj) => {
-      if (obj.geometry) geos.add(obj.geometry);
-      if (!obj.material) return;
-      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of list) {
-        if (!mat) continue;
-        mats.add(mat);
-        for (const key of mapKeys) {
-          if (mat[key]?.dispose) texs.add(mat[key]);
-        }
-      }
-    });
-    for (const g of geos) g.dispose();
-    for (const t of texs) t.dispose();
-    for (const m of mats) m.dispose();
-    envRT?.dispose();
-    scene.environment = null;
-    scene.background = null;
+    disposeScene(scene, [skyTex], envRT);
   }
 
   return {

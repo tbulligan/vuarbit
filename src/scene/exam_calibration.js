@@ -61,12 +61,12 @@ export const ETDRS_ROWS = Object.freeze(
 /**
  * Exact IEC 61966-2-1 linear <-> sRGB transfer helpers.
  */
-export function linearToSrgb(lin) {
+function linearToSrgb(lin) {
   const c = Math.min(1, Math.max(0, Number.isFinite(lin) ? lin : 0));
   return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
 }
 
-export function srgbToLinear(srgb) {
+function srgbToLinear(srgb) {
   const c = Math.min(1, Math.max(0, Number.isFinite(srgb) ? srgb : 0));
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
@@ -77,14 +77,6 @@ export function linearRgbToHex(rgbLin) {
       .toString(16)
       .padStart(2, '0');
   return `#${toByte(rgbLin[0])}${toByte(rgbLin[1])}${toByte(rgbLin[2])}`;
-}
-
-export function hexToLinearRgb(hex) {
-  const clean = String(hex || '#000000').replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  return [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)];
 }
 
 /**

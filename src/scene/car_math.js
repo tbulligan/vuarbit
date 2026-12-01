@@ -32,7 +32,7 @@ export function roadGlobalX(s) {
   return 16.0 * Math.sin(safeS * TWO_PI_OVER_LOOP) + 4.2 * Math.sin(safeS * 2.0 * TWO_PI_OVER_LOOP + 0.55);
 }
 
-export function roadGlobalSlopeX(s) {
+function roadGlobalSlopeX(s) {
   const safeS = Number.isFinite(s) ? s : 0;
   return (
     16.0 * TWO_PI_OVER_LOOP * Math.cos(safeS * TWO_PI_OVER_LOOP) +
@@ -52,12 +52,12 @@ export function roadGlobalCurvatureX(s) {
 /**
  * Gentle Friulian moraine hills elevation profile Y(s) (+/- 2.2 m smooth crests & dips).
  */
-export function roadGlobalY(s) {
+function roadGlobalY(s) {
   const safeS = Number.isFinite(s) ? s : 0;
   return 1.7 * Math.sin(safeS * TWO_PI_OVER_LOOP + 0.85) + 0.55 * Math.cos(safeS * 2.0 * TWO_PI_OVER_LOOP);
 }
 
-export function roadGlobalSlopeY(s) {
+function roadGlobalSlopeY(s) {
   const safeS = Number.isFinite(s) ? s : 0;
   return (
     1.7 * TWO_PI_OVER_LOOP * Math.cos(safeS * TWO_PI_OVER_LOOP + 0.85) -

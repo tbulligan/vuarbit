@@ -1,23 +1,8 @@
 import * as THREE from 'three';
+import { makeCanvasTexture as defaultMakeCanvasTexture } from './scene_utils.js';
 
 function resolveMakeCanvasTexture(makeCanvasTexture) {
-  if (typeof makeCanvasTexture === 'function') return makeCanvasTexture;
-  return (width, height, drawFn, repeatX = 1, repeatY = 1) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    drawFn(ctx, width, height);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 16;
-    if (repeatX !== 1 || repeatY !== 1) {
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(repeatX, repeatY);
-    }
-    return tex;
-  };
+  return typeof makeCanvasTexture === 'function' ? makeCanvasTexture : defaultMakeCanvasTexture;
 }
 
 function createBookGroup({
@@ -661,7 +646,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   conduit.position.set(0, 0.395, -0.048);
 
   bellGroup.add(bellBack, bellDome, strikerRod, strikerBall, conduit);
-  scene.add(registerFocus(bellGroup));
+  scene.add(bellGroup);
 
   // 3. Classroom Coat Rack (appendiabiti) along back wall
   const coatRack = new THREE.Group();
@@ -940,7 +925,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   mugGroup.add(mugBody, mugHandle, coffeeTop);
   cattedraProps.add(mugGroup);
 
-  scene.add(registerFocus(cattedraProps));
+  scene.add(cattedraProps);
 
   // 6. Wooden blackboard pointer (bacchetta) on chalk tray
   const pointer = new THREE.Group();
@@ -956,7 +941,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   );
   pointerTip.position.set(-0.39, 0, 0);
   pointer.add(pointerStick, pointerTip);
-  scene.add(registerFocus(pointer));
+  scene.add(pointer);
 
   // 7. Orario Scolastico on front-right wall (x = 2.55, y = 1.72, z = -4.12)
   const orarioTex = makeTex(1024, 768, (ctx, w, h) => {
@@ -1037,8 +1022,8 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
     new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.72 })
   );
   orarioFrame.position.z = -0.005;
-  orarioGroup.add(orarioFrame, orarioBoard);
-  scene.add(registerFocus(orarioGroup));
+  orarioGroup.add(orarioFrame, registerFocus(orarioBoard));
+  scene.add(orarioGroup);
 
   // 8. Sistema Metrico Decimale chart on back wall (x = 0.0, y = 2.28, z = 4.16)
   const metricTex = makeTex(1024, 700, (ctx, w, h) => {
@@ -1102,8 +1087,8 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   const botDowel = new THREE.Mesh(dowelGeo, dowelMat);
   botDowel.rotation.z = Math.PI / 2;
   botDowel.position.set(0, -0.45, 0.008);
-  metricChart.add(chartSheet, topDowel, botDowel);
-  scene.add(registerFocus(metricChart));
+  metricChart.add(registerFocus(chartSheet), topDowel, botDowel);
+  scene.add(metricChart);
 
   // 9. Wastebasket (cestino) with crumpled paper balls at (2.35, 0, -3.78)
   const wastebasket = new THREE.Group();
@@ -1147,7 +1132,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
     ball.rotation.set(bx * 12, by * 8, bz * 10);
     wastebasket.add(ball);
   }
-  scene.add(registerFocus(wastebasket));
+  scene.add(wastebasket);
 
   if (Array.isArray(colliders)) {
     colliders.push({ minX: 2.15, maxX: 2.55, minZ: -3.98, maxZ: -3.58 });
@@ -1220,7 +1205,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
     cabinetUpgrade.add(atlas);
   }
 
-  scene.add(registerFocus(cabinetUpgrade));
+  scene.add(cabinetUpgrade);
 
   function updateProps(simTime) {
     if (scarfPivot) {

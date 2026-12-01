@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { computeOcclusionFromDistance, TIME_OF_DAY_PRESETS } from '../state.js';
+import { TIME_OF_DAY_PRESETS } from '../state.js';
+import { createEyeOcclusionTracker, disposeScene } from './scene_utils.js';
 import {
   CAR_CRUISE_SPEED_MPS,
   CAR_FAR_CLIP,
@@ -971,17 +972,16 @@ export function createCarPassengerScene(renderer = null) {
   let closestOncomingZ = -999;
   let closestOncomingX = -3.9;
   let closestOncomingY = 0;
-  let envRayFrame = 0;
-  let cachedEnvOcclOD = 0;
-  let cachedEnvOcclOS = 0;
-  const raycaster = new THREE.Raycaster();
   const forward = new THREE.Vector3();
   const sunWorldDir = new THREE.Vector3(-0.24, 0.20, -0.95).normalize();
   const toOncoming = new THREE.Vector3();
-  const eyeOD = new THREE.Vector3();
-  const eyeOS = new THREE.Vector3();
-  const localEyeOD = new THREE.Vector3(0.029, 0, 0);
-  const localEyeOS = new THREE.Vector3(-0.029, 0, 0);
+  const eyeTracker = createEyeOcclusionTracker({
+    focusTargets,
+    defaultFocusDistM: 24.0,
+    rayNear: 0.05,
+    rayFar: CAR_FAR_CLIP,
+    minFocusDist: 0.15,
+  });
 
   function placeRouteObject(objGroup, itemS, lateralX, yawBias = 0, useEmbankment = false) {
     const ahead = wrapLoopZ(itemS - travelDist, -18.0, ROAD_LOOP_LEN_M);
@@ -1243,69 +1243,11 @@ export function createCarPassengerScene(renderer = null) {
       Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.78) + streetFlux + oncomingGlare)
     );
 
-    eyeOD.copy(localEyeOD).applyMatrix4(camera.matrixWorld);
-    eyeOS.copy(localEyeOS).applyMatrix4(camera.matrixWorld);
-    if (state.eyelidClose <= 0.8 && !state.compareNormal) {
-      if (envRayFrame % 2 === 0) {
-        const evalEyeRayOccl = (eyePos) => {
-          raycaster.set(eyePos, forward);
-          raycaster.near = 0.01;
-          raycaster.far = 0.25;
-          const hits = raycaster.intersectObjects(focusTargets, true);
-          return hits.length > 0 ? computeOcclusionFromDistance(hits[0].distance) : 0;
-        };
-        cachedEnvOcclOD = evalEyeRayOccl(eyeOD);
-        cachedEnvOcclOS = evalEyeRayOccl(eyeOS);
-      }
-      envRayFrame += 1;
-      state.occlOD = cachedEnvOcclOD;
-      state.occlOS = cachedEnvOcclOS;
-    } else {
-      cachedEnvOcclOD = 0;
-      cachedEnvOcclOS = 0;
-      state.occlOD = 0;
-      state.occlOS = 0;
-    }
-
-    if (state.eyelidClose > 0.8) {
-      state.focusDistM = 0;
-      return;
-    }
-    raycaster.set(camera.position, forward);
-    raycaster.near = 0.05;
-    raycaster.far = CAR_FAR_CLIP;
-    const hits = raycaster.intersectObjects(focusTargets, true);
-    if (hits.length > 0) {
-      state.focusDistM = Math.min(CAR_FAR_CLIP, Math.max(0.15, hits[0].distance));
-    } else {
-      state.focusDistM = 24.0;
-    }
+    eyeTracker.update(dt, state, camera, forward);
   }
 
   function dispose() {
-    const geos = new Set();
-    const mats = new Set();
-    const texs = new Set([skyTex, mtnTex, wetHeadTex, wetTailTex, wetStreetTex]);
-    const mapKeys = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'normalMap', 'emissiveMap', 'alphaMap'];
-    scene.traverse((obj) => {
-      if (obj.geometry) geos.add(obj.geometry);
-      if (!obj.material) return;
-      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of list) {
-        if (!mat) continue;
-        mats.add(mat);
-        for (const key of mapKeys) {
-          if (mat[key]?.dispose) texs.add(mat[key]);
-        }
-      }
-    });
-    for (const g of geos) g.dispose();
-    for (const t of texs) t.dispose();
-    for (const m of mats) m.dispose();
-    envRT?.dispose();
-    scene.environment = null;
-    scene.background = null;
-    scene.fog = null;
+    disposeScene(scene, [skyTex, mtnTex, wetHeadTex, wetTailTex, wetStreetTex], envRT);
   }
 
   return {

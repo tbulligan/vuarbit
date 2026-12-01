@@ -2,11 +2,4 @@ name: vuarbit
 channels:
   - conda-forge
 dependencies:
-  - python=3.11
   - nodejs=20
-  - pip
-  - pip:
-      - opencv-python-headless
-      - mediapipe
-      - numpy
-      - scipy

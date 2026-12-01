@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeCanvasTexture } from './scene_utils.js';
 import {
   AMSLER_SPEC,
   ETDRS_ROWS,
@@ -9,23 +10,6 @@ import {
   getJaegerCopy,
   linearRgbToHex,
 } from './exam_calibration.js';
-
-function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 1) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  drawFn(ctx, width, height);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  if (repeatX !== 1 || repeatY !== 1) {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-  }
-  return tex;
-}
 
 function drawSloanLetter(ctx, ch, x, y, sizePx, color) {
   const grid = SLOAN_GLYPHS[ch];

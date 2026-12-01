@@ -21,7 +21,7 @@ const OD_FOV_DEG = 62;
 const TAN_HALF_Y = Math.tan(THREE.MathUtils.degToRad(OD_FOV_DEG * 0.5));
 const TARGET_MLN_FREQ_HZ = 2.5; // Calibrated relaxed MLN beat rate (~20 beats / 8 s; ~1.125 Hz calmly focused)
 const CVD_TYPE_MAP = { none: 0, deutan: 1, protan: 2, tritan: 3, achromatopsia: 4 };
-const LENS_PROFILE_MAP = { none: 0, aphakic_bifocal: 1, single_vision: 2, bifocal: 3, progressive: 4, pseudophakic_iol: 5 };
+const LENS_PROFILE_MAP = { none: 0, aphakic_bifocal: 1, single_vision: 2, bifocal: 3, progressive: 4, pseudophakic_iol: 5, sunglasses: 6 };
 const FRAME_SHAPE_MAP = { auto: 0, round: 1, rect: 2, rounded_rect: 3, semi_rimless: 4, rimless: 5 };
 const FRAME_COLOR_MAP = { auto: 0, amber: 1, charcoal: 2, tortoise: 3, titanium: 4, gold: 5, navy: 6, burgundy: 7 };
 const DEFAULT_SETTINGS = createDefaultVisualSettings();
@@ -80,44 +80,39 @@ function createBlurRenderTarget(w, h, type = THREE.UnsignedByteType) {
   });
 }
 
-function sampleLoopingWaveform(waveform, timeSec, speedScale) {
+function sampleVerticalCoupling(waveform, timeSec) {
   const wf = waveform?.waveform;
-  const xs = wf?.samples_x_deg;
   const ys = wf?.samples_y_deg;
-  const rate = (wf?.sample_rate_hz || 60) * speedScale;
-  if (!xs || !ys || xs.length === 0) {
+  const rate = wf?.sample_rate_hz || 60;
+  if (!ys || ys.length === 0) {
     const phase = (timeSec * TARGET_MLN_FREQ_HZ) % 1.0;
-    const jerkX = (phase < 0.8 ? phase / 0.8 : 1.0 - (phase - 0.8) / 0.2) * 2.2 - 1.1;
-    return { dxDeg: jerkX, dyDeg: jerkX * 0.15, vxDegS: 0 };
+    const jerk = (phase < 0.8 ? phase / 0.8 : 1.0 - (phase - 0.8) / 0.2) * 2.2 - 1.1;
+    return { dyDeg: jerk * 0.15 };
   }
 
-  const n = xs.length;
+  const n = ys.length;
   const fIdx = (((timeSec * rate) % n) + n) % n;
   const i0 = Math.floor(fIdx);
   const i1 = (i0 + 1) % n;
   const t = fIdx - i0;
-  const dx = xs[i1] - xs[i0];
-  return {
-    dxDeg: xs[i0] + dx * t,
-    dyDeg: ys[i0] + (ys[i1] - ys[i0]) * t,
-    vxDegS: dx * rate,
-  };
+  return { dyDeg: ys[i0] + (ys[i1] - ys[i0]) * t };
 }
 
 /**
  * WebGL2 optics pipeline: 4x MSAA OD target + quarter-res separable Gaussian blur,
- * 5.5 Hz MLN oscillopsia, constant-angle VOS 0.15 diplopia, and straight-cut executive aphakic bifocal.
+ * 2.5 Hz MLN oscillopsia, constant-angle VOS 0.15 diplopia, and straight-cut executive aphakic bifocal.
  */
-export function createOpticsRenderer(renderer, scene, waveformData) {
+export function createOpticsRenderer(renderer, scene, waveformData, initFarClip = FAR_CLIP) {
   let activeScene = scene;
   const size = new THREE.Vector2();
   renderer.getDrawingBufferSize(size);
   const initW = Math.max(1, size.x);
   const initH = Math.max(1, size.y);
   const aspect = initW / initH;
+  const initFar = Number.isFinite(initFarClip) && initFarClip > NEAR_CLIP ? initFarClip : FAR_CLIP;
 
-  const odCamera = new THREE.PerspectiveCamera(OD_FOV_DEG, aspect, NEAR_CLIP, FAR_CLIP);
-  const nonDomCamera = new THREE.PerspectiveCamera(OD_FOV_DEG, aspect, NEAR_CLIP, FAR_CLIP);
+  const odCamera = new THREE.PerspectiveCamera(OD_FOV_DEG, aspect, NEAR_CLIP, initFar);
+  const nonDomCamera = new THREE.PerspectiveCamera(OD_FOV_DEG, aspect, NEAR_CLIP, initFar);
 
   // Half-float linear HDR targets (with safe 8-bit fallback) so optical defocus/HOAs run in linear light before ACES + sRGB
   const useHalfFloat =
@@ -149,7 +144,7 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
     tDepthNonDom: { value: rtNonDom.depthTexture },
     uHasNonDomRT: { value: 0.0 },
     uNear: { value: NEAR_CLIP },
-    uFar: { value: FAR_CLIP },
+    uFar: { value: initFar },
     uAspect: { value: aspect },
     uTime: { value: 0 },
     uGlassesOn: { value: 1 },
@@ -193,6 +188,8 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
     },
     uPhospheneScale: { value: 1.0 },
     uFloaterScale: { value: 1.0 },
+    uFloaterLag: { value: new THREE.Vector2(0, 0) },
+    uFloaterLagSlow: { value: new THREE.Vector2(0, 0) },
     uGlaucoma: { value: 0.0 },
     uAmd: { value: 0.0 },
     uAlbinism: { value: 0.0 },
@@ -242,6 +239,15 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
   let shadowFrame = 0;
   let adaptedExposure = computeAdaptedExposure(1.0);
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
+  let floaterLagX = 0;
+  let floaterLagY = 0;
+  let floaterVelX = 0;
+  let floaterVelY = 0;
+  let floaterSlowX = 0;
+  let floaterSlowY = 0;
+  let floaterSlowVelX = 0;
+  let floaterSlowVelY = 0;
+  let floaterGravityY = 0;
 
   function render(dt, state) {
     elapsed += dt;
@@ -295,8 +301,9 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
       : computeMlnFreqScale(effFocus, state.fatigue || 0, effOccl, fastPanSpike, beatIdx);
     mlnElapsed += dt * freqScale;
 
-    const wave = sampleLoopingWaveform(waveformData, elapsed, 1.0);
-    const decompBoost = 1.0 + 0.25 * computeDecompensation(state.fatigue || 0);
+    const wave = sampleVerticalCoupling(waveformData, elapsed);
+    const decomp = computeDecompensation(state.fatigue || 0);
+    const decompBoost = 1.0 + 0.25 * decomp;
     const mlnScale =
       isNormal || mlnUserScale <= 0.005
         ? 0
@@ -317,9 +324,14 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
           );
     let effVelDegS = mln.velDegS * freqScale;
 
-    // Continuous ~3.8 Hz infantile horizontal pendular/jerk nystagmus for ocular albinism (independent of MLN)
-    if (!isNormal && albinism > 0.01) {
-      const albAmp = albinism * 1.45 * (1.0 - 0.30 * (state.focusStrength || 0)) * (1.0 - 0.65 * (state.eyelidClose || 0));
+    // Continuous ~3.8 Hz infantile horizontal pendular/jerk nystagmus for ocular albinism (independent of MLN; Focus steadies at fatigue cost)
+    if (!isNormal && albinism > 0.005) {
+      const albAmp =
+        albinism *
+        1.20 *
+        (1.0 + 0.30 * decomp) *
+        (1.0 - 0.55 * (state.focusStrength || 0)) *
+        (1.0 - 0.65 * (state.eyelidClose || 0));
       const albOmega = 2.0 * Math.PI * 3.8;
       const albPhase = elapsed * albOmega;
       mln.dxDeg += albAmp * (Math.sin(albPhase) + 0.22 * Math.sin(2.0 * albPhase + 0.4));
@@ -389,17 +401,17 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
       (state.eyelidClose || 0) < 0.995 &&
       (lensProfileCode > 0 ||
         hasDiplopia ||
-        glaucoma > 0.01 ||
-        amd > 0.01 ||
-        cataract > 0.01 ||
-        albinism > 0.01 ||
-        diabeticRetinopathy > 0.01 ||
-        retinitisPigmentosa > 0.01 ||
+        glaucoma > 0.005 ||
+        amd > 0.005 ||
+        cataract > 0.005 ||
+        albinism > 0.005 ||
+        diabeticRetinopathy > 0.005 ||
+        retinitisPigmentosa > 0.005 ||
         (s.phosphenes || 0) > 0.005 ||
-        myopiaD > 0.1 ||
-        presbyopiaD > 0.1 ||
-        astigmatismD > 0.1 ||
-        lensCylD > 0.1 ||
+        myopiaD > 0.05 ||
+        presbyopiaD > 0.05 ||
+        astigmatismD > 0.05 ||
+        lensCylD > 0.05 ||
         (state.ambientLight ?? 1.0) < 0.25 ||
         Math.max(acuityBlurDom, acuityBlurNonDom) > 0.001);
     if (needBlur) {
@@ -477,9 +489,37 @@ export function createOpticsRenderer(renderer, scene, waveformData) {
       Math.tan(THREE.MathUtils.degToRad(dipDeg.dxDeg)),
       Math.tan(THREE.MathUtils.degToRad(dipDeg.dyDeg)),
     );
+    // Two-layer overdamped viscoelastic vitreous fluid model (posterior near-retina gel + slow liquefied core + gravity settle)
+    const lagDt = Math.min(dt || 0, 0.1);
+    const gx = state.settingsOpen ? 0 : (state.gazeVelX || 0);
+    const gy = state.settingsOpen ? 0 : (state.gazeVelY || 0);
+    // Posterior layer (k=3.2, c=4.0, zeta=1.12 -> overdamped syrupy settle, zero rubber-band bounce)
+    floaterVelX += (-gx * 0.42 - floaterLagX * 3.2 - floaterVelX * 4.0) * lagDt;
+    floaterVelY += (-gy * 0.42 - floaterLagY * 3.2 - floaterVelY * 4.0) * lagDt;
+    floaterVelX = THREE.MathUtils.clamp(floaterVelX, -1.0, 1.0);
+    floaterVelY = THREE.MathUtils.clamp(floaterVelY, -0.8, 0.8);
+    floaterLagX = THREE.MathUtils.clamp(floaterLagX + floaterVelX * lagDt, -0.18, 0.18);
+    floaterLagY = THREE.MathUtils.clamp(floaterLagY + floaterVelY * lagDt, -0.14, 0.14);
+    // Liquefied central core layer (k=1.1, c=2.3, zeta=1.10 -> wider sluggish glide & slow gravity drift stirred up by eye flicks)
+    floaterSlowVelX += (-gx * 0.68 - floaterSlowX * 1.1 - floaterSlowVelX * 2.3) * lagDt;
+    floaterSlowVelY += (-gy * 0.68 - floaterSlowY * 1.1 - floaterSlowVelY * 2.3) * lagDt;
+    floaterSlowVelX = THREE.MathUtils.clamp(floaterSlowVelX, -1.2, 1.2);
+    floaterSlowVelY = THREE.MathUtils.clamp(floaterSlowVelY, -0.95, 0.95);
+    floaterSlowX = THREE.MathUtils.clamp(floaterSlowX + floaterSlowVelX * lagDt, -0.34, 0.34);
+    floaterSlowY = THREE.MathUtils.clamp(floaterSlowY + floaterSlowVelY * lagDt, -0.26, 0.26);
+    if (!state.settingsOpen) {
+      const gazeMag = Math.hypot(gx, gy);
+      if (gazeMag < 0.35) {
+        floaterGravityY = THREE.MathUtils.clamp(floaterGravityY - 0.014 * lagDt, -0.085, 0.04);
+      } else {
+        floaterGravityY = THREE.MathUtils.clamp(floaterGravityY + Math.min(0.18, Math.abs(gy) * 0.045 + gazeMag * 0.015) * lagDt, -0.085, 0.04);
+      }
+    }
     // Slider 100% = 2x raw flash gain (matches clinical reference)
     uniforms.uPhospheneScale.value = (s.phosphenes ?? 1.0) * 2.0;
     uniforms.uFloaterScale.value = s.floaters ?? 1.0;
+    uniforms.uFloaterLag.value.set(floaterLagX, floaterLagY);
+    uniforms.uFloaterLagSlow.value.set(floaterSlowX, THREE.MathUtils.clamp(floaterSlowY + floaterGravityY, -0.30, 0.28));
     uniforms.uGlaucoma.value = glaucoma;
     uniforms.uAmd.value = amd;
     uniforms.uAlbinism.value = albinism;

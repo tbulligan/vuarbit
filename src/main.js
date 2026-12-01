@@ -91,24 +91,19 @@ async function loadSceneFactory(sceneId) {
   return SCENE_LOADERS[sceneId]();
 }
 
-// shortcut: 180-sample synthetic sawtooth fallback when JSON unavailable, upgrade by bundling default waveform
+// shortcut: 180-sample synthetic vertical-coupling fallback when JSON unavailable, upgrade by bundling default waveform
 function buildFallbackWaveform() {
   const rate = 60;
   const n = 180;
-  const samplesX = [];
   const samplesY = [];
   for (let i = 0; i < n; i++) {
     const phase = ((i / rate) * 3.4) % 1.0;
     const saw = (phase < 0.8 ? phase / 0.8 : 1.0 - (phase - 0.8) / 0.2) * 2.4 - 1.2;
-    samplesX.push(saw);
     samplesY.push(saw * 0.14);
   }
   return {
     waveform: {
       sample_rate_hz: rate,
-      cycle_freq_hz: 3.4,
-      amplitude_deg: 2.4,
-      samples_x_deg: samplesX,
       samples_y_deg: samplesY,
     },
   };
@@ -119,7 +114,7 @@ async function loadWaveform() {
     const res = await fetch('./data/nystagmus_waveform.json');
     if (!res.ok) return buildFallbackWaveform();
     const data = await res.json();
-    if (!data?.waveform?.samples_x_deg?.length) return buildFallbackWaveform();
+    if (!data?.waveform?.samples_y_deg?.length) return buildFallbackWaveform();
     return data;
   } catch {
     return buildFallbackWaveform();
@@ -202,6 +197,7 @@ async function init() {
       if (state.settingsOpen) {
         document.exitPointerLock?.();
         state.glassesPinned = false;
+        state.glassesSlidingDown = false;
       }
     },
     onCompareToggle() {
@@ -279,7 +275,7 @@ async function init() {
     renderer.toneMappingExposure = 1.0;
 
     sceneApi = initialSceneFactory(renderer);
-    optics = createOpticsRenderer(renderer, sceneApi.scene, waveformData);
+    optics = createOpticsRenderer(renderer, sceneApi.scene, waveformData, sceneApi.farClip);
     controls = createControls(canvas, state, sceneApi);
     audio = createTinnitusAudio();
     // Warm-compile shaders and render initial 3D frame behind welcome card before enabling start click

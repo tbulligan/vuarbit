@@ -5,6 +5,7 @@ import {
   computeHeldRestOffset,
   computeMaxYaw,
   cycleTimeOfDay,
+  filterPointerLockDelta,
   hasSuppressionMechanics,
   toggleCompareNormal,
   toggleGlasses,
@@ -215,6 +216,8 @@ export function createControls(domElement, state, sceneApi) {
   let latestCamera = null;
   let wheelDeltaAccum = 0;
   let rmbDown = false;
+  let lockIgnoreMoves = 0;
+  let lockAcquiredAt = 0;
   let activeTouchId = null;
   let lastTouchX = 0;
   let lastTouchY = 0;
@@ -222,7 +225,18 @@ export function createControls(domElement, state, sceneApi) {
   const onCanvasClick = () => {
     if (state.settingsOpen || state.isTouchDevice) return;
     if (document.pointerLockElement !== domElement && domElement.requestPointerLock) {
-      Promise.resolve(domElement.requestPointerLock()).catch(() => {});
+      try {
+        const res = domElement.requestPointerLock({ unadjustedMovement: true });
+        if (res && typeof res.catch === 'function') {
+          res.catch((err) => {
+            if (err?.name === 'NotSupportedError') {
+              Promise.resolve(domElement.requestPointerLock()).catch(() => {});
+            }
+          });
+        }
+      } catch {
+        Promise.resolve(domElement.requestPointerLock()).catch(() => {});
+      }
     }
   };
 
@@ -258,10 +272,12 @@ export function createControls(domElement, state, sceneApi) {
     lastTouchX = touch.clientX;
     lastTouchY = touch.clientY;
     const touchSens = 0.0042;
-    // Drag-to-pan viewport naturally; invert sign so gaze velocity & eye-in-head lead match turn direction
+    const prevYaw = state.yaw;
+    const prevPitch = state.pitch;
+    // Drag-to-pan viewport naturally; measure actual post-clamp delta so seated yaw stops never spike gazeVel
     applyLookDelta(state, -dx, -dy, touchSens);
-    dxAccum += -dx * touchSens;
-    dyAccum += dy * touchSens;
+    dxAccum += -(state.yaw - prevYaw);
+    dyAccum += state.pitch - prevPitch;
   };
 
   const onTouchEnd = (e) => {
@@ -299,25 +315,37 @@ export function createControls(domElement, state, sceneApi) {
   };
 
   const onPointerLockChange = () => {
+    const wasLocked = state.pointerLocked;
     state.pointerLocked = document.pointerLockElement === domElement;
-    if (!state.pointerLocked) {
+    if (state.pointerLocked && !wasLocked) {
+      lockIgnoreMoves = 2;
+      lockAcquiredAt = performance.now();
+    } else if (!state.pointerLocked) {
       rmbDown = false;
+      lockIgnoreMoves = 0;
     }
   };
 
   const onMouseMove = (e) => {
     if (!state.pointerLocked || state.settingsOpen) return;
-    const dx = e.movementX || 0;
-    const dy = e.movementY || 0;
+    if (lockIgnoreMoves > 0) {
+      lockIgnoreMoves -= 1;
+      if (performance.now() - lockAcquiredAt < 80) return;
+      lockIgnoreMoves = 0;
+    }
+    const { dx, dy, rejected } = filterPointerLockDelta(e.movementX, e.movementY);
+    if (rejected) return;
     if (state.holding && rmbDown) {
       updateHeldRotation(state.heldRot, dx, dy);
       return;
     }
     const sens = 0.0021;
+    const prevYaw = state.yaw;
+    const prevPitch = state.pitch;
     applyLookDelta(state, dx, dy, sens);
-    // Positive dxAccum = mouse moving right (panning right); positive dyAccum = mouse moving up
-    dxAccum += dx * sens;
-    dyAccum += -dy * sens;
+    // Measure actual post-clamp delta so bumping seated yaw limit never injects phantom gaze velocity
+    dxAccum += -(state.yaw - prevYaw);
+    dyAccum += state.pitch - prevPitch;
   };
 
   const onWheel = (e) => {
@@ -541,17 +569,23 @@ export function createControls(domElement, state, sceneApi) {
       const zDelta = (leanIn - leanOut) * zSpeed * step - wheelStep * (0.014 + 0.045 * zDist);
       state.heldOffset.z = clamp(state.heldOffset.z - zDelta, minZ, 0.65);
 
-      // Moving object closer (E or scroll down) guides its center directly into the lower dominant bifocal lens
+      // Moving object closer (E or scroll down) guides into dominant bifocal lens—unless user shifted it to non-dominant side to test occlusion
       if (zDelta > 0 && strafeInput === 0 && fwdInput === 0) {
         const pullAlpha = 1 - Math.exp(-(leanIn > 0 ? 8.5 * step : Math.abs(wheelStep) * 0.48));
-        const target = computeHeldRestOffset(
-          state.heldOffset.z,
-          state.glassesOn,
-          state.settings?.dominantEye,
-          state.glassesSlide
-        );
-        state.heldOffset.x += (target.x - state.heldOffset.x) * pullAlpha;
-        state.heldOffset.y += (target.y - state.heldOffset.y) * pullAlpha;
+        const domSign = state.settings?.dominantEye === 'OS' ? -1 : 1;
+        if (state.heldOffset.x * domSign < -0.005) {
+          state.heldOffset.x += (-0.029 * domSign - state.heldOffset.x) * pullAlpha;
+          state.heldOffset.y += (0 - state.heldOffset.y) * pullAlpha;
+        } else {
+          const target = computeHeldRestOffset(
+            state.heldOffset.z,
+            state.glassesOn,
+            state.settings?.dominantEye,
+            state.glassesSlide
+          );
+          state.heldOffset.x += (target.x - state.heldOffset.x) * pullAlpha;
+          state.heldOffset.y += (target.y - state.heldOffset.y) * pullAlpha;
+        }
       }
     } else {
       // Lean control via E/Q or mouse scroll wheel

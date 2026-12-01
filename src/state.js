@@ -119,6 +119,20 @@ export function computeAutoDprCap(env) {
 }
 
 /**
+ * Reject OS/Chromium Pointer Lock cursor-recenter warp spikes (typically 400-2500 px in one event)
+ * that otherwise slam seated yaw straight to extreme left/right limits.
+ */
+export function filterPointerLockDelta(dx, dy, maxStepPx = 260) {
+  const sx = Number.isFinite(dx) ? dx : 0;
+  const sy = Number.isFinite(dy) ? dy : 0;
+  const limit = Number.isFinite(maxStepPx) && maxStepPx > 0 ? maxStepPx : 260;
+  if (Math.abs(sx) > limit || Math.abs(sy) > limit || Math.hypot(sx, sy) > limit * 1.2) {
+    return { dx: 0, dy: 0, rejected: true };
+  }
+  return { dx: sx, dy: sy, rejected: false };
+}
+
+/**
  * Apply pixel look delta to simulation yaw/pitch with anatomical posture clamp.
  */
 export function applyLookDelta(state, dx, dy, sensitivity = 0.0021) {
@@ -575,6 +589,16 @@ export function updateSimState(state, dt) {
         if (occlStrain > 0) {
           rate += 0.0065 * occlStrain;
         }
+        // Ocular albinism: steadying infantile nystagmus drains reserve faster during fine near reading & bright photophobia glare (sunglasses relieve glare strain)
+        const albLevel = clamp(s.albinism || 0, 0, 1);
+        if (albLevel > 0.05) {
+          if (state.focusDistM > 0 && state.focusDistM < 0.7) {
+            rate += 0.0038 * albLevel;
+          }
+          const sunRelief = s.lensProfile === 'sunglasses' && state.glassesOn ? 0.25 : 1.0;
+          const glareStrain = smoothstep(0.42, 0.92, state.eyelidLight || 0) * sunRelief;
+          rate += 0.0042 * albLevel * glareStrain;
+        }
         if (isAphakic && !state.glassesOn) {
           rate += 0.0045;
         } else if (isIol && state.focusDistM > 0.02) {
@@ -608,7 +632,11 @@ export function updateSimState(state, dt) {
   const mlnScale = clamp(s.mlnScale ?? 1, 0, 2);
   const mlnDrive = clamp(state.occlusionLevel * 0.95 + unocclDrive * (1 - 0.45 * state.occlusionLevel), 0, 1.15) * mlnScale;
   const albinismDrive =
-    clamp(s.albinism || 0, 0, 1) * 0.48 * (state.eyesClosed ? 0.25 : 1.0) * (1 - 0.35 * state.focusStrength);
+    clamp(s.albinism || 0, 0, 1) *
+    0.48 *
+    (1.0 + 0.30 * postDecomp) *
+    (state.eyesClosed ? 0.25 : 1.0) *
+    (1 - 0.55 * state.focusStrength);
   state.mlnOnlyIntensity = clamp(mlnDrive, 0, 1);
   state.mlnIntensity = clamp(mlnDrive + albinismDrive, 0, 1);
 

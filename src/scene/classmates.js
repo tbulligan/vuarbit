@@ -1,39 +1,37 @@
 import * as THREE from 'three';
+import { makeCanvasTexture as defaultMakeCanvasTexture } from './scene_utils.js';
 
-let sharedPersonGeos = null;
-
-function getSharedPersonGeos() {
-  if (sharedPersonGeos) return sharedPersonGeos;
-  sharedPersonGeos = {
-    torso: new THREE.BoxGeometry(0.32, 0.44, 0.18),
-    shoulderCap: new THREE.BoxGeometry(0.35, 0.11, 0.19),
-    collar: new THREE.CylinderGeometry(0.064, 0.074, 0.032, 10),
-    neck: new THREE.CylinderGeometry(0.044, 0.050, 0.075, 10),
-    head: new THREE.SphereGeometry(0.102, 14, 12),
-    eye: new THREE.SphereGeometry(0.011, 8, 6),
-    nose: new THREE.BoxGeometry(0.015, 0.024, 0.018),
-    brow: new THREE.BoxGeometry(0.026, 0.006, 0.008),
-    hairCap: new THREE.SphereGeometry(0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hairBackShort: new THREE.BoxGeometry(0.16, 0.08, 0.055),
-    hairBobSide: new THREE.BoxGeometry(0.042, 0.155, 0.11),
-    hairBobBack: new THREE.BoxGeometry(0.18, 0.165, 0.065),
-    hairPonytailBand: new THREE.TorusGeometry(0.024, 0.007, 6, 12),
-    hairPonytail: new THREE.ConeGeometry(0.036, 0.18, 8),
-    hairPartSide: new THREE.BoxGeometry(0.072, 0.045, 0.062),
-    sleeve: new THREE.BoxGeometry(0.082, 0.18, 0.082),
-    forearm: new THREE.BoxGeometry(0.066, 0.15, 0.066),
-    hand: new THREE.SphereGeometry(0.030, 8, 6),
-    standLeg: new THREE.BoxGeometry(0.125, 0.84, 0.135),
-    thigh: new THREE.BoxGeometry(0.115, 0.105, 0.34),
-    shin: new THREE.BoxGeometry(0.102, 0.42, 0.105),
-    shoe: new THREE.BoxGeometry(0.105, 0.055, 0.17),
+export function createPersonAssets() {
+  return {
+    geos: {
+      torso: new THREE.BoxGeometry(0.32, 0.44, 0.18),
+      shoulderCap: new THREE.BoxGeometry(0.35, 0.11, 0.19),
+      collar: new THREE.CylinderGeometry(0.064, 0.074, 0.032, 10),
+      neck: new THREE.CylinderGeometry(0.044, 0.050, 0.075, 10),
+      head: new THREE.SphereGeometry(0.102, 14, 12),
+      eye: new THREE.SphereGeometry(0.011, 8, 6),
+      nose: new THREE.BoxGeometry(0.015, 0.024, 0.018),
+      brow: new THREE.BoxGeometry(0.026, 0.006, 0.008),
+      hairCap: new THREE.SphereGeometry(0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      hairBackShort: new THREE.BoxGeometry(0.16, 0.08, 0.055),
+      hairBobSide: new THREE.BoxGeometry(0.042, 0.155, 0.11),
+      hairBobBack: new THREE.BoxGeometry(0.18, 0.165, 0.065),
+      hairPonytailBand: new THREE.TorusGeometry(0.024, 0.007, 6, 12),
+      hairPonytail: new THREE.ConeGeometry(0.036, 0.18, 8),
+      hairPartSide: new THREE.BoxGeometry(0.072, 0.045, 0.062),
+      sleeve: new THREE.BoxGeometry(0.082, 0.18, 0.082),
+      forearm: new THREE.BoxGeometry(0.066, 0.15, 0.066),
+      hand: new THREE.SphereGeometry(0.030, 8, 6),
+      standLeg: new THREE.BoxGeometry(0.125, 0.84, 0.135),
+      thigh: new THREE.BoxGeometry(0.115, 0.105, 0.34),
+      shin: new THREE.BoxGeometry(0.102, 0.42, 0.105),
+      shoe: new THREE.BoxGeometry(0.105, 0.055, 0.17),
+    },
+    eyeMat: new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.5 }),
+    shoeMat: new THREE.MeshStandardMaterial({ color: '#332e2b', roughness: 0.82 }),
+    bandMat: new THREE.MeshStandardMaterial({ color: '#c44646', roughness: 0.65 }),
   };
-  return sharedPersonGeos;
 }
-
-const sharedEyeMat = new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.5 });
-const sharedShoeMat = new THREE.MeshStandardMaterial({ color: '#332e2b', roughness: 0.82 });
-const sharedBandMat = new THREE.MeshStandardMaterial({ color: '#c44646', roughness: 0.65 });
 
 /**
  * Create a stylized 1990s student or teacher figure with local forward along -Z.
@@ -45,9 +43,10 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
     scale = 1,
     collarColor = '#e6e2d8',
     skinColor = '#e1b594',
+    assets = createPersonAssets(),
   } = opts;
 
-  const geos = getSharedPersonGeos();
+  const { geos, eyeMat: sharedEyeMat, shoeMat: sharedShoeMat, bandMat: sharedBandMat } = assets;
   const group = new THREE.Group();
   if (scale !== 1) group.scale.setScalar(scale);
 
@@ -179,7 +178,7 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
     group.add(lThigh, rThigh, lShin, rShin, lShoe, rShoe);
   }
 
-  return { group, headPivot, leftArm, rightArm, torso };
+  return { group, head, headPivot, leftArm, rightArm, torso };
 }
 
 // 15 deterministic 1994 Friulian 2ª Media student profiles (authentic fair Alpine to warm olive-tanned tones; zero personal names)
@@ -201,19 +200,8 @@ const STUDENT_PROFILES = [
   { shirt: '#9c4e66', collar: '#f0e5e9', pants: '#343c47', hair: '#5c3f2b', skin: '#e9c4a5', hairStyle: 'ponytail', scale: 0.97, yaw: -0.05, deskItem: 'open_green' },
 ];
 
-function createFallbackCanvasTex(width, height, drawFn) {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  drawFn(canvas.getContext('2d'), width, height);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function createSharedOpenPageTexture(makeCanvasTexture) {
-  const builder = makeCanvasTexture || createFallbackCanvasTex;
+  const builder = makeCanvasTexture || defaultMakeCanvasTexture;
   return builder(512, 384, (ctx, w, h) => {
     ctx.fillStyle = '#e7e2d3';
     ctx.fillRect(0, 0, w, h);
@@ -287,6 +275,7 @@ export function populateClassmates({
     { x: 1.45, seats: 3 },
   ],
   makeCanvasTexture,
+  personAssets = createPersonAssets(),
 } = {}) {
   const seatWidth = 0.66;
   const classmates = [];
@@ -356,10 +345,13 @@ export function populateClassmates({
           scale: profile.scale,
           collarColor: profile.collar,
           skinColor: profile.skin,
+          assets: personAssets,
         });
         person.group.position.set(cx, 0, cz);
         person.group.rotation.y = profile.yaw;
-        scene.add(addFocusMesh(person.group));
+        scene.add(person.group);
+        addFocusMesh(person.torso);
+        addFocusMesh(person.head);
 
         // Desk items on y = 0.73; keep Vuarbit's deskmate (0,0,0) strictly at x <= -2.30
         const isVuarbitNeighbor = key === '0,0,0';
