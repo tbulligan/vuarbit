@@ -239,7 +239,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.reticle.flipNext': '[LMB] Next',
     'hud.reticle.flipPrev': '[LMB] Prev',
 
-    // P7 Car Passenger 1990s comic book ("Dari Cjan — Aganis!")
+    // P7 Car Passenger 1990s comic book ("Dino Cjan — Aganis!")
     'comic.masthead.sub': 'BORDERLAND TALES',
     'comic.masthead.meta': 'N. 14 · MONTHLY · L. 2.500',
     'comic.p1.c1': 'FRIULI. PAST MIDNIGHT.',
@@ -256,7 +256,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'THE END',
     'comic.back.nextLabel': 'IN THE NEXT ISSUE:',
     'comic.back.nextTitle': 'THE FOG OF CIVIDALE',
-    'comic.back.blurb': 'Shadows over the Natisone. Dari Cjan faces an old debt buried beneath the stone arches.',
+    'comic.back.blurb': 'Shadows over the Natisone. Dino Cjan faces an old debt buried beneath the stone arches.',
     'comic.back.colophon': 'MONTHLY EDITION · EDIZIONI CARNIA · UDINE · PRINTED IN ITALY · L. 2.500',
   }),
 
@@ -479,7 +479,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'FINE',
     'comic.back.nextLabel': 'NEL PROSSIMO NUMERO:',
     'comic.back.nextTitle': 'LA NEBBIA DI CIVIDALE',
-    'comic.back.blurb': 'Ombre sul Natisone. Dari Cjan affronta un vecchio debito sepolto sotto gli archi di pietra.',
+    'comic.back.blurb': 'Ombre sul Natisone. Dino Cjan affronta un vecchio debito sepolto sotto gli archi di pietra.',
     'comic.back.colophon': 'PUBBLICAZIONE MENSILE · EDIZIONI CARNIA · UDINE · STAMPATO IN ITALIA · L. 2.500',
   }),
 
@@ -702,7 +702,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'EINDE',
     'comic.back.nextLabel': 'IN HET VOLGENDE NUMMER:',
     'comic.back.nextTitle': 'DE MIST VAN CIVIDALE',
-    'comic.back.blurb': 'Schaduwen over de Natisone. Dari Cjan trotseert een oude schuld onder de stenen bogen.',
+    'comic.back.blurb': 'Schaduwen over de Natisone. Dino Cjan trotseert een oude schuld onder de stenen bogen.',
     'comic.back.colophon': 'MAANDUITGAVE · EDIZIONI CARNIA · UDINE · GEDRUKT IN ITALIË · L. 2.500',
   }),
 });

@@ -106,7 +106,7 @@ function paintFrontCover(ctx, w, h, lang, coverImg) {
   ctx.textBaseline = 'middle';
   ctx.fillText(t(lang, 'comic.masthead.meta'), w * 0.5, bandY + h * 0.0155);
 
-  // Bold crimson Bonelli-inspired character masthead ("DARI CJAN")
+  // Bold crimson Bonelli-inspired character masthead ("DINO CJAN")
   ctx.save();
   ctx.font = '900 84px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';
@@ -524,7 +524,7 @@ function makePageEdgeTexture() {
 }
 
 /**
- * Create the interactive 3D Bonelli-format comic book ("Dari Cjan — Aganis!") for Car Passenger.
+ * Create the interactive 3D Bonelli-format comic book ("Dino Cjan — Aganis!") for Car Passenger.
  * Supports live EN/IT/NL localization redraw, 4 physical states (Cover, pp. 1-2, pp. 3-4, Back),
  * and left/right page LMB flipping.
  */

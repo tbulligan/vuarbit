@@ -960,7 +960,7 @@ export function createCarPassengerScene(renderer = null) {
     return { ...car, relZ: -25 - idx * (160 / oncomingSpecs.length) };
   });
 
-  // P7 pickable 1990s Bonelli-format comic book ("Dari Cjan — Aganis!") anchored to rolling passenger dash
+  // P7 pickable 1990s Bonelli-format comic book ("Dino Cjan — Aganis!") anchored to rolling passenger dash
   const comicRestAnchor = new THREE.Object3D();
   comicRestAnchor.position.set(0.44, 0.94 + COMIC_THICKNESS_M * 0.5 + 0.001, -0.43);
   comicRestAnchor.rotation.set(0, -0.22, 0);
