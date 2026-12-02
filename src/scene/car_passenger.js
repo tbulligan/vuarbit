@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TIME_OF_DAY_PRESETS } from '../state.js';
-import { createEyeOcclusionTracker, disposeScene } from './scene_utils.js';
+import {
+  NO_RAYCAST,
+  createEyeOcclusionTracker,
+  createGlowHaloTexture,
+  createLicensePlateTexture,
+  createWetStreakTexture,
+  disposeScene,
+} from './scene_utils.js';
+import { buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
 import {
   CAR_CRUISE_SPEED_MPS,
   CAR_FAR_CLIP,
@@ -21,7 +29,6 @@ import {
   createRoadAsphaltTexture,
   createRoadSignTexture,
   createRoadsideGroundTexture,
-  createWetStreakTexture,
   paintMountainHorizonCanvas,
 } from './car_assets.js';
 import { createComicBookProp } from './comic_book.js';
@@ -54,6 +61,7 @@ function createWetStreakRibbon(width, length, segZ, tex, colorHex) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.visible = false;
+  mesh.raycast = NO_RAYCAST;
   return { mesh, geo, mat, baseX, baseZ };
 }
 
@@ -102,77 +110,27 @@ function buildTrafficVehicle({
   shared,
   scene,
 }) {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.36, metalness: 0.40 });
-  const { trimMat, glassMat, wheelMat, wheelGeo, plateMat } = shared;
-
-  const isVan = kind === 'van';
-  const isHatch = kind === 'hatch';
-  const length = isVan ? 4.65 : isHatch ? 3.80 : 4.25;
-  const width = isVan ? 1.88 : 1.72;
-  const halfL = length * 0.5;
-
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(width, isVan ? 0.66 : 0.54, length), bodyMat);
-  lower.position.y = isVan ? 0.58 : 0.52;
-  lower.castShadow = true;
-  lower.receiveShadow = false;
-  group.add(lower);
-
-  if (isVan) {
-    // Tall Italian commercial van (furgone) with steep windshield & higher headlights
-    const cargo = new THREE.Mesh(new THREE.BoxGeometry(width - 0.06, 1.15, length * 0.76), bodyMat);
-    cargo.position.set(0, 1.44, facingViewer ? -0.34 : 0.34);
-    cargo.castShadow = true;
-    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(width - 0.16, 0.56, 0.05), glassMat);
-    cabGlass.position.set(0, 1.24, facingViewer ? halfL - 0.78 : -(halfL - 0.78));
-    cabGlass.rotation.x = facingViewer ? -0.22 : 0.22;
-    group.add(cargo, cabGlass);
-  } else {
-    const cabinLen = isHatch ? 2.15 : 2.00;
-    const cabinZ = facingViewer ? (isHatch ? -0.26 : -0.10) : isHatch ? 0.26 : 0.10;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, 0.52, cabinLen), bodyMat);
-    cabin.position.set(0, 1.03, cabinZ);
-    cabin.castShadow = true;
-
-    const windFront = new THREE.Mesh(new THREE.BoxGeometry(width - 0.32, 0.42, 0.04), glassMat);
-    windFront.position.set(0, 1.01, cabinZ + (facingViewer ? cabinLen * 0.5 + 0.075 : -(cabinLen * 0.5 + 0.075)));
-    windFront.rotation.x = facingViewer ? -0.34 : 0.34;
-
-    const windRear = new THREE.Mesh(new THREE.BoxGeometry(width - 0.34, 0.40, 0.04), glassMat);
-    windRear.position.set(0, 1.01, cabinZ + (facingViewer ? -(cabinLen * 0.5 + 0.06) : cabinLen * 0.5 + 0.06));
-    windRear.rotation.x = facingViewer ? 0.28 : -0.28;
-
-    group.add(cabin, windFront, windRear);
-  }
-
-  const bumperF = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.18, 0.16), trimMat);
-  bumperF.position.set(0, 0.34, halfL - 0.02);
-  const bumperR = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.18, 0.16), trimMat);
-  bumperR.position.set(0, 0.34, -(halfL - 0.02));
-  group.add(bumperF, bumperR);
-
-  const wheelZ = halfL - 0.78;
-  for (const wx of [-(width * 0.47), width * 0.47]) {
-    for (const wz of [-wheelZ, wheelZ]) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(wx, 0.28, wz);
-      group.add(w);
-    }
-  }
+  const { group, width, halfL, lampY } = buildItalianCarBody({
+    bodyColor,
+    kind,
+    facingSign: facingViewer ? 1 : -1,
+    castShadow: true,
+    shared,
+  });
 
   const wetRibbons = [];
   const halos = [];
-  const lampY = isVan ? 0.78 : 0.60;
   const lampX = width * 0.35;
 
   if (facingViewer) {
     const headZ = halfL + 0.02;
     for (const lx of [-lampX, lampX]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.04), headlightMat);
+      const lamp = new THREE.Mesh(shared.carHeadGeo, headlightMat);
       lamp.position.set(lx, lampY, headZ);
-      const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.28), headlightHaloMat);
+      const halo = new THREE.Mesh(shared.headHaloGeo, headlightHaloMat);
       halo.position.set(lx, lampY, headZ + 0.06);
       halo.visible = false;
+      halo.raycast = NO_RAYCAST;
       group.add(lamp, halo);
       halos.push(halo);
 
@@ -182,13 +140,9 @@ function buildTrafficVehicle({
     }
   } else {
     const tailZ = halfL + 0.02;
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.11), plateMat);
-    plate.position.set(0, 0.50, tailZ + 0.01);
-    group.add(plate);
-
     for (const lx of [-lampX, lampX]) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.04), taillightMat);
-      lamp.position.set(lx, 0.62, tailZ);
+      const lamp = new THREE.Mesh(shared.carTailGeo, taillightMat);
+      lamp.position.set(lx, 0.60, tailZ);
       group.add(lamp);
 
       const ribbon = createWetStreakRibbon(0.85, 7.2, 6, wetTailTex, '#ff2b1a');
@@ -524,11 +478,17 @@ function buildTree(variant, shared) {
   } else {
     const trunk = new THREE.Mesh(shared.trunkGeo2, shared.trunkMat);
     trunk.position.y = 1.25;
-    const crown = new THREE.Mesh(shared.crownGeo2, shared.leafMat);
-    crown.position.y = 3.7;
-    crown.scale.set(1.0, 0.88, 1.0);
-    crown.castShadow = true;
-    group.add(trunk, crown);
+    const crownTop = new THREE.Mesh(shared.crownGeo2, shared.leafMat);
+    crownTop.position.set(0, 3.85, 0);
+    crownTop.scale.set(1.12, 0.90, 1.08);
+    crownTop.castShadow = true;
+    const crownL = new THREE.Mesh(shared.crownGeo2, shared.pineMat1);
+    crownL.position.set(-0.82, 3.32, 0.42);
+    crownL.scale.set(0.86, 0.78, 0.84);
+    const crownR = new THREE.Mesh(shared.crownGeo2, shared.leafMat);
+    crownR.position.set(0.78, 3.38, -0.44);
+    crownR.scale.set(0.88, 0.80, 0.86);
+    group.add(trunk, crownTop, crownL, crownR);
   }
   return group;
 }
@@ -753,8 +713,10 @@ export function createCarPassengerScene(renderer = null) {
     emissiveIntensity: 0.6,
     roughness: 0.1,
   });
+  const headlightHaloTex = createGlowHaloTexture();
+  const carPlateTex = createLicensePlateTexture('UD 629140');
   const headlightHaloMat = new THREE.MeshBasicMaterial({
-    map: createWetStreakTexture('#fff5dc'),
+    map: headlightHaloTex,
     color: '#fff5dc',
     transparent: true,
     opacity: 0.0,
@@ -899,7 +861,7 @@ export function createCarPassengerScene(renderer = null) {
     coneGeo1a: new THREE.ConeGeometry(1.7, 3.4, 7),
     coneGeo1b: new THREE.ConeGeometry(1.25, 2.8, 7),
     trunkGeo2: new THREE.CylinderGeometry(0.14, 0.20, 2.5, 6),
-    crownGeo2: new THREE.DodecahedronGeometry(1.65, 1),
+    crownGeo2: new THREE.IcosahedronGeometry(1.22, 1),
   };
   const trees = [];
   for (let i = 0; i < 36; i += 1) {
@@ -913,16 +875,8 @@ export function createCarPassengerScene(renderer = null) {
     trees.push({ group: tree, s: (i / 36) * ROAD_LOOP_LEN_M, lateralX: x });
   }
 
-  // --- TRAFFIC: LEAD HATCHBACK (our lane) & 4 VARIED ONCOMING VEHICLES (shared trim/glass/wheel assets) ---
-  const sharedWheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.20, 12);
-  sharedWheelGeo.rotateZ(Math.PI / 2);
-  const trafficShared = {
-    trimMat: new THREE.MeshStandardMaterial({ color: '#1b1e24', roughness: 0.72 }),
-    glassMat: new THREE.MeshStandardMaterial({ color: '#1a2430', roughness: 0.20, metalness: 0.50 }),
-    wheelMat: new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.85 }),
-    plateMat: new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: 0.55 }),
-    wheelGeo: sharedWheelGeo,
-  };
+  // --- TRAFFIC: LEAD HATCHBACK (our lane) & 4 VARIED ONCOMING VEHICLES (shared 1990s Italian car assets) ---
+  const trafficShared = createSharedVehicleAssets({ carPlateTex });
   const leadCar = buildTrafficVehicle({
     bodyColor: '#8d2d2d',
     kind: 'hatch',
@@ -1316,7 +1270,11 @@ export function createCarPassengerScene(renderer = null) {
 
   function dispose() {
     comicBook.dispose();
-    disposeScene(scene, [skyTex, mtnTex, wetHeadTex, wetTailTex, wetStreetTex], envRT);
+    disposeScene(
+      scene,
+      [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex, wetStreetTex],
+      envRT
+    );
   }
 
   return {

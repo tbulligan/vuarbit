@@ -104,38 +104,6 @@ export function createUrbanAsphaltTexture() {
   );
 }
 
-export function createWetStreakTexture() {
-  return makeCanvasTexture(64, 256, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 2, w * 0.5, h * 0.5, h * 0.5);
-    grad.addColorStop(0.0, 'rgba(255,255,255,0.92)');
-    grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-    grad.addColorStop(0.72, 'rgba(255,255,255,0.12)');
-    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
-    ctx.fillStyle = grad;
-    ctx.save();
-    ctx.translate(w * 0.5, h * 0.5);
-    ctx.scale(0.32, 1.0);
-    ctx.beginPath();
-    ctx.arc(0, 0, h * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  });
-}
-
-export function createGlowHaloTexture() {
-  return makeCanvasTexture(128, 128, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 2, w * 0.5, h * 0.5, w * 0.48);
-    grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
-    grad.addColorStop(0.28, 'rgba(255,255,255,0.45)');
-    grad.addColorStop(0.68, 'rgba(255,255,255,0.10)');
-    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-  });
-}
-
 /**
  * Compact 1994 ATM Udine printed paper timetable sheet (mounted in a slim 0.30 x 0.42 m plexiglass frame).
  * Realistic small tabular print (~2.5-3.5 mm digits) requiring 0.20-0.35 m close-up focus.
@@ -455,7 +423,153 @@ export function createTabacchiSignTexture() {
   });
 }
 
-export function createShopfrontTexture(kind) {
+export function createGraniteCurbTexture(repeatX = 64, repeatY = 1) {
+  return makeCanvasTexture(
+    256,
+    64,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#a49f95';
+      ctx.fillRect(0, 0, w, h);
+      const rand = makePrng(441994);
+      for (let i = 0; i < 420; i += 1) {
+        const light = rand() > 0.45;
+        ctx.fillStyle = light ? 'rgba(232,228,218,0.20)' : 'rgba(58,55,50,0.22)';
+        ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2);
+      }
+      // Stone curb block joints + top bevel wear
+      ctx.fillStyle = 'rgba(240,236,226,0.22)';
+      ctx.fillRect(0, 0, w, 6);
+      ctx.fillStyle = 'rgba(42,40,36,0.45)';
+      ctx.fillRect(0, 0, 3, h);
+      ctx.fillRect(w * 0.5, 0, 3, h);
+    },
+    repeatX,
+    repeatY
+  );
+}
+
+export function createBusBayMarkingTexture() {
+  return makeCanvasTexture(256, 768, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // Clean authentic Italian Codice della Strada Art. 151 yellow BUS stop bay:
+    // crisp outer bay outline, 2-tooth entry/exit zig-zags strictly inside margins, centered BUS stencil
+    const paint = 'rgba(214, 162, 34, 0.80)';
+    ctx.strokeStyle = paint;
+    ctx.fillStyle = paint;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+
+    // Outer perimeter line (open along East curb x=16, crisp 90-deg returns at ends)
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(16, 22);
+    ctx.lineTo(w - 22, 22);
+    ctx.lineTo(w - 22, h - 22);
+    ctx.lineTo(16, h - 22);
+    ctx.stroke();
+
+    // Clean spaced diagonal zig-zag end zones (2 bold teeth, inset cleanly clear of border lines)
+    ctx.lineWidth = 11;
+    const drawZigZag = (yStart, yEnd) => {
+      const xIn = 42;
+      const xOut = w - 48;
+      const dy = (yEnd - yStart) / 4;
+      ctx.beginPath();
+      ctx.moveTo(xIn, yStart);
+      ctx.lineTo(xOut, yStart + dy);
+      ctx.lineTo(xIn, yStart + dy * 2);
+      ctx.lineTo(xOut, yStart + dy * 3);
+      ctx.lineTo(xIn, yEnd);
+      ctx.stroke();
+    };
+    drawZigZag(52, 228);
+    drawZigZag(h - 228, h - 52);
+
+    // Divider hairlines framing the central BUS stencil zone
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(22, 254);
+    ctx.lineTo(w - 24, 254);
+    ctx.moveTo(22, h - 254);
+    ctx.lineTo(w - 24, h - 254);
+    ctx.stroke();
+
+    // Center "BUS" road stencil (read vertically along roadway)
+    ctx.save();
+    ctx.translate(w * 0.50, h * 0.50);
+    ctx.rotate(-Math.PI * 0.5);
+    ctx.font = 'bold 96px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BUS', 0, 0);
+    ctx.restore();
+  });
+}
+
+export function createPedCrossingSignTexture() {
+  return makeCanvasTexture(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#184b96';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#eef2f6';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    // White triangle
+    ctx.fillStyle = '#f4f6f8';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 18);
+    ctx.lineTo(w - 18, h - 18);
+    ctx.lineTo(18, h - 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Zebra bars & walking figure silhouette
+    ctx.fillStyle = '#171b22';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.fillRect(34 + i * 16, h - 30, 10, 8);
+    }
+    ctx.beginPath();
+    ctx.arc(64, 48, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#171b22';
+    ctx.beginPath();
+    ctx.moveTo(64, 56);
+    ctx.lineTo(61, 76);
+    ctx.lineTo(52, 92);
+    ctx.moveTo(61, 76);
+    ctx.lineTo(74, 92);
+    ctx.moveTo(63, 62);
+    ctx.lineTo(51, 72);
+    ctx.moveTo(63, 62);
+    ctx.lineTo(76, 70);
+    ctx.stroke();
+  });
+}
+
+export function createShopfrontTextures(kind) {
+  const map = createShopfrontTexture(kind);
+  const srcCanvas = map.image;
+  // Color-preserving masked emissiveMap: ONLY vitrine glass, door glass, and dim sign fascia glow (zero white washout!)
+  const emissiveMap = makeCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+    if (srcCanvas) {
+      // Dim fascia sign illumination (keeps dark border & plaster wall completely unlit)
+      ctx.save();
+      ctx.globalAlpha = 0.30;
+      ctx.drawImage(srcCanvas, 20, 22, 472, 90, 10, 11, 236, 45);
+      ctx.restore();
+      // Full-color backlit display vitrine interior
+      ctx.drawImage(srcCanvas, 38, 144, 270, 274, 19, 72, 135, 137);
+      // Full-color backlit entrance door upper glass & transom (keeps wooden lower door panel & threshold unlit!)
+      ctx.drawImage(srcCanvas, 360, 148, 108, 200, 180, 74, 54, 100);
+    }
+  });
+  return { map, emissiveMap };
+}
+
+function createShopfrontTexture(kind) {
   const specs = {
     tabacchi: {
       title: 'TABACCHERIA',
@@ -463,7 +577,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#1b355c',
       accent: '#f2c14e',
       wall: '#d8b68c',
-      windowGlow: '#f6d79b',
+      windowGlow: '#f6dca6',
     },
     bar: {
       title: 'BAR · CAFFÈ',
@@ -471,7 +585,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#4f281c',
       accent: '#f6d37b',
       wall: '#cca380',
-      windowGlow: '#f7dca4',
+      windowGlow: '#f8dca2',
     },
     gelateria: {
       title: 'GELATERIA',
@@ -479,7 +593,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#2a5f6e',
       accent: '#ffe29a',
       wall: '#dfd0b4',
-      windowGlow: '#f7ead0',
+      windowGlow: '#f9eed4',
     },
     farmacia: {
       title: 'FARMACIA',
@@ -487,7 +601,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#175c3a',
       accent: '#d8ffe6',
       wall: '#dfd5c3',
-      windowGlow: '#e8f5ee',
+      windowGlow: '#ebf7f0',
     },
     edicola: {
       title: 'EDICOLA · LIBRI',
@@ -495,7 +609,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#7e2620',
       accent: '#f7d57c',
       wall: '#cfa984',
-      windowGlow: '#f4ddb0',
+      windowGlow: '#f6e2b8',
     },
     libreria: {
       title: 'CARTOLIBRERIA',
@@ -503,7 +617,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#31493c',
       accent: '#f0dfad',
       wall: '#d9c4a3',
-      windowGlow: '#f1d9a6',
+      windowGlow: '#f4dfaf',
     },
     panificio: {
       title: 'PANIFICIO · PASTICCERIA',
@@ -511,7 +625,7 @@ export function createShopfrontTexture(kind) {
       fascia: '#5e361c',
       accent: '#f5d48e',
       wall: '#dcb78f',
-      windowGlow: '#f7dca4',
+      windowGlow: '#f8deb0',
     },
   };
   const cfg = specs[kind] || specs.bar;
@@ -520,9 +634,18 @@ export function createShopfrontTexture(kind) {
     ctx.fillStyle = cfg.wall;
     ctx.fillRect(0, 0, w, h);
 
+    // Subtle Venetian plaster texture
+    const rand = makePrng(kind.charCodeAt(0) * 911 + kind.charCodeAt(1) * 37);
+    for (let i = 0; i < 420; i += 1) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,240,0.06)' : 'rgba(64,48,32,0.06)';
+      ctx.fillRect(rand() * w, rand() * h, 6 + rand() * 14, 4 + rand() * 10);
+    }
+
     // Stone dado base
-    ctx.fillStyle = '#7b776f';
+    ctx.fillStyle = '#7e7970';
     ctx.fillRect(0, h - 68, w, 68);
+    ctx.fillStyle = '#979186';
+    ctx.fillRect(0, h - 68, w, 6);
 
     // Sign fascia
     ctx.fillStyle = cfg.fascia;
@@ -533,43 +656,235 @@ export function createShopfrontTexture(kind) {
 
     ctx.fillStyle = cfg.accent;
     ctx.textAlign = 'center';
-    ctx.font = 'bold 34px Georgia, serif';
+    ctx.font = 'bold 33px Georgia, serif';
     ctx.fillText(cfg.title, w * 0.5, 68);
     ctx.font = 'bold 16px Arial, Helvetica, sans-serif';
     ctx.fillStyle = '#f2ede2';
     ctx.fillText(cfg.sub, w * 0.5, 96);
+    ctx.textAlign = 'left';
 
-    // Display window + entrance door
-    ctx.fillStyle = '#2d2722';
+    // Display vitrine frame
+    ctx.fillStyle = '#2d2620';
     ctx.fillRect(28, 134, 290, 294);
-    ctx.fillStyle = cfg.windowGlow;
+    const vitGrad = ctx.createLinearGradient(38, 144, 38, 418);
+    vitGrad.addColorStop(0.0, '#3a2d22');
+    vitGrad.addColorStop(0.24, cfg.windowGlow);
+    vitGrad.addColorStop(1.0, '#d8c298');
+    ctx.fillStyle = vitGrad;
     ctx.fillRect(38, 144, 270, 274);
 
-    // Interior warm shelves/silhouette depth
-    ctx.fillStyle = 'rgba(72, 48, 28, 0.24)';
-    ctx.fillRect(38, 144, 270, 56);
-    for (let s = 0; s < 3; s += 1) {
-      ctx.fillStyle = 'rgba(56, 38, 24, 0.36)';
-      ctx.fillRect(54, 224 + s * 62, 238, 10);
+    // Bespoke 1990s Italian shop vitrine displays (no repeating horizontal bars!)
+    if (kind === 'panificio') {
+      // Warm pastry shelves & woven bread baskets
+      ctx.fillStyle = '#6b4226';
+      ctx.fillRect(46, 336, 254, 72);
+      for (let i = 0; i < 4; i += 1) {
+        const bx = 56 + i * 60;
+        ctx.fillStyle = '#c4863c';
+        ctx.beginPath();
+        ctx.ellipse(bx + 24, 332, 24, 15, 0, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = '#a46428';
+        ctx.fillRect(bx + 2, 332, 44, 18);
+      }
+      ctx.fillStyle = '#8b5732';
+      ctx.fillRect(52, 258, 242, 8);
+      for (let i = 0; i < 6; i += 1) {
+        ctx.fillStyle = i % 2 === 0 ? '#e3b26a' : '#d68f49';
+        ctx.beginPath();
+        ctx.arc(72 + i * 39, 248, 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (kind === 'edicola') {
+      // Colorful magazine & comic book display grid
+      const covers = ['#c93b2e', '#265c9c', '#e0a224', '#2e7d52', '#7d3a78', '#d96926'];
+      for (let row = 0; row < 3; row += 1) {
+        for (let col = 0; col < 5; col += 1) {
+          ctx.fillStyle = covers[(row * 5 + col) % covers.length];
+          ctx.fillRect(48 + col * 51, 188 + row * 72, 42, 58);
+          ctx.fillStyle = '#f6f2e8';
+          ctx.fillRect(52 + col * 51, 194 + row * 72, 34, 12);
+        }
+      }
+    } else if (kind === 'farmacia') {
+      // Crisp apothecary shelving + green window cross
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(46, 176, 254, 232);
+      ctx.fillStyle = '#1b8a4c';
+      ctx.fillRect(158, 198, 30, 88);
+      ctx.fillRect(129, 227, 88, 30);
+      ctx.fillStyle = '#c6d8ce';
+      ctx.fillRect(54, 324, 238, 8);
+      ctx.fillRect(54, 372, 238, 8);
+      const boxCols = ['#2a8858', '#3c78a8', '#d45848', '#e0b238'];
+      for (let i = 0; i < 7; i += 1) {
+        ctx.fillStyle = boxCols[i % boxCols.length];
+        ctx.fillRect(62 + i * 32, 302, 22, 22);
+        ctx.fillRect(68 + i * 31, 352, 20, 20);
+      }
+    } else if (kind === 'gelateria') {
+      // Pastel gelato freezer counter & decorative cone poster
+      ctx.fillStyle = '#e7eff2';
+      ctx.fillRect(46, 314, 254, 96);
+      const flavors = ['#f7d6dc', '#f4ebb0', '#b8e0ba', '#8a5c3c', '#f5c490', '#e8a8c4'];
+      for (let i = 0; i < 6; i += 1) {
+        ctx.fillStyle = flavors[i];
+        ctx.beginPath();
+        ctx.arc(70 + i * 41, 314, 18, Math.PI, 0);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#d99a56';
+      ctx.beginPath();
+      ctx.moveTo(154, 266);
+      ctx.lineTo(192, 266);
+      ctx.lineTo(173, 302);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f28aa2';
+      ctx.beginPath();
+      ctx.arc(173, 254, 20, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'bar') {
+      // Warm espresso counter, chrome machine & hanging pendant
+      ctx.fillStyle = '#5e3824';
+      ctx.fillRect(44, 320, 258, 92);
+      ctx.fillStyle = '#b9c2c9';
+      ctx.fillRect(64, 266, 76, 54);
+      ctx.fillStyle = '#333840';
+      ctx.fillRect(72, 274, 60, 14);
+      // Coffee cups & pastry dome
+      ctx.fillStyle = '#f6f2e8';
+      for (let i = 0; i < 4; i += 1) {
+        ctx.fillRect(156 + i * 24, 304, 14, 16);
+      }
+      ctx.fillStyle = 'rgba(255,244,210,0.45)';
+      ctx.beginPath();
+      ctx.arc(254, 318, 28, Math.PI, 0);
+      ctx.fill();
+      // Warm interior pendant glow
+      ctx.fillStyle = '#ffe5a0';
+      ctx.beginPath();
+      ctx.arc(174, 198, 16, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'tabacchi') {
+      // Blue ATM ticket decal + postcard rack + neat shelves
+      ctx.fillStyle = '#19407c';
+      ctx.fillRect(54, 182, 92, 58);
+      ctx.fillStyle = '#ffd262';
+      ctx.font = 'bold 20px Arial, sans-serif';
+      ctx.fillText('ATM', 76, 208);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px Arial, sans-serif';
+      ctx.fillText('BIGLIETTI', 62, 228);
+      const packs = ['#c93b2e', '#e5b832', '#265c9c', '#2e7d52', '#dcd8cc'];
+      for (let r = 0; r < 2; r += 1) {
+        ctx.fillStyle = '#5d4734';
+        ctx.fillRect(48, 294 + r * 58, 250, 7);
+        for (let c = 0; c < 8; c += 1) {
+          ctx.fillStyle = packs[(r * 3 + c) % packs.length];
+          ctx.fillRect(54 + c * 30, 268 + r * 58, 22, 26);
+        }
+      }
+    } else {
+      // Cartolibreria: vertical book spines + colorful school notebooks
+      const spines = ['#2e5b88', '#a83c36', '#3a7554', '#c99332', '#6e4575', '#b86234'];
+      for (let r = 0; r < 2; r += 1) {
+        ctx.fillStyle = '#5c4532';
+        ctx.fillRect(48, 266 + r * 86, 250, 8);
+        for (let b = 0; b < 11; b += 1) {
+          ctx.fillStyle = spines[(r * 4 + b) % spines.length];
+          const bh = 46 + ((b * 7) % 16);
+          ctx.fillRect(54 + b * 22, 266 + r * 86 - bh, 17, bh);
+        }
+      }
     }
 
-    // Window glass specular slash
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    // Crisp glass window mullions + diagonal reflection sheen
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.moveTo(64, 390);
-    ctx.lineTo(188, 166);
+    ctx.moveTo(64, 396);
+    ctx.lineTo(192, 162);
+    ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(106, 404);
+    ctx.lineTo(222, 192);
     ctx.stroke();
 
-    // Door frame on right
-    ctx.fillStyle = '#2b241f';
-    ctx.fillRect(344, 134, 140, 310);
-    ctx.fillStyle = cfg.windowGlow;
-    ctx.fillRect(358, 148, 112, 186);
-    ctx.fillStyle = '#4b3b2d';
-    ctx.fillRect(358, 344, 112, 92);
-    ctx.fillStyle = '#d6b669';
-    ctx.fillRect(368, 318, 10, 32);
+    // Authentic 1990s Italian shop entrance door reaching ALL THE WAY down to the sidewalk (cuts cleanly through dado!)
+    ctx.fillStyle = '#241e19';
+    ctx.fillRect(342, 134, 144, h - 134);
+    // Stone/marble ground threshold step flush with sidewalk
+    ctx.fillStyle = '#9c968b';
+    ctx.fillRect(338, h - 14, 152, 14);
+    ctx.fillStyle = '#bab4a8';
+    ctx.fillRect(338, h - 14, 152, 4);
+
+    // Timber door leaf inside casing
+    ctx.fillStyle = '#473628';
+    ctx.fillRect(352, 144, 124, h - 158);
+
+    // Upper glass transom + main entrance glass pane
+    const doorGlassGrad = ctx.createLinearGradient(360, 148, 360, 348);
+    doorGlassGrad.addColorStop(0.0, '#46382b');
+    doorGlassGrad.addColorStop(0.28, cfg.windowGlow);
+    doorGlassGrad.addColorStop(1.0, '#d8c39b');
+    ctx.fillStyle = doorGlassGrad;
+    ctx.fillRect(360, 150, 108, 34); // Transom light
+    ctx.fillRect(360, 194, 108, 154); // Main door glass
+
+    // Slim horizontal wooden door mullion & glass reflection slash (time-of-day neutral, no fixed APERTO sign)
+    ctx.fillStyle = '#473628';
+    ctx.fillRect(360, 266, 108, 6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(372, 336);
+    ctx.lineTo(448, 204);
+    ctx.stroke();
+
+    // Recessed molded lower wooden door panel + brass kickplate
+    ctx.fillStyle = '#382a1e';
+    ctx.fillRect(366, 366, 96, 104);
+    ctx.strokeStyle = '#5c4736';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(370, 370, 88, 96);
+    ctx.fillStyle = '#9e844a';
+    ctx.fillRect(356, h - 28, 116, 12);
+
+    // Brass lever door handle & lock escutcheon on left stile
+    ctx.fillStyle = '#c8a654';
+    ctx.fillRect(355, 338, 10, 36);
+    ctx.fillStyle = '#e2c26e';
+    ctx.fillRect(358, 348, 24, 6);
+    ctx.fillStyle = '#241e19';
+    ctx.fillRect(359, 363, 3, 7);
+  });
+}
+
+export function createPalazzoUpperEmissiveTexture(seed = 1) {
+  return makeCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+    const rand = makePrng(seed * 7919 + 31);
+    const coords = [
+      [37, 29],
+      [164, 29],
+      [37, 153],
+      [164, 153],
+    ];
+    for (const [wx, wy] of coords) {
+      if (rand() > 0.45) {
+        const warm = rand() > 0.4 ? '#ffcf86' : '#ffe4b4';
+        ctx.fillStyle = warm;
+        ctx.fillRect(wx + 7, wy + 3, 38, 63);
+        // Window muntin cross silhouette
+        ctx.fillStyle = '#181410';
+        ctx.fillRect(wx + 25, wy + 3, 2, 63);
+        ctx.fillRect(wx + 7, wy + 33, 38, 2);
+      }
+    }
   });
 }
 
@@ -720,8 +1035,9 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   // Organic hillside cypress & oak tree crowns hugging the slope below the palace
   ctx.fillStyle = treeCanopy;
   const clusters = [
-    [0.32, 0.74, 34], [0.36, 0.65, 30], [0.40, 0.58, 26], [0.44, 0.55, 22],
-    [0.56, 0.55, 22], [0.60, 0.59, 27], [0.64, 0.66, 32], [0.69, 0.75, 36],
+    [0.24, 0.80, 36], [0.29, 0.77, 34], [0.34, 0.71, 32], [0.38, 0.63, 28], [0.42, 0.57, 24],
+    [0.46, 0.54, 20], [0.54, 0.54, 20], [0.58, 0.57, 25], [0.62, 0.64, 30], [0.67, 0.72, 34],
+    [0.72, 0.78, 36], [0.77, 0.82, 34],
   ];
   for (const [fx, fy, rad] of clusters) {
     ctx.beginPath();
@@ -729,14 +1045,20 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
     ctx.fill();
   }
 
-  // Soft bottom blend into lawn/fog
-  const fade = ctx.createLinearGradient(0, h * 0.82, 0, h);
-  fade.addColorStop(0, 'rgba(0,0,0,0)');
-  fade.addColorStop(1, light.fogColor);
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, h * 0.82, w, h * 0.18);
+  // Slender Friulian cypress spires flanking the castle approach
+  const cypresses = [
+    [0.37, 0.64, 10, 42],
+    [0.41, 0.58, 9, 38],
+    [0.59, 0.58, 9, 40],
+    [0.64, 0.65, 11, 44],
+  ];
+  for (const [fx, fy, rw, rh] of cypresses) {
+    ctx.beginPath();
+    ctx.ellipse(w * fx, h * fy - rh * 0.4, rw, rh * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Feather left and right edges to transparent so no vertical billboard seam ever shows
+  // Feather left, right, and very bottom edges to transparent so hill merges cleanly into lawn & sky (zero milky seam!)
   ctx.globalCompositeOperation = 'destination-in';
   const hMask = ctx.createLinearGradient(0, 0, w, 0);
   hMask.addColorStop(0.0, 'rgba(0,0,0,0)');
@@ -744,6 +1066,13 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   hMask.addColorStop(0.86, 'rgba(0,0,0,1)');
   hMask.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = hMask;
+  ctx.fillRect(0, 0, w, h);
+
+  const vMask = ctx.createLinearGradient(0, 0, 0, h);
+  vMask.addColorStop(0.0, 'rgba(0,0,0,1)');
+  vMask.addColorStop(0.88, 'rgba(0,0,0,1)');
+  vMask.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = vMask;
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }

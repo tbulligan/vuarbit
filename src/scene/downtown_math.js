@@ -425,10 +425,10 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       fogNear: 52.0,
       fogFar: 138.0,
       sunVisible: true,
-      sunPos: [-48.0, 26.0, -34.0],
+      sunPos: [44.0, 34.0, -28.0],
       sunEmissive: 10.5,
-      sunInt: 3.1,
-      hemiInt: 0.72,
+      sunInt: 3.0,
+      hemiInt: 0.78,
       roadRoughness: 0.84,
       roadMetalness: 0.04,
       wetness: 0.0,
@@ -439,8 +439,8 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       signalEmissive: 3.8,
       streetlightEmissive: 0.05,
       streetlightPoolIntensity: 0.0,
-      shopWindowEmissive: 0.25,
-      pharmacyEmissive: 1.8,
+      shopWindowEmissive: 0.06,
+      pharmacyEmissive: 2.2,
       timetableEmissive: 0.15,
     };
   }
@@ -470,8 +470,8 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       signalEmissive: 5.0,
       streetlightEmissive: 0.08,
       streetlightPoolIntensity: 0.0,
-      shopWindowEmissive: 0.65,
-      pharmacyEmissive: 3.2,
+      shopWindowEmissive: 0.36,
+      pharmacyEmissive: 3.0,
       timetableEmissive: 0.45,
     };
   }
@@ -480,12 +480,12 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     return {
       tod,
       streetlightsOn: streetOn,
-      skyTop: '#192044',
-      skyMid: '#684463',
-      skyHorizon: '#d9703c',
-      fogColor: '#4c3448',
-      fogNear: 30.0,
-      fogFar: 112.0,
+      skyTop: '#1c2b54',
+      skyMid: '#785a70',
+      skyHorizon: '#e88a4c',
+      fogColor: '#765c64',
+      fogNear: 34.0,
+      fogFar: 118.0,
       sunVisible: true,
       sunPos: [62.0, 9.5, -28.0], // Low sunset behind Castello hill (+X West) casting grazing glare across crosswalk
       sunEmissive: 13.0,
@@ -501,8 +501,8 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       signalEmissive: 7.8,
       streetlightEmissive: streetOn ? 6.5 : 0.04,
       streetlightPoolIntensity: streetOn ? 11.0 : 0.0,
-      shopWindowEmissive: streetOn ? 1.8 : 0.22,
-      pharmacyEmissive: streetOn ? 6.4 : 0.6,
+      shopWindowEmissive: streetOn ? 0.78 : 0.10,
+      pharmacyEmissive: streetOn ? 5.0 : 3.2,
       timetableEmissive: streetOn ? 1.25 : 0.08,
     };
   }
@@ -532,8 +532,8 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     signalEmissive: 9.2,
     streetlightEmissive: streetOn ? 8.2 : 0.02,
     streetlightPoolIntensity: streetOn ? 15.5 : 0.0,
-    shopWindowEmissive: streetOn ? 2.4 : 0.08,
-    pharmacyEmissive: streetOn ? 8.0 : 0.35,
+    shopWindowEmissive: streetOn ? 1.05 : 0.05,
+    pharmacyEmissive: streetOn ? 6.2 : 3.2,
     timetableEmissive: streetOn ? 1.65 : 0.03,
   };
 }

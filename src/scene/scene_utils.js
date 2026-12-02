@@ -3,6 +3,9 @@ import { computeOcclusionFromDistance } from '../state.js';
 
 const DISPOSE_MAP_KEYS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'normalMap', 'emissiveMap', 'alphaMap'];
 
+/** Assign to mesh.raycast on additive halos, wet-road streaks, and contact shadows so focus raycasts skip non-physical VFX. */
+export const NO_RAYCAST = () => {};
+
 /**
  * Create an sRGB anisotropic CanvasTexture with optional repeat wrapping.
  */
@@ -21,6 +24,66 @@ export function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 
     tex.repeat.set(repeatX, repeatY);
   }
   return tex;
+}
+
+/**
+ * Soft radial additive glow halo texture shared by headlights, streetlights, and traffic/pharmacy beacons.
+ */
+export function createGlowHaloTexture() {
+  return makeCanvasTexture(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 2, w * 0.5, h * 0.5, w * 0.48);
+    grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.28, 'rgba(255,255,255,0.45)');
+    grad.addColorStop(0.68, 'rgba(255,255,255,0.10)');
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+/**
+ * Soft radial-elongated wet-road reflection glow texture shared by Car Passenger and Bus Stop.
+ */
+export function createWetStreakTexture(hexColor = '#ffffff') {
+  return makeCanvasTexture(128, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const clean = hexColor.replace('#', '');
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.scale(0.36, 1.0);
+    const rg = ctx.createRadialGradient(0, 0, 2, 0, 0, h * 0.5);
+    rg.addColorStop(0.0, `rgba(${r}, ${g}, ${b}, 0.85)`);
+    rg.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, 0.36)`);
+    rg.addColorStop(0.70, `rgba(${r}, ${g}, ${b}, 0.09)`);
+    rg.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0.0)`);
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(0, 0, h * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+/**
+ * 1990s white Italian rectangular license plate texture (e.g. UD 714285).
+ */
+export function createLicensePlateTexture(code = 'UD 714285') {
+  return makeCanvasTexture(256, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#f0efe9';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#20242b';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#181c22';
+    ctx.font = 'bold 38px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(code, w * 0.5, h * 0.54);
+  });
 }
 
 /**

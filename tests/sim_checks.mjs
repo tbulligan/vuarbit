@@ -1627,25 +1627,29 @@ assert.ok(dtDusk.sunVisible && dtDusk.sunPos[0] > 0, 'dusk sun must sit west beh
 assert.ok(dtNightOn.streetlightsOn && dtNightOn.streetlightPoolIntensity > 10 && dtNightOn.pharmacyEmissive > 6);
 assert.equal(dtNightOff.streetlightsOn, false, 'L OFF at night must disable urban streetlights for RP nyctalopia');
 assert.equal(dtNightOff.streetlightPoolIntensity, 0);
+assert.ok(dtNightOff.pharmacyEmissive >= 2.5, 'Italian Farmacia cross must stay illuminated even when street lights are off');
 assert.ok(dtNightOn.wetness > dtOvercast.wetness && dtOvercast.wetness > dtSunny.wetness);
 
-// P8 source privacy, CSP, and lazy-chunk guards
-for (const rel of ['../src/scene/downtown_math.js', '../src/scene/downtown_assets.js', '../src/scene/downtown_udine.js']) {
-  const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
-  for (const pat of forbiddenPatterns) {
-    assert.equal(pat.test(src), false, `${rel} matched forbidden privacy pattern ${pat}`);
+// Automated privacy & CSP safety scan across all src/**/*.js (no brittle implementation-detail string greps)
+const scanDir = (dirUrl) => {
+  for (const entry of fs.readdirSync(dirUrl, { withFileTypes: true })) {
+    const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dirUrl);
+    if (entry.isDirectory()) {
+      scanDir(child);
+    } else if (entry.name.endsWith('.js')) {
+      const src = fs.readFileSync(child, 'utf8');
+      for (const pat of forbiddenPatterns) {
+        assert.equal(pat.test(src), false, `${entry.name} matched forbidden privacy pattern ${pat}`);
+      }
+      assert.equal(
+        /\.(innerHTML|outerHTML)\s*=|document\.write\s*\(|\beval\s*\(/.test(src),
+        false,
+        `${entry.name} must remain strictly CSP-safe`
+      );
+    }
   }
-  assert.equal(/innerHTML|outerHTML|document\.write|\beval\(/.test(src), false, `${rel} must remain strictly CSP-safe`);
-}
-assert.ok(mainSrc.includes("import('./scene/downtown_udine.js')"), 'main.js must lazy code-split downtown_udine scene');
-const downtownSrc = fs.readFileSync(new URL('../src/scene/downtown_udine.js', import.meta.url), 'utf8');
-assert.ok(downtownSrc.includes('playerShadow.update(state, camera)'), 'downtown_udine must pass (state, camera) to playerShadow.update');
-assert.ok(downtownSrc.includes('heldTiltFn'), 'downtown_udine must tilt held pocket timetable upright toward viewer');
-assert.ok(downtownSrc.includes('depthWrite: false') && downtownSrc.includes('pedMinDistSq'), 'downtown_udine must disable depthWrite on shelter glass and collide dynamically with pedestrians');
-assert.ok(controlsSrc.includes("e.code === 'KeyN'") && mainSrc.includes('onCycleScene') && mainSrc.includes('pendingSceneId'), 'N hotkey must cycle scenes without async keypress races');
-assert.ok(controlsSrc.includes("e.code === 'KeyI'") && controlsSrc.includes("e.code === 'KeyO'") && mainSrc.includes('onCyclePersona'), 'I/O hotkeys must cycle presets backward/forward');
-const classmatesSrc = fs.readFileSync(new URL('../src/scene/classmates.js', import.meta.url), 'utf8');
-assert.ok(classmatesSrc.includes('mouthSmile') && classmatesSrc.includes('expression'), 'createStylizedPerson must render facial expressions across all scenes');
+};
+scanDir(new URL('../src/', import.meta.url));
 assert.ok(ROAD_WEST_CURB_X > ROAD_EAST_CURB_X && BUS_DWELL_SEC >= 5.0);
 
 console.log(

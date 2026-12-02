@@ -9,12 +9,14 @@ export function createPersonAssets() {
       collar: new THREE.CylinderGeometry(0.064, 0.074, 0.032, 10),
       neck: new THREE.CylinderGeometry(0.044, 0.050, 0.075, 10),
       head: new THREE.SphereGeometry(0.102, 14, 12),
-      eye: new THREE.SphereGeometry(0.011, 8, 6),
-      nose: new THREE.BoxGeometry(0.015, 0.024, 0.018),
-      brow: new THREE.BoxGeometry(0.026, 0.006, 0.008),
-      mouthBar: new THREE.BoxGeometry(0.028, 0.0045, 0.006),
-      mouthSmile: new THREE.TorusGeometry(0.020, 0.0032, 6, 12, Math.PI * 0.68),
-      mouthWarmOpen: new THREE.CircleGeometry(0.011, 10),
+      ear: new THREE.SphereGeometry(0.016, 8, 6),
+      sclera: new THREE.SphereGeometry(0.0106, 10, 8),
+      eye: new THREE.SphereGeometry(0.0078, 8, 6),
+      nose: new THREE.BoxGeometry(0.014, 0.023, 0.018),
+      brow: new THREE.BoxGeometry(0.027, 0.0058, 0.009),
+      mouthBar: new THREE.BoxGeometry(0.027, 0.0044, 0.008),
+      mouthSmile: new THREE.TorusGeometry(0.018, 0.0028, 8, 14, Math.PI * 0.62),
+      mouthWarm: new THREE.TorusGeometry(0.021, 0.0029, 8, 14, Math.PI * 0.68),
       hairCap: new THREE.SphereGeometry(0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
       hairBackShort: new THREE.BoxGeometry(0.16, 0.08, 0.055),
       hairBobSide: new THREE.BoxGeometry(0.042, 0.155, 0.11),
@@ -30,9 +32,9 @@ export function createPersonAssets() {
       shin: new THREE.BoxGeometry(0.102, 0.42, 0.105),
       shoe: new THREE.BoxGeometry(0.105, 0.055, 0.17),
     },
-    eyeMat: new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.5 }),
-    mouthMat: new THREE.MeshStandardMaterial({ color: '#8f524a', roughness: 0.72 }),
-    mouthInnerMat: new THREE.MeshStandardMaterial({ color: '#452422', roughness: 0.85 }),
+    scleraMat: new THREE.MeshStandardMaterial({ color: '#e9e5dc', roughness: 0.48 }),
+    eyeMat: new THREE.MeshStandardMaterial({ color: '#1d1814', roughness: 0.35 }),
+    mouthMat: new THREE.MeshStandardMaterial({ color: '#8f4d47', roughness: 0.72 }),
     shoeMat: new THREE.MeshStandardMaterial({ color: '#332e2b', roughness: 0.82 }),
     bandMat: new THREE.MeshStandardMaterial({ color: '#c44646', roughness: 0.65 }),
   };
@@ -54,9 +56,9 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
 
   const {
     geos,
+    scleraMat: sharedScleraMat,
     eyeMat: sharedEyeMat,
     mouthMat: sharedMouthMat,
-    mouthInnerMat: sharedMouthInnerMat,
     shoeMat: sharedShoeMat,
     bandMat: sharedBandMat,
   } = assets;
@@ -98,39 +100,52 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
   head.castShadow = true;
   headPivot.add(head);
 
+  const lEar = new THREE.Mesh(geos.ear, skinMat);
+  lEar.position.set(-0.099, 0.088, 0.004);
+  lEar.scale.set(0.45, 1.0, 0.75);
+  const rEar = new THREE.Mesh(geos.ear, skinMat);
+  rEar.position.set(0.099, 0.088, 0.004);
+  rEar.scale.set(0.45, 1.0, 0.75);
+
+  const lSclera = new THREE.Mesh(geos.sclera, sharedScleraMat);
+  lSclera.position.set(-0.034, 0.100, -0.0955);
+  lSclera.scale.set(1.0, 0.86, 0.42);
+  const rSclera = new THREE.Mesh(geos.sclera, sharedScleraMat);
+  rSclera.position.set(0.034, 0.100, -0.0955);
+  rSclera.scale.set(1.0, 0.86, 0.42);
+
   const lEye = new THREE.Mesh(geos.eye, sharedEyeMat);
-  lEye.position.set(-0.035, 0.100, -0.095);
+  lEye.position.set(-0.034, 0.100, -0.0982);
   const rEye = new THREE.Mesh(geos.eye, sharedEyeMat);
-  rEye.position.set(0.035, 0.100, -0.095);
-  const browY = expression === 'focused' ? 0.115 : expression === 'warm' || expression === 'smile' ? 0.120 : 0.118;
-  const browTilt = expression === 'focused' ? -0.11 : expression === 'warm' ? 0.10 : expression === 'smile' ? 0.06 : 0.0;
+  rEye.position.set(0.034, 0.100, -0.0982);
+  const browY = expression === 'focused' ? 0.115 : expression === 'warm' || expression === 'smile' ? 0.119 : 0.117;
+  const browTilt = expression === 'focused' ? -0.11 : expression === 'warm' ? 0.08 : expression === 'smile' ? 0.05 : 0.0;
   const lBrow = new THREE.Mesh(geos.brow, hairMat);
-  lBrow.position.set(-0.035, browY, -0.094);
+  lBrow.position.set(-0.034, browY, -0.0955);
   lBrow.rotation.z = browTilt;
   const rBrow = new THREE.Mesh(geos.brow, hairMat);
-  rBrow.position.set(0.035, browY, -0.094);
+  rBrow.position.set(0.034, browY, -0.0955);
   rBrow.rotation.z = -browTilt;
   const nose = new THREE.Mesh(geos.nose, skinMat);
-  nose.position.set(0, 0.080, -0.101);
-  headPivot.add(lEye, rEye, lBrow, rBrow, nose);
+  nose.position.set(0, 0.081, -0.101);
+  headPivot.add(lEar, rEar, lSclera, rSclera, lEye, rEye, lBrow, rBrow, nose);
 
-  // Subtle anatomical mouth expression (clinically relevant for face/expression legibility in AMD/cataracts/low acuity)
-  if (expression === 'smile' || expression === 'warm') {
-    const smile = new THREE.Mesh(geos.mouthSmile, sharedMouthMat);
-    smile.position.set(0, 0.072, -0.097);
+  // Single clean anatomical mouth expression per face (no stacked mouth meshes)
+  if (expression === 'warm') {
+    const smile = new THREE.Mesh(geos.mouthWarm, sharedMouthMat);
+    smile.position.set(0, 0.072, -0.0985);
     smile.rotation.z = Math.PI + (Math.PI - Math.PI * 0.68) * 0.5;
+    smile.scale.set(1.0, 0.84, 1.0);
     headPivot.add(smile);
-    if (expression === 'warm') {
-      const openM = new THREE.Mesh(geos.mouthWarmOpen, sharedMouthInnerMat);
-      openM.position.set(0, 0.057, -0.0962);
-      openM.rotation.y = Math.PI; // True front normal faces -Z outward
-      openM.scale.set(1.2, 0.52, 1);
-      headPivot.add(openM);
-    }
+  } else if (expression === 'smile') {
+    const smile = new THREE.Mesh(geos.mouthSmile, sharedMouthMat);
+    smile.position.set(0, 0.071, -0.0985);
+    smile.rotation.z = Math.PI + (Math.PI - Math.PI * 0.62) * 0.5;
+    headPivot.add(smile);
   } else {
     const mouth = new THREE.Mesh(geos.mouthBar, sharedMouthMat);
-    mouth.position.set(0, 0.055, -0.0962);
-    if (expression === 'focused') mouth.scale.x = 0.82;
+    mouth.position.set(0, 0.056, -0.098);
+    if (expression === 'focused') mouth.scale.x = 0.84;
     headPivot.add(mouth);
   }
 

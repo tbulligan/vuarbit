@@ -3,7 +3,15 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { TIME_OF_DAY_PRESETS } from '../state.js';
 import { createPersonAssets, createStylizedPerson } from './classmates.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
-import { createEyeOcclusionTracker, disposeScene } from './scene_utils.js';
+import {
+  NO_RAYCAST,
+  createEyeOcclusionTracker,
+  createGlowHaloTexture,
+  createLicensePlateTexture,
+  createWetStreakTexture,
+  disposeScene,
+} from './scene_utils.js';
+import { buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
 import {
   BULB_Z_MAX,
   BULB_Z_MIN,
@@ -33,18 +41,20 @@ import {
   stepTrafficCar,
 } from './downtown_math.js';
 import {
+  createBusBayMarkingTexture,
   createBusRouteDisplayTextures,
   createFermataSignTexture,
-  createGlowHaloTexture,
+  createGraniteCurbTexture,
+  createPalazzoUpperEmissiveTexture,
   createPalazzoUpperTexture,
+  createPedCrossingSignTexture,
   createPiasentinaSidewalkTexture,
   createPocketTimetableTexture,
-  createShopfrontTexture,
+  createShopfrontTextures,
   createStreetPlaqueTexture,
   createTabacchiSignTexture,
   createTimetableTexture,
   createUrbanAsphaltTexture,
-  createWetStreakTexture,
   paintCastleVistaCanvas,
 } from './downtown_assets.js';
 
@@ -63,58 +73,14 @@ function buildParkedOrTrafficCar({
   wetTailMat,
   dynamic = false,
 }) {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.38, metalness: 0.36 });
-  const length = kind === 'sedan' ? 4.18 : 3.74;
-  const width = CAR_WIDTH_M;
-  const halfL = length * 0.5;
-
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(width, 0.54, length), bodyMat);
-  lower.position.y = 0.50;
-  lower.castShadow = !dynamic;
-  group.add(lower);
-
-  const cabinLen = kind === 'sedan' ? 1.98 : 2.18;
-  const cabinZ = (kind === 'sedan' ? -0.10 : -0.24) * facingSign;
-  const cabinW = width - 0.24;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(cabinW, 0.52, cabinLen), bodyMat);
-  cabin.position.set(0, 1.01, cabinZ);
-  cabin.castShadow = !dynamic;
-
-  // Front, rear, and recessed side cabin windows so cars look crisp from every angle
-  const windF = new THREE.Mesh(new THREE.BoxGeometry(width - 0.32, 0.42, 0.04), shared.glassMat);
-  windF.position.set(0, 0.99, cabinZ + facingSign * (cabinLen * 0.5 + 0.07));
-  windF.rotation.x = facingSign > 0 ? -0.34 : 0.34;
-
-  const windR = new THREE.Mesh(new THREE.BoxGeometry(width - 0.34, 0.39, 0.04), shared.glassMat);
-  windR.position.set(0, 0.99, cabinZ - facingSign * (cabinLen * 0.5 + 0.06));
-  windR.rotation.x = facingSign > 0 ? 0.28 : -0.28;
-
-  const sideWinGeo = new THREE.BoxGeometry(0.03, 0.38, cabinLen - 0.26);
-  const sideWinL = new THREE.Mesh(sideWinGeo, shared.glassMat);
-  sideWinL.position.set(-cabinW * 0.5 - 0.005, 1.02, cabinZ);
-  const sideWinR = new THREE.Mesh(sideWinGeo, shared.glassMat);
-  sideWinR.position.set(cabinW * 0.5 + 0.005, 1.02, cabinZ);
-  const bPillarGeo = new THREE.BoxGeometry(cabinW + 0.04, 0.40, 0.11);
-  const bPillar = new THREE.Mesh(bPillarGeo, bodyMat);
-  bPillar.position.set(0, 1.02, cabinZ);
-
-  const bumperF = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.16, 0.14), shared.trimMat);
-  bumperF.position.set(0, 0.31, halfL - 0.02);
-  const bumperR = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.16, 0.14), shared.trimMat);
-  bumperR.position.set(0, 0.31, -(halfL - 0.02));
-  const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.05, length - 0.45), shared.trimMat);
-  sideTrim.position.set(0, 0.44, 0);
-  group.add(cabin, windF, windR, sideWinL, sideWinR, bPillar, bumperF, bumperR, sideTrim);
-
-  const wheelZ = halfL - 0.72;
-  for (const wx of [-width * 0.47, width * 0.47]) {
-    for (const wz of [-wheelZ, wheelZ]) {
-      const wheel = new THREE.Mesh(shared.wheelGeo, shared.wheelMat);
-      wheel.position.set(wx, 0.27, wz);
-      group.add(wheel);
-    }
-  }
+  const { group, length, width, halfL } = buildItalianCarBody({
+    bodyColor,
+    kind,
+    facingSign,
+    castShadow: !dynamic,
+    shared,
+    carWidth: CAR_WIDTH_M,
+  });
 
   if (dynamic) {
     const contact = new THREE.Mesh(
@@ -123,6 +89,7 @@ function buildParkedOrTrafficCar({
     );
     contact.rotation.x = -Math.PI * 0.5;
     contact.position.y = 0.012;
+    contact.raycast = NO_RAYCAST;
     group.add(contact);
   }
 
@@ -148,6 +115,7 @@ function buildParkedOrTrafficCar({
       halo.position.set(lx, 0.58, frontZ + facingSign * 0.05);
       if (facingSign < 0) halo.rotation.y = Math.PI;
       halo.visible = false;
+      halo.raycast = NO_RAYCAST;
       group.add(halo);
       halos.push(halo);
     }
@@ -157,6 +125,7 @@ function buildParkedOrTrafficCar({
       wh.rotation.x = -Math.PI * 0.5;
       wh.position.set(lx, 0.018, frontZ + facingSign * 3.1);
       wh.visible = false;
+      wh.raycast = NO_RAYCAST;
       group.add(wh);
       wetMeshes.push(wh);
 
@@ -164,6 +133,7 @@ function buildParkedOrTrafficCar({
       wt.rotation.x = -Math.PI * 0.5;
       wt.position.set(lx, 0.018, rearZ - facingSign * 2.6);
       wt.visible = false;
+      wt.raycast = NO_RAYCAST;
       group.add(wt);
       wetMeshes.push(wt);
     }
@@ -178,10 +148,11 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   const orangeMat = new THREE.MeshStandardMaterial({ color: '#de6514', roughness: 0.42, metalness: 0.18 });
   const creamMat = new THREE.MeshStandardMaterial({ color: '#ebe4d4', roughness: 0.52, metalness: 0.08 });
   const interiorMat = new THREE.MeshStandardMaterial({
-    color: '#2a2824',
+    color: '#1b2634',
     emissive: '#ffcf86',
-    emissiveIntensity: 0.1,
-    roughness: 0.85,
+    emissiveIntensity: 0.04,
+    roughness: 0.18,
+    metalness: 0.35,
   });
   const brakeMat = new THREE.MeshStandardMaterial({
     color: '#9e1c14',
@@ -196,15 +167,21 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   upperBand.position.y = 2.68;
   const roof = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.12, 0.12, BUS_LENGTH_M - 0.20), creamMat);
   roof.position.y = 2.98;
-  const windowCore = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.14, 1.06, BUS_LENGTH_M - 0.22), interiorMat);
+  // Continuous dark-tinted cabin window band glowing softly & evenly at night (no exposed glowing corner blocks!)
+  const windowCore = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.04, 1.06, BUS_LENGTH_M - 0.16), interiorMat);
   windowCore.position.y = 1.90;
 
-  const sideGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.02, BUS_LENGTH_M - 1.15), shared.glassMat);
-  sideGlassL.position.set(BUS_WIDTH_M * 0.5 - 0.01, 1.90, -0.15);
-  const sideGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.02, BUS_LENGTH_M - 2.6), shared.glassMat);
-  sideGlassR.position.set(-(BUS_WIDTH_M * 0.5 - 0.01), 1.90, -0.75);
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.22, 1.18, 0.05), shared.glassMat);
-  windshield.position.set(0, 1.88, BUS_HALF_LEN_M - 0.01);
+  // Solid ministerial-orange corner pillars framing windshield, rear window & side windows
+  const cornerPillarGeo = new THREE.BoxGeometry(0.18, 1.12, 0.22);
+  for (const cx of [-BUS_WIDTH_M * 0.5 + 0.08, BUS_WIDTH_M * 0.5 - 0.08]) {
+    for (const cz of [-BUS_HALF_LEN_M + 0.10, BUS_HALF_LEN_M - 0.10]) {
+      const cp = new THREE.Mesh(cornerPillarGeo, orangeMat);
+      cp.position.set(cx, 1.90, cz);
+      group.add(cp);
+    }
+  }
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.26, 1.12, 0.06), shared.glassMat);
+  windshield.position.set(0, 1.88, BUS_HALF_LEN_M - 0.02);
 
   const bumperF = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M + 0.04, 0.22, 0.18), shared.trimMat);
   bumperF.position.set(0, 0.42, BUS_HALF_LEN_M);
@@ -213,7 +190,56 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M + 0.02, 0.08, BUS_LENGTH_M + 0.01), creamMat);
   stripe.position.y = 1.36;
 
-  group.add(lowerBody, upperBand, roof, windowCore, sideGlassL, sideGlassR, windshield, bumperF, bumperR, stripe);
+  // Authentic 1994 Iveco Effeuno / Menarini front grille, badge bar, wipers, wing mirrors, license plates & roof vents
+  const busGrille = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.32, 0.04), shared.trimMat);
+  busGrille.position.set(0, 0.78, BUS_HALF_LEN_M + 0.015);
+  const busBadgeBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.05, 0.05), shared.hubMat);
+  busBadgeBar.position.set(0, 1.06, BUS_HALF_LEN_M + 0.015);
+  const busPlateF = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.11), shared.busPlateMat);
+  busPlateF.position.set(0, 0.43, BUS_HALF_LEN_M + 0.095);
+  const busPlateR = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.11), shared.busPlateMat);
+  busPlateR.rotation.y = Math.PI;
+  busPlateR.position.set(0, 0.43, -BUS_HALF_LEN_M - 0.095);
+
+  // Twin windshield wipers + side wing mirrors on arms
+  for (const wx of [-0.48, 0.48]) {
+    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.62, 0.025), shared.trimMat);
+    wiper.position.set(wx, 1.60, BUS_HALF_LEN_M + 0.025);
+    wiper.rotation.z = 0.22;
+    group.add(wiper);
+  }
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.03), shared.trimMat);
+    arm.position.set(side * (BUS_WIDTH_M * 0.5 + 0.10), 2.15, BUS_HALF_LEN_M + 0.02);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.12), shared.trimMat);
+    mirror.position.set(side * (BUS_WIDTH_M * 0.5 + 0.20), 2.04, BUS_HALF_LEN_M + 0.08);
+    group.add(arm, mirror);
+  }
+
+  // Roof vent hatches & rear window
+  for (const hz of [-2.4, 1.5]) {
+    const hatch = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.10, 0.88), creamMat);
+    hatch.position.set(0, 3.06, hz);
+    group.add(hatch);
+  }
+  const rearWin = new THREE.Mesh(new THREE.BoxGeometry(BUS_WIDTH_M - 0.30, 1.02, 0.06), interiorMat);
+  rearWin.position.set(0, 1.90, -BUS_HALF_LEN_M + 0.02);
+
+  group.add(
+    lowerBody,
+    upperBand,
+    roof,
+    windowCore,
+    windshield,
+    rearWin,
+    bumperF,
+    bumperR,
+    stripe,
+    busGrille,
+    busBadgeBar,
+    busPlateF,
+    busPlateR
+  );
 
   for (let pz = -4.2; pz <= 3.6; pz += 1.56) {
     const pL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.06, 0.12), orangeMat);
@@ -233,21 +259,25 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   doorLeafA.position.set(-BUS_WIDTH_M * 0.5 - 0.03, 1.40, 3.94);
   const doorLeafB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.94, 0.56), doorMat);
   doorLeafB.position.set(-BUS_WIDTH_M * 0.5 - 0.03, 1.40, 3.36);
-  const doorGlassA = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.42), shared.glassMat);
+  const doorGlassA = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.42), interiorMat);
   doorGlassA.position.set(0, 0.34, 0);
   doorLeafA.add(doorGlassA);
-  const doorGlassB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.42), shared.glassMat);
+  const doorGlassB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.42), interiorMat);
   doorGlassB.position.set(0, 0.34, 0);
   doorLeafB.add(doorGlassB);
   group.add(doorLeafA, doorLeafB);
 
   const busWheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.30, 16);
   busWheelGeo.rotateZ(Math.PI * 0.5);
+  const busHubGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.32, 12);
+  busHubGeo.rotateZ(Math.PI * 0.5);
   for (const wx of [-BUS_WIDTH_M * 0.46, BUS_WIDTH_M * 0.46]) {
     for (const wz of [-3.05, 2.75]) {
       const w = new THREE.Mesh(busWheelGeo, shared.wheelMat);
       w.position.set(wx, 0.46, wz);
-      group.add(w);
+      const hub = new THREE.Mesh(busHubGeo, shared.hubMat);
+      hub.position.set(wx, 0.46, wz);
+      group.add(w, hub);
     }
   }
 
@@ -257,6 +287,7 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   );
   contact.rotation.x = -Math.PI * 0.5;
   contact.position.y = 0.014;
+  contact.raycast = NO_RAYCAST;
   group.add(contact);
 
   // Authentic 1994 Italian flip-dot route fascia (1.38 x 0.32 m front; 0.94 x 0.22 m curb side)
@@ -277,7 +308,10 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
   const sideRouteBox = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.22), routeMat);
   sideRouteBox.rotation.y = -Math.PI * 0.5;
   sideRouteBox.position.set(-BUS_WIDTH_M * 0.5 - 0.02, 2.54, 2.15);
-  group.add(sideRouteBox);
+  const rearRouteBox = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.22), routeMat);
+  rearRouteBox.rotation.y = Math.PI;
+  rearRouteBox.position.set(0, 2.66, -BUS_HALF_LEN_M - 0.015);
+  group.add(sideRouteBox, rearRouteBox);
 
   const halos = [];
   const wetMeshes = [];
@@ -287,6 +321,7 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.42), haloMat);
     halo.position.set(lx, 0.78, BUS_HALF_LEN_M + 0.08);
     halo.visible = false;
+    halo.raycast = NO_RAYCAST;
     group.add(hLamp, halo);
     halos.push(halo);
 
@@ -294,6 +329,7 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
     wh.rotation.x = -Math.PI * 0.5;
     wh.position.set(lx, 0.02, BUS_HALF_LEN_M + 3.9);
     wh.visible = false;
+    wh.raycast = NO_RAYCAST;
     group.add(wh);
     wetMeshes.push(wh);
 
@@ -305,6 +341,7 @@ function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMa
     wt.rotation.x = -Math.PI * 0.5;
     wt.position.set(lx, 0.02, -BUS_HALF_LEN_M - 2.8);
     wt.visible = false;
+    wt.raycast = NO_RAYCAST;
     group.add(wt);
     wetMeshes.push(wt);
   }
@@ -399,6 +436,7 @@ function buildTrafficLightAssembly(haloTex, colliders) {
       if (isPed) visor.scale.setScalar(0.76);
       const halo = new THREE.Mesh(sigHaloGeo, halos[k]);
       halo.position.set(0, ys[i], 0.15);
+      halo.raycast = NO_RAYCAST;
       if (isPed) halo.scale.setScalar(0.75);
       head.add(lens, visor, halo);
     }
@@ -498,11 +536,13 @@ function buildPlaneTree(trunkGeo, branchGeo, lobeGeo, trunkMat, leafMats) {
   }
 
   const lobes = [
-    { x: 0.0, y: 5.75, z: 0.0, sx: 1.55, sy: 1.15, sz: 1.50, m: 0 },
-    { x: -1.15, y: 5.05, z: 0.65, sx: 1.15, sy: 0.92, sz: 1.10, m: 1 },
-    { x: 1.12, y: 5.10, z: -0.60, sx: 1.18, sy: 0.95, sz: 1.12, m: 2 },
-    { x: 0.45, y: 4.95, z: 1.15, sx: 1.05, sy: 0.88, sz: 1.08, m: 1 },
-    { x: -0.55, y: 5.20, z: -1.10, sx: 1.12, sy: 0.90, sz: 1.04, m: 2 },
+    { x: 0.0, y: 5.95, z: 0.0, sx: 1.55, sy: 1.15, sz: 1.50, m: 0 },
+    { x: -1.25, y: 5.10, z: 0.68, sx: 1.18, sy: 0.92, sz: 1.12, m: 1 },
+    { x: 1.22, y: 5.15, z: -0.62, sx: 1.20, sy: 0.96, sz: 1.15, m: 2 },
+    { x: 0.50, y: 4.95, z: 1.25, sx: 1.08, sy: 0.88, sz: 1.10, m: 1 },
+    { x: -0.62, y: 5.20, z: -1.18, sx: 1.14, sy: 0.90, sz: 1.06, m: 2 },
+    { x: 0.85, y: 6.25, z: 0.65, sx: 1.02, sy: 0.84, sz: 0.98, m: 0 },
+    { x: -0.82, y: 6.18, z: -0.58, sx: 0.98, sy: 0.82, sz: 1.02, m: 2 },
   ];
   for (const l of lobes) {
     const mesh = new THREE.Mesh(lobeGeo, leafMats[l.m]);
@@ -608,7 +648,13 @@ export function createDowntownUdineScene(renderer) {
 
   // Procedural textures
   const sidewalkTex = createPiasentinaSidewalkTexture();
+  const curbTex = createGraniteCurbTexture(64, 1);
+  const curbBulbTex = createGraniteCurbTexture(2, 1);
   const asphaltTex = createUrbanAsphaltTexture();
+  const busBayTex = createBusBayMarkingTexture();
+  const pedSignTex = createPedCrossingSignTexture();
+  const carPlateTex = createLicensePlateTexture('UD 714285');
+  const busPlateTex = createLicensePlateTexture('UD 482910');
   const wetStreakTex = createWetStreakTexture();
   const haloTex = createGlowHaloTexture();
   const timetableTex = createTimetableTexture();
@@ -617,31 +663,9 @@ export function createDowntownUdineScene(renderer) {
   const fermataTex = createFermataSignTexture();
   const plaqueTex = createStreetPlaqueTexture();
   const tabacchiTex = createTabacchiSignTexture();
+  const extraTextures = [];
 
-  const shared = {
-    trimMat: new THREE.MeshStandardMaterial({ color: '#222529', roughness: 0.78 }),
-    glassMat: new THREE.MeshStandardMaterial({
-      color: '#1b2634',
-      roughness: 0.14,
-      metalness: 0.55,
-    }),
-    wheelMat: new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.90 }),
-    wheelGeo: (() => {
-      const g = new THREE.CylinderGeometry(0.27, 0.27, 0.20, 14);
-      g.rotateZ(Math.PI * 0.5);
-      return g;
-    })(),
-    contactShadowMat: new THREE.MeshBasicMaterial({
-      color: '#08090c',
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    }),
-    carHeadGeo: new THREE.BoxGeometry(0.24, 0.14, 0.04),
-    carTailGeo: new THREE.BoxGeometry(0.22, 0.13, 0.04),
-    headHaloGeo: new THREE.PlaneGeometry(0.46, 0.30),
-    carWetGeo: new THREE.PlaneGeometry(0.88, 6.0),
-  };
+  const shared = createSharedVehicleAssets({ carPlateTex, busPlateTex, withFlatShadows: true });
 
   const headlightMat = new THREE.MeshStandardMaterial({
     color: '#fff9ec',
@@ -725,13 +749,17 @@ export function createDowntownUdineScene(renderer) {
   }
 
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.88, metalness: 0.02 });
-  const curbMat = new THREE.MeshStandardMaterial({ color: '#aba69c', roughness: 0.78 });
+  const curbSideMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.80 });
+  const curbBulbSideMat = new THREE.MeshStandardMaterial({ map: curbBulbTex, roughness: 0.80 });
+  const plainStoneMat = new THREE.MeshStandardMaterial({ color: '#b4afa4', roughness: 0.82 });
+  const longCurbMats = [curbSideMat, curbSideMat, plainStoneMat, plainStoneMat, plainStoneMat, plainStoneMat];
+  const bulbCurbMats = [curbBulbSideMat, curbBulbSideMat, plainStoneMat, plainStoneMat, plainStoneMat, plainStoneMat];
 
   // East Portici sidewalk (extends back under the arcade to X = -5.1)
   const eastSidewalk = new THREE.Mesh(new THREE.BoxGeometry(5.2, CURB_HEIGHT_M, 128), sidewalkMat);
   eastSidewalk.position.set(-2.6, CURB_HEIGHT_M * 0.5, 0);
   eastSidewalk.receiveShadow = true;
-  const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), curbMat);
+  const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), longCurbMats);
   eastCurb.position.set(-0.09, CURB_HEIGHT_M * 0.5, 0);
   eastCurb.receiveShadow = true;
 
@@ -739,7 +767,7 @@ export function createDowntownUdineScene(renderer) {
   const westSidewalk = new THREE.Mesh(new THREE.BoxGeometry(2.5, CURB_HEIGHT_M, 128), sidewalkMat);
   westSidewalk.position.set(WEST_BAY_CURB_X + 1.25, CURB_HEIGHT_M * 0.5, 0);
   westSidewalk.receiveShadow = true;
-  const westBayCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), curbMat);
+  const westBayCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), longCurbMats);
   westBayCurb.position.set(WEST_BAY_CURB_X + 0.09, CURB_HEIGHT_M * 0.5, 0);
   westBayCurb.receiveShadow = true;
 
@@ -749,7 +777,7 @@ export function createDowntownUdineScene(renderer) {
   const westBulb = new THREE.Mesh(new THREE.BoxGeometry(bulbW, CURB_HEIGHT_M, bulbL), sidewalkMat);
   westBulb.position.set(ROAD_WEST_CURB_X + bulbW * 0.5, CURB_HEIGHT_M * 0.5, bulbMidZ);
   westBulb.receiveShadow = true;
-  const westBulbCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, bulbL + 0.02), curbMat);
+  const westBulbCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, bulbL + 0.02), bulbCurbMats);
   westBulbCurb.position.set(ROAD_WEST_CURB_X + 0.09, CURB_HEIGHT_M * 0.5, bulbMidZ);
   scene.add(eastSidewalk, eastCurb, westSidewalk, westBayCurb, westBulb, westBulbCurb);
 
@@ -782,6 +810,35 @@ export function createDowntownUdineScene(renderer) {
   farStopLine.position.set(5.25, 0.007, FAR_STOP_LINE_Z);
   scene.add(nearStopLine, farStopLine);
 
+  // Iconic 1990s Italian yellow BUS curb bay road marking + gutter storm drains + asphalt manholes
+  const busBayMat = new THREE.MeshStandardMaterial({
+    map: busBayTex,
+    transparent: true,
+    roughness: 0.78,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const busBayMark = new THREE.Mesh(new THREE.PlaneGeometry(2.45, 11.4), busBayMat);
+  busBayMark.rotation.x = -Math.PI * 0.5;
+  busBayMark.position.set(1.26, 0.009, -2.5);
+  scene.add(busBayMark);
+
+  const grateMat = new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: 0.65, metalness: 0.55 });
+  const grateGeo = new THREE.BoxGeometry(0.32, 0.014, 0.52);
+  for (const gz of [-14.8, -5.2, 5.4]) {
+    const grate = new THREE.Mesh(grateGeo, grateMat);
+    grate.position.set(0.22, 0.005, gz);
+    scene.add(grate);
+  }
+  const manholeGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.012, 16);
+  for (const mz of [-4.2, 11.4]) {
+    const mh = new THREE.Mesh(manholeGeo, grateMat);
+    mh.position.set(3.5, 0.004, mz);
+    scene.add(mh);
+  }
+
   const colliders = [];
 
   // Authentic 3D Udinese Portici Arcade + 7 unique 1994 shopfronts (recessed shop wall X = -5.0, stone piers X = -3.45)
@@ -795,6 +852,8 @@ export function createDowntownUdineScene(renderer) {
     { z: 24, kind: 'bar', wall: '#cca380', shutter: '#3d4c5c' },
   ];
   const shopGlowMats = [];
+  const upperGlowMats = [];
+  const shopFrontMeshes = [];
   const roofMat = new THREE.MeshStandardMaterial({ color: '#8f4732', roughness: 0.90 });
   const porticoStoneMat = new THREE.MeshStandardMaterial({ color: '#cfc6b5', roughness: 0.84 });
   const porticoCeilMat = new THREE.MeshStandardMaterial({ color: '#dfd6c6', roughness: 0.90 });
@@ -807,26 +866,44 @@ export function createDowntownUdineScene(renderer) {
 
   // Recessed portico ceiling soffit spanning all bays
   const porticoCeiling = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, 56), porticoCeilMat);
-  porticoCeiling.position.set(-4.2, CURB_HEIGHT_M + 3.62, 0);
+  porticoCeiling.position.set(-4.2, CURB_HEIGHT_M + 3.68, 0);
   scene.add(porticoCeiling);
 
-  // Portico colonnade stone piers every 4.0 m along Z with Venetian arch lintels + solid pier colliders
-  const pierGeo = new THREE.BoxGeometry(0.42, 3.05, 0.42);
+  // Portico colonnade stone piers every 4.0 m along Z with REAL 3D extruded Venetian segmental stone arches!
+  const pierGeo = new THREE.BoxGeometry(0.42, 2.94, 0.42);
   const pierBaseGeo = new THREE.BoxGeometry(0.50, 0.36, 0.50);
-  const pierCapGeo = new THREE.BoxGeometry(0.52, 0.18, 0.52);
-  const archSpanGeo = new THREE.BoxGeometry(0.40, 0.85, 3.60);
-  const archKeyGeo = new THREE.BoxGeometry(0.44, 0.30, 0.34);
+  const pierCapGeo = new THREE.BoxGeometry(0.54, 0.16, 0.54);
+  const archSpanGeo = (() => {
+    const halfSpan = 1.79;
+    const rise = 0.56;
+    const R = (halfSpan * halfSpan + rise * rise) / (2 * rise);
+    const cy = rise - R;
+    const thetaR = Math.atan2(-cy, halfSpan);
+    const thetaL = Math.PI - thetaR;
+    const shape = new THREE.Shape();
+    shape.moveTo(-halfSpan, 0);
+    shape.absarc(0, cy, R, thetaL, thetaR, true);
+    shape.lineTo(halfSpan, 1.02);
+    shape.lineTo(-halfSpan, 1.02);
+    shape.closePath();
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.40, bevelEnabled: false, curveSegments: 14 });
+    g.translate(0, 0, -0.20);
+    g.rotateY(Math.PI * 0.5);
+    return g;
+  })();
+  const archKeyGeo = new THREE.BoxGeometry(0.44, 0.28, 0.28);
   const porticoLampGeo = new THREE.SphereGeometry(0.11, 10, 8);
+  const lampStemGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6);
 
   for (let pz = -28; pz <= 28; pz += 4) {
     const pier = new THREE.Mesh(pierGeo, porticoStoneMat);
-    pier.position.set(-3.45, CURB_HEIGHT_M + 1.525, pz);
+    pier.position.set(-3.45, CURB_HEIGHT_M + 1.47, pz);
     pier.castShadow = true;
     pier.receiveShadow = true;
-    const base = new THREE.Mesh(pierBaseGeo, curbMat);
+    const base = new THREE.Mesh(pierBaseGeo, plainStoneMat);
     base.position.set(-3.45, CURB_HEIGHT_M + 0.18, pz);
     const cap = new THREE.Mesh(pierCapGeo, porticoStoneMat);
-    cap.position.set(-3.45, CURB_HEIGHT_M + 3.04, pz);
+    cap.position.set(-3.45, CURB_HEIGHT_M + 2.94, pz);
     scene.add(pier, base, cap);
 
     if (pz >= -16 && pz <= 12) {
@@ -835,46 +912,131 @@ export function createDowntownUdineScene(renderer) {
 
     if (pz < 28) {
       const spandrel = new THREE.Mesh(archSpanGeo, porticoStoneMat);
-      spandrel.position.set(-3.45, CURB_HEIGHT_M + 3.48, pz + 2);
+      spandrel.position.set(-3.45, CURB_HEIGHT_M + 2.94, pz + 2);
       spandrel.castShadow = true;
-      const keystone = new THREE.Mesh(archKeyGeo, curbMat);
-      keystone.position.set(-3.43, CURB_HEIGHT_M + 3.16, pz + 2);
+      spandrel.receiveShadow = true;
+      const keystone = new THREE.Mesh(archKeyGeo, plainStoneMat);
+      keystone.position.set(-3.43, CURB_HEIGHT_M + 3.55, pz + 2);
+      const stem = new THREE.Mesh(lampStemGeo, shared.trimMat);
+      stem.position.set(-4.22, CURB_HEIGHT_M + 3.55, pz + 2);
       const lamp = new THREE.Mesh(porticoLampGeo, porticoLampMat);
-      lamp.position.set(-4.22, CURB_HEIGHT_M + 3.44, pz + 2);
-      scene.add(spandrel, keystone, lamp);
+      lamp.position.set(-4.22, CURB_HEIGHT_M + 3.40, pz + 2);
+      scene.add(spandrel, keystone, stem, lamp);
     }
   }
 
   const groundBayGeo = new THREE.BoxGeometry(0.4, 3.7, 7.96);
   const upperBayGeo = new THREE.BoxGeometry(1.70, 7.2, 7.98);
-  const eaveGeo = new THREE.BoxGeometry(0.85, 0.26, 8.02);
+  const eaveGeo = new THREE.BoxGeometry(0.85, 0.24, 8.02);
+  const pitchedRoofGeo = new THREE.CylinderGeometry(1.32, 1.32, 7.98, 3);
+  pitchedRoofGeo.rotateX(-Math.PI * 0.5);
+  const chimneyGeo = new THREE.BoxGeometry(0.55, 1.15, 0.55);
+  const balconyDeckGeo = new THREE.BoxGeometry(0.45, 0.12, 1.65);
+  const balconyRailGeo = new THREE.BoxGeometry(0.05, 0.78, 1.62);
+  const ironMat = new THREE.MeshStandardMaterial({ color: '#24272b', roughness: 0.58, metalness: 0.62 });
+  const chimneyMat = new THREE.MeshStandardMaterial({ color: '#a86952', roughness: 0.90 });
+  const awningGeo = new THREE.BoxGeometry(0.72, 0.05, 3.85);
+  const awningColors = { bar: '#7a2522', gelateria: '#2a6875', panificio: '#8c4e24', edicola: '#2e5740' };
 
-  for (const bay of shopKinds) {
-    const shopTex = createShopfrontTexture(bay.kind);
-    const shopMat = new THREE.MeshStandardMaterial({
+  for (let idx = 0; idx < shopKinds.length; idx += 1) {
+    const bay = shopKinds[idx];
+    const { map: shopTex, emissiveMap: shopEmissiveTex } = createShopfrontTextures(bay.kind);
+    extraTextures.push(shopTex, shopEmissiveTex);
+    const shopFaceMat = new THREE.MeshStandardMaterial({
       map: shopTex,
-      emissive: '#ffdfaa',
-      emissiveMap: shopTex,
-      emissiveIntensity: 0.25,
+      emissive: '#fff2dc',
+      emissiveMap: shopEmissiveTex,
+      emissiveIntensity: 0.06,
       roughness: 0.72,
     });
-    shopGlowMats.push(shopMat);
+    const shopSideMat = new THREE.MeshStandardMaterial({ color: bay.wall, roughness: 0.88 });
+    shopGlowMats.push(shopFaceMat);
 
-    const groundBay = new THREE.Mesh(groundBayGeo, shopMat);
+    // Multi-material BoxGeometry: index 0 (+X street face) displays crisp vitrine; side caps stay clean plaster
+    const groundBay = new THREE.Mesh(groundBayGeo, [
+      shopFaceMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+    ]);
     groundBay.position.set(-5.05, CURB_HEIGHT_M + 1.85, bay.z);
     groundBay.receiveShadow = true;
     scene.add(groundBay);
+    shopFrontMeshes.push(groundBay);
+
+    if (awningColors[bay.kind]) {
+      const awnMat = new THREE.MeshStandardMaterial({ color: awningColors[bay.kind], roughness: 0.85 });
+      const awning = new THREE.Mesh(awningGeo, awnMat);
+      awning.position.set(-4.52, CURB_HEIGHT_M + 2.74, bay.z - 0.95);
+      awning.rotation.z = -0.34;
+      scene.add(awning);
+    }
 
     const upperTex = createPalazzoUpperTexture(bay.wall, bay.shutter);
-    const upperMat = new THREE.MeshStandardMaterial({ map: upperTex, roughness: 0.88 });
-    const upperBay = new THREE.Mesh(upperBayGeo, upperMat);
+    const upperEmissiveTex = createPalazzoUpperEmissiveTexture(idx + 1);
+    extraTextures.push(upperTex, upperEmissiveTex);
+    const upperFaceMat = new THREE.MeshStandardMaterial({
+      map: upperTex,
+      emissive: '#ffcb80',
+      emissiveMap: upperEmissiveTex,
+      emissiveIntensity: 0.0,
+      roughness: 0.88,
+    });
+    upperGlowMats.push(upperFaceMat);
+    const upperBay = new THREE.Mesh(upperBayGeo, [
+      upperFaceMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+      shopSideMat,
+    ]);
     upperBay.position.set(-4.15, CURB_HEIGHT_M + 7.42, bay.z);
     upperBay.castShadow = true;
     scene.add(upperBay);
 
     const eave = new THREE.Mesh(eaveGeo, roofMat);
-    eave.position.set(-3.12, CURB_HEIGHT_M + 11.1, bay.z);
+    eave.position.set(-3.12, CURB_HEIGHT_M + 11.08, bay.z);
     scene.add(eave);
+
+    // Pitched Friulian terracotta roofline + occasional brick chimney & Juliet balcony
+    const pitched = new THREE.Mesh(pitchedRoofGeo, roofMat);
+    pitched.position.set(-4.15, CURB_HEIGHT_M + 11.42, bay.z);
+    pitched.scale.set(1.0, 0.58, 1.0);
+    scene.add(pitched);
+
+    if (idx % 2 === 1) {
+      const chim = new THREE.Mesh(chimneyGeo, chimneyMat);
+      chim.position.set(-4.10, CURB_HEIGHT_M + 12.65, bay.z + 1.4);
+      scene.add(chim);
+
+      const balDeck = new THREE.Mesh(balconyDeckGeo, plainStoneMat);
+      balDeck.position.set(-3.16, CURB_HEIGHT_M + 6.95, bay.z);
+      const balRail = new THREE.Mesh(balconyRailGeo, ironMat);
+      balRail.position.set(-2.98, CURB_HEIGHT_M + 7.38, bay.z);
+      scene.add(balDeck, balRail);
+    }
+  }
+
+  // Distant urban boulevard horizon closure (North & South palazzi + skyline silhouettes fading into fog, clear of traffic wraps)
+  const farPalazzoMat = new THREE.MeshStandardMaterial({ color: '#c8b498', roughness: 0.92 });
+  const farPalazzoMat2 = new THREE.MeshStandardMaterial({ color: '#b79e82', roughness: 0.92 });
+  for (const hz of [-46, 46]) {
+    const extBuilding = new THREE.Mesh(new THREE.BoxGeometry(3.2, 11.4, 36), hz < 0 ? farPalazzoMat : farPalazzoMat2);
+    extBuilding.position.set(-4.9, CURB_HEIGHT_M + 5.7, hz);
+    const extRoof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 36.2), roofMat);
+    extRoof.position.set(-4.9, CURB_HEIGHT_M + 11.8, hz);
+    scene.add(extBuilding, extRoof);
+  }
+  const skylineMat = new THREE.MeshStandardMaterial({ color: '#9c968b', roughness: 0.95 });
+  for (const endZ of [-84, 84]) {
+    const blockA = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 8), skylineMat);
+    blockA.position.set(-8, 7.0, endZ);
+    const blockB = new THREE.Mesh(new THREE.BoxGeometry(18, 11, 8), farPalazzoMat2);
+    blockB.position.set(14, 5.5, endZ + (endZ < 0 ? -4 : 4));
+    scene.add(blockA, blockB);
   }
 
   // Marble PIAZZA I° MAGGIO street plaque mounted on the crosswalk portico pier
@@ -886,11 +1048,11 @@ export function createDowntownUdineScene(renderer) {
   plaque.position.set(-3.23, CURB_HEIGHT_M + 3.35, -10.0);
   scene.add(plaque);
 
-  // Iconic luminous green Pharmacy Cross HDR beacon projecting from the Farmacia portico
+  // Iconic luminous emerald-green Italian Pharmacy Cross HDR beacon (always ON, including farmacia di turno at night)
   const pharmacyMat = new THREE.MeshStandardMaterial({
-    color: '#18c462',
-    emissive: '#18ff72',
-    emissiveIntensity: 1.8,
+    color: '#049e38',
+    emissive: '#00e632',
+    emissiveIntensity: 2.2,
     roughness: 0.22,
   });
   const pharmGroup = new THREE.Group();
@@ -952,24 +1114,47 @@ export function createDowntownUdineScene(renderer) {
   const shelter = new THREE.Group();
   shelter.position.set(-1.78, CURB_HEIGHT_M, 0.35);
 
-  // Curved 1990s smoked-plexiglass barrel-vault canopy arching OVER the Y=2.38 steel ribs (-PI/2 maps +Z arc to +Y!)
-  const vaultGeo = new THREE.CylinderGeometry(1.15, 1.15, 3.64, 16, 1, true, -Math.PI * 0.28, Math.PI * 0.56);
+  // Curved 1990s smoked-plexiglass barrel-vault canopy arching OVER matching curved steel arch ribs & gutter rails
+  const vaultGeo = new THREE.CylinderGeometry(1.15, 1.15, 3.64, 18, 1, true, -Math.PI * 0.28, Math.PI * 0.56);
   vaultGeo.rotateX(-Math.PI * 0.5);
   const vaultMesh = new THREE.Mesh(vaultGeo, smokedRoofMat);
   vaultMesh.position.set(0.06, 1.65, 0);
   shelter.add(vaultMesh);
 
-  const ribGeo = new THREE.BoxGeometry(1.52, 0.06, 0.06);
-  const rearPostGeo = new THREE.CylinderGeometry(0.042, 0.045, 2.40, 10);
+  const archRibGeo = new THREE.TorusGeometry(1.135, 0.026, 8, 18, Math.PI * 0.56);
+  const tieBarGeo = new THREE.BoxGeometry(1.75, 0.05, 0.05);
+  const gutterRailGeo = new THREE.BoxGeometry(0.065, 0.065, 3.66);
+  const rearPostGeo = new THREE.CylinderGeometry(0.042, 0.045, 2.38, 10);
   for (const rz of [-1.78, 0.0, 1.78]) {
-    const rib = new THREE.Mesh(ribGeo, shelterSteelMat);
-    rib.position.set(0.06, 2.38, rz);
+    const archRib = new THREE.Mesh(archRibGeo, shelterSteelMat);
+    archRib.position.set(0.06, 1.65, rz);
+    archRib.rotation.z = Math.PI * 0.22;
+    const rib = new THREE.Mesh(tieBarGeo, shelterSteelMat);
+    rib.position.set(0.06, 2.375, rz);
     rib.castShadow = true;
     const post = new THREE.Mesh(rearPostGeo, shelterSteelMat);
-    post.position.set(-0.62, 1.20, rz);
+    post.position.set(-0.62, 1.19, rz);
     post.castShadow = true;
-    shelter.add(rib, post);
+    shelter.add(archRib, rib, post);
   }
+  const frontGutter = new THREE.Mesh(gutterRailGeo, shelterSteelMat);
+  frontGutter.position.set(0.06 + 0.874, 2.375, 0);
+  const rearGutter = new THREE.Mesh(gutterRailGeo, shelterSteelMat);
+  rearGutter.position.set(0.06 - 0.874, 2.375, 0);
+  shelter.add(frontGutter, rearGutter);
+
+  // Under-canopy recessed fluorescent light bar illuminating bench & timetable at dusk/night
+  const shelterLampMat = new THREE.MeshStandardMaterial({
+    color: '#f5f2e8',
+    emissive: '#ffe4b5',
+    emissiveIntensity: 0.08,
+    roughness: 0.25,
+  });
+  const shelterLampCase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 1.28), aluFrameMat);
+  shelterLampCase.position.set(0.06, 2.35, -0.25);
+  const shelterLampTube = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 1.20), shelterLampMat);
+  shelterLampTube.position.set(0.06, 2.325, -0.25);
+  shelter.add(shelterLampCase, shelterLampTube);
   const backGlass = new THREE.Mesh(new THREE.BoxGeometry(0.025, 2.12, 3.48), shelterGlassMat);
   backGlass.position.set(-0.62, 1.22, 0);
   const northGlass = new THREE.Mesh(new THREE.BoxGeometry(1.26, 2.12, 0.025), shelterGlassMat);
@@ -1096,20 +1281,67 @@ export function createDowntownUdineScene(renderer) {
     },
   ];
 
-  // Giardin Grande stone balustrade (along X = 11.45) & multi-cluster plane trees (platani)
+  // Giardin Grande classical open stone balustrade (plinth + coping rail + instanced stone balusters) + gravel promenade & benches
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#cfc7b8', roughness: 0.86 });
-  const balWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.84, 112), stoneMat);
-  balWall.position.set(11.45, CURB_HEIGHT_M + 0.42, 0);
-  balWall.castShadow = true;
-  balWall.receiveShadow = true;
-  scene.add(balWall);
+  const balPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 112), stoneMat);
+  balPlinth.position.set(11.45, CURB_HEIGHT_M + 0.14, 0);
+  balPlinth.castShadow = true;
+  balPlinth.receiveShadow = true;
+  const balCoping = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 112), stoneMat);
+  balCoping.position.set(11.45, CURB_HEIGHT_M + 0.86, 0);
+  balCoping.castShadow = true;
+  scene.add(balPlinth, balCoping);
 
-  const balPierGeo = new THREE.BoxGeometry(0.46, 1.04, 0.46);
+  const balPierGeo = new THREE.BoxGeometry(0.48, 1.06, 0.48);
+  const balPierCapGeo = new THREE.BoxGeometry(0.56, 0.10, 0.56);
   for (let bz = -36; bz <= 36; bz += 6) {
     const pier = new THREE.Mesh(balPierGeo, stoneMat);
-    pier.position.set(11.45, CURB_HEIGHT_M + 0.52, bz);
+    pier.position.set(11.45, CURB_HEIGHT_M + 0.53, bz);
     pier.castShadow = true;
-    scene.add(pier);
+    const pCap = new THREE.Mesh(balPierCapGeo, plainStoneMat);
+    pCap.position.set(11.45, CURB_HEIGHT_M + 1.08, bz);
+    scene.add(pier, pCap);
+  }
+  const balusterGeo = new THREE.CylinderGeometry(0.052, 0.068, 0.54, 8);
+  const balusterPositions = [];
+  for (let bz = -36; bz < 36; bz += 6) {
+    for (let k = 1; k <= 8; k += 1) {
+      balusterPositions.push(bz + k * (6 / 9));
+    }
+  }
+  const balusterMesh = new THREE.InstancedMesh(balusterGeo, stoneMat, balusterPositions.length);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < balusterPositions.length; i += 1) {
+    dummy.position.set(11.45, CURB_HEIGHT_M + 0.54, balusterPositions[i]);
+    dummy.updateMatrix();
+    balusterMesh.setMatrixAt(i, dummy.matrix);
+  }
+  balusterMesh.instanceMatrix.needsUpdate = true;
+  scene.add(balusterMesh);
+
+  // Giardin Grande gravel park promenade + 2 classic wood-and-iron park benches
+  const gravelMat = new THREE.MeshStandardMaterial({ color: '#c9bfa8', roughness: 0.96 });
+  const parkPath = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 128), gravelMat);
+  parkPath.rotation.x = -Math.PI * 0.5;
+  parkPath.position.set(13.6, 0.095, 0);
+  parkPath.receiveShadow = true;
+  scene.add(parkPath);
+
+  const parkWoodMat = new THREE.MeshStandardMaterial({ color: '#7a4b2a', roughness: 0.85 });
+  for (const pbz of [-8.0, 6.5]) {
+    const pb = new THREE.Group();
+    pb.position.set(12.25, 0.10, pbz);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 1.65), parkWoodMat);
+    seat.position.set(0, 0.44, 0);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.36, 1.65), parkWoodMat);
+    back.position.set(-0.20, 0.72, 0);
+    for (const lz of [-0.65, 0.65]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.06), ironMat);
+      leg.position.set(0, 0.22, lz);
+      pb.add(leg);
+    }
+    pb.add(seat, back);
+    scene.add(pb);
   }
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#6b5c4d', roughness: 0.94 });
@@ -1120,15 +1352,27 @@ export function createDowntownUdineScene(renderer) {
   ];
   const trunkGeo = new THREE.CylinderGeometry(0.24, 0.34, 4.1, 8);
   const branchGeo = new THREE.CylinderGeometry(0.11, 0.16, 1.7, 6);
-  const lobeGeo = new THREE.IcosahedronGeometry(1.35, 1);
-  for (const tz of [-28, -16, -3, 10, 23]) {
+  const lobeGeo = new THREE.IcosahedronGeometry(1.30, 2);
+  for (const tz of [-36, -24, -12, 1, 14, 27, 40]) {
     const tree = buildPlaneTree(trunkGeo, branchGeo, lobeGeo, trunkMat, leafMats);
-    tree.position.set(13.6, 0.10, tz);
+    tree.position.set(15.8, 0.10, tz);
     tree.rotation.y = tz * 0.45;
     scene.add(tree);
   }
+  // Distant park trees bridging Giardin Grande lawn organically into Colle del Castello
+  const farCanopyGeo = new THREE.IcosahedronGeometry(3.2, 1);
+  for (const [fx, fz, fy] of [
+    [34, -34, 3.6], [38, -18, 4.0], [42, -2, 3.8], [39, 14, 4.1], [35, 30, 3.7],
+    [48, -26, 4.6], [50, 22, 4.4],
+  ]) {
+    const farCrown = new THREE.Mesh(farCanopyGeo, leafMats[Math.abs(Math.round(fz)) % leafMats.length]);
+    farCrown.position.set(fx, fy, fz);
+    farCrown.scale.set(1.2, 0.95, 1.3);
+    scene.add(farCrown);
+  }
 
   // 3 parked 1990s Italian cars neatly on the West asphalt parallel-parking bay (Y = 0.0, zero cars on sidewalk!)
+  const parkedCarGroups = [];
   const parkedSpecs = [
     { x: 8.05, z: -17.8, color: '#2b4363', kind: 'hatch', facingSign: -1 },
     { x: 8.05, z: -2.4, color: '#8f3032', kind: 'sedan', facingSign: -1 },
@@ -1146,6 +1390,7 @@ export function createDowntownUdineScene(renderer) {
     });
     pc.group.position.set(ps.x, 0.0, ps.z);
     scene.add(pc.group);
+    parkedCarGroups.push(pc.group);
     colliders.push({
       minX: ps.x - CAR_WIDTH_M * 0.5 - 0.12,
       maxX: ps.x + CAR_WIDTH_M * 0.5 + 0.12,
@@ -1206,8 +1451,15 @@ export function createDowntownUdineScene(renderer) {
     }
   }
 
-  // Working 3-aspect Italian traffic lights & pedestrian crossing signals (with pole colliders)
+  // Working 3-aspect Italian traffic lights & pedestrian crossing signals + blue Italian crosswalk signs
   const trafficLights = buildTrafficLightAssembly(haloTex, colliders);
+  const pedSignMat = new THREE.MeshStandardMaterial({ map: pedSignTex, roughness: 0.45 });
+  const pedSignGeo = new THREE.BoxGeometry(0.46, 0.46, 0.03);
+  const eastCrossSign = new THREE.Mesh(pedSignGeo, pedSignMat);
+  eastCrossSign.position.set(-0.35, CURB_HEIGHT_M + 3.55, -8.84);
+  const westCrossSign = new THREE.Mesh(pedSignGeo, pedSignMat);
+  westCrossSign.position.set(ROAD_WEST_CURB_X + 0.35, CURB_HEIGHT_M + 3.55, -12.46);
+  trafficLights.group.add(eastCrossSign, westCrossSign);
   scene.add(trafficLights.group);
 
   // Approaching 1994 ministerial-orange urban bus
@@ -1258,23 +1510,41 @@ export function createDowntownUdineScene(renderer) {
     };
   });
 
-  // 6 stylized 1994 pedestrians (clear of portico piers & parked cars; all collide cleanly with player!)
+  // 6 stylized 1994 pedestrians (varied natural Friulian skin tones, commuter props; clear of piers & cars; all collide cleanly!)
   const personAssets = createPersonAssets();
+  const briefcaseMat = new THREE.MeshStandardMaterial({ color: '#4c3222', roughness: 0.72 });
+  const bagMat = new THREE.MeshStandardMaterial({ color: '#2f4558', roughness: 0.85 });
+  const paperMat = new THREE.MeshStandardMaterial({ color: '#e5dfd0', roughness: 0.90 });
   const pedSpecs = [
-    { kind: 'sidewalk', x: -0.78, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', hairStyle: 'short', expression: 'focused', scale: 1.04 },
-    { kind: 'sidewalk', x: -4.18, z: 12.0, minZ: -24, maxZ: 24, dir: -1, speed: 1.15, shirt: '#944348', pants: '#343b48', hair: '#5a3b26', hairStyle: 'bob', expression: 'smile', scale: 0.98 },
-    { kind: 'sidewalk', x: 10.15, z: -6.0, minZ: -26, maxZ: 22, dir: 1, speed: 1.20, shirt: '#496e52', pants: '#403b35', hair: '#251d17', hairStyle: 'parted', expression: 'warm', scale: 1.03 },
-    { kind: 'crosswalk', x: -0.78, z: -10.3, minX: -1.15, maxX: 8.2, dir: 1, speed: 1.30, shirt: '#b67d36', pants: '#2e3a4a', hair: '#3d2a1e', hairStyle: 'ponytail', expression: 'neutral', scale: 0.99 },
-    { kind: 'crosswalk', x: 7.85, z: -11.3, minX: -1.15, maxX: 8.2, dir: -1, speed: 1.25, shirt: '#545f82', pants: '#35353a', hair: '#6b4d34', hairStyle: 'short', expression: 'focused', scale: 1.05 },
-    { kind: 'idle', x: -1.38, z: 1.68, dir: -1, speed: 0, shirt: '#6a4c6e', pants: '#2f3744', hair: '#38271e', hairStyle: 'bob', expression: 'smile', scale: 0.99 },
+    { kind: 'sidewalk', x: -0.74, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', skin: '#dcad89', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.04 },
+    { kind: 'sidewalk', x: -4.18, z: 12.0, minZ: -24, maxZ: 24, dir: -1, speed: 1.15, shirt: '#944348', pants: '#343b48', hair: '#5a3b26', skin: '#f0d2bc', hairStyle: 'bob', expression: 'smile', prop: 'bag', scale: 0.98 },
+    { kind: 'sidewalk', x: 10.15, z: -6.0, minZ: -26, maxZ: 22, dir: 1, speed: 1.20, shirt: '#496e52', pants: '#403b35', hair: '#251d17', skin: '#c9956f', hairStyle: 'parted', expression: 'warm', prop: 'paper', scale: 1.03 },
+    { kind: 'crosswalk', x: -0.78, z: -10.3, minX: -1.15, maxX: 8.2, dir: 1, speed: 1.30, shirt: '#b67d36', pants: '#2e3a4a', hair: '#3d2a1e', skin: '#e8c2a2', hairStyle: 'ponytail', expression: 'neutral', prop: 'bag', scale: 0.99 },
+    { kind: 'crosswalk', x: 7.85, z: -11.3, minX: -1.15, maxX: 8.2, dir: -1, speed: 1.25, shirt: '#545f82', pants: '#35353a', hair: '#6b4d34', skin: '#d5a37e', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.05 },
+    { kind: 'idle', x: -1.38, z: 1.68, dir: -1, speed: 0, shirt: '#6a4c6e', pants: '#2f3744', hair: '#38271e', skin: '#e4b998', hairStyle: 'bob', expression: 'smile', prop: 'bag', scale: 0.99 },
   ];
   const pedestrians = pedSpecs.map((spec, idx) => {
     const person = createStylizedPerson(spec.shirt, spec.pants, spec.hair, false, {
       hairStyle: spec.hairStyle,
+      skinColor: spec.skin,
       expression: spec.expression,
       scale: spec.scale,
       assets: personAssets,
     });
+    if (spec.prop === 'briefcase') {
+      const bc = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.34), briefcaseMat);
+      bc.position.set(0.02, -0.40, -0.02);
+      person.rightArm.add(bc);
+    } else if (spec.prop === 'bag') {
+      const bg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.24, 0.22), bagMat);
+      bg.position.set(-0.04, -0.35, 0.02);
+      person.leftArm.add(bg);
+    } else if (spec.prop === 'paper') {
+      const np = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.28, 8), paperMat);
+      np.rotation.x = Math.PI * 0.45;
+      np.position.set(0, -0.32, -0.04);
+      person.rightArm.add(np);
+    }
     const shadowQuad = new THREE.Mesh(new THREE.CircleGeometry(0.32, 12), shared.contactShadowMat);
     shadowQuad.rotation.x = -Math.PI * 0.5;
     shadowQuad.position.y = 0.015;
@@ -1294,10 +1564,26 @@ export function createDowntownUdineScene(renderer) {
     };
   });
 
-  // Player shadow caster + eye occlusion tracker
+  // Player shadow caster + comprehensive clinical focusTargets (excludes transparent shelter glass!)
   const playerShadow = createPlayerShadowCaster(scene);
   const cardTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
-  const focusTargets = [timetableFace, pocketMesh, busRig.group, roadMesh, eastSidewalk, westSidewalk];
+  const focusTargets = [
+    timetableFace,
+    ttBacking,
+    binOuter,
+    pocketMesh,
+    fermataPole,
+    trafficLights.group,
+    busRig.group,
+    ...trafficCars.map((c) => c.rig.group),
+    ...parkedCarGroups,
+    ...pedestrians.flatMap((p) => [p.person.torso, p.person.head]),
+    ...shopFrontMeshes,
+    balPlinth,
+    roadMesh,
+    eastSidewalk,
+    westSidewalk,
+  ];
   const eyeTracker = createEyeOcclusionTracker({
     focusTargets,
     pickables,
@@ -1409,15 +1695,24 @@ export function createDowntownUdineScene(renderer) {
     for (const sw of streetWetStreaks) sw.visible = showStreetWet;
 
     busRig.routeMat.emissiveIntensity = currentLight.busSignEmissive;
-    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 1.15 : 0.12;
+    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : currentLight.tod === 'overcast' ? 0.08 : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
     porticoLampMat.emissiveIntensity = currentLight.streetlightsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.1;
+    shelterLampMat.emissiveIntensity = currentLight.streetlightsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.08;
     for (const sm of shopGlowMats) {
       sm.emissiveIntensity = currentLight.shopWindowEmissive;
     }
+    const upperWinInt = currentLight.streetlightsOn
+      ? currentLight.tod === 'night'
+        ? 1.55
+        : 0.95
+      : 0.0;
+    for (const um of upperGlowMats) {
+      um.emissiveIntensity = upperWinInt;
+    }
     pharmacyMat.emissiveIntensity = currentLight.pharmacyEmissive;
-    pharmHaloMat.opacity = currentLight.streetlightsOn ? 0.52 : currentLight.tod === 'overcast' ? 0.16 : 0.0;
+    pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : currentLight.tod === 'overcast' ? 0.16 : 0.08;
     tabacchiSign.material.emissiveIntensity = currentLight.streetlightsOn ? 1.65 : 0.28;
     timetableMat.emissiveIntensity = currentLight.timetableEmissive;
   }
@@ -1526,23 +1821,36 @@ export function createDowntownUdineScene(renderer) {
     const todPreset = TIME_OF_DAY_PRESETS[todId] || TIME_OF_DAY_PRESETS.sunny;
     sunWorldDir.set(currentLight.sunPos[0], currentLight.sunPos[1], currentLight.sunPos[2]).normalize();
     const sunAlign = currentLight.sunVisible ? Math.max(0, forward.dot(sunWorldDir)) : 0;
-    let busGlare = 0;
-    if (currentLight.headlightEmissive > 2.0 && busState.z + BUS_HALF_LEN_M < camera.position.z + 1.0) {
-      toBusHead.set(
-        NEAR_LANE_X - camera.position.x,
-        0.78 - camera.position.y,
-        busState.z + BUS_HALF_LEN_M - camera.position.z
-      );
-      const dist = toBusHead.length();
-      if (dist > 0.8 && dist < 44.0) {
-        const align = Math.max(0, forward.dot(toBusHead.divideScalar(dist)));
-        busGlare = Math.pow(align, 3.0) * (1.0 - dist / 44.0) * 0.62;
+    let vehicleGlare = 0;
+    if (currentLight.headlightEmissive > 2.0) {
+      if (busState.z + BUS_HALF_LEN_M < camera.position.z + 1.0) {
+        toBusHead.set(
+          NEAR_LANE_X - camera.position.x,
+          0.78 - camera.position.y,
+          busState.z + BUS_HALF_LEN_M - camera.position.z
+        );
+        const dist = toBusHead.length();
+        if (dist > 0.8 && dist < 44.0) {
+          const align = Math.max(0, forward.dot(toBusHead.divideScalar(dist)));
+          vehicleGlare = Math.max(vehicleGlare, Math.pow(align, 3.0) * (1.0 - dist / 44.0) * 0.62);
+        }
+      }
+      for (const car of trafficCars) {
+        const headZ = car.z + car.dir * CAR_HALF_LEN_M;
+        const approaching = car.dir > 0 ? headZ < camera.position.z + 1.0 : headZ > camera.position.z - 1.0;
+        if (!approaching) continue;
+        toBusHead.set(car.x - camera.position.x, 0.58 - camera.position.y, headZ - camera.position.z);
+        const dist = toBusHead.length();
+        if (dist > 0.8 && dist < 38.0) {
+          const align = Math.max(0, forward.dot(toBusHead.divideScalar(dist)));
+          vehicleGlare = Math.max(vehicleGlare, Math.pow(align, 3.2) * (1.0 - dist / 38.0) * 0.50);
+        }
       }
     }
     const urbanFlux = currentLight.streetlightsOn ? 0.09 + Math.max(0, forward.y) * 0.12 : 0.0;
     state.eyelidLight = Math.min(
       1,
-      Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.72) + urbanFlux + busGlare)
+      Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.72) + urbanFlux + vehicleGlare)
     );
 
     eyeTracker.update(dt, state, camera, forward);
@@ -1555,7 +1863,13 @@ export function createDowntownUdineScene(renderer) {
         skyTex,
         castleTex,
         sidewalkTex,
+        curbTex,
+        curbBulbTex,
         asphaltTex,
+        busBayTex,
+        pedSignTex,
+        carPlateTex,
+        busPlateTex,
         wetStreakTex,
         haloTex,
         timetableTex,
@@ -1564,6 +1878,7 @@ export function createDowntownUdineScene(renderer) {
         plaqueTex,
         tabacchiTex,
         ...routeTextures,
+        ...extraTextures,
       ],
       envRT
     );
