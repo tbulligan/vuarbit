@@ -467,17 +467,17 @@ const expectedPersonas = {
     diplopiaV: 0.3,
     mlnScale: 1.0,
   },
-  normal: { shortName: 'Normal Vision', lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, mlnScale: 0.0 },
-  glaucoma: { shortName: 'Glaucoma', lensProfile: 'none', vodAcuity: 0.90, vosAcuity: 0.85, glaucoma: 0.65 },
-  amd: { shortName: 'Wet AMD', lensProfile: 'none', vodAcuity: 0.45, vosAcuity: 0.40, amd: 0.70 },
-  cataracts: { shortName: 'Cataracts', lensProfile: 'none', vodAcuity: 0.40, vosAcuity: 0.35, cataract: 0.72 },
-  diabetic_retinopathy: { shortName: 'Diabetic Retinop.', lensProfile: 'none', diabeticRetinopathy: 0.65 },
-  retinitis_pigmentosa: { shortName: 'Retinitis Pigm.', lensProfile: 'none', retinitisPigmentosa: 0.65 },
-  albinism: { shortName: 'Albinism', lensProfile: 'sunglasses', vodAcuity: 0.25, vosAcuity: 0.25, astigmatismD: 2.0, lensCylD: 2.0, floaters: 0.0, albinism: 0.75, mlnScale: 0.0 },
-  deuteranopia: { shortName: 'Deuteranopia', lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, cvdType: 'deutan', cvdSeverity: 1.0 },
-  myopia: { shortName: 'Myopia', lensProfile: 'single_vision', lensPowerD: -4.0, myopiaD: 4.0 },
-  astigmatism: { shortName: 'Astigmatism', lensProfile: 'single_vision', astigmatismD: 2.75, astigmatismAxisDeg: 135, lensCylD: 2.75, lensAxisDeg: 135 },
-  presbyopia: { shortName: 'Presbyopia', lensProfile: 'progressive', nearAddD: 2.5, presbyopiaD: 2.75 },
+  normal: { shortName: 'Normal Vision', aphakia: 0, lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, mlnScale: 0.0 },
+  glaucoma: { shortName: 'Glaucoma', aphakia: 0, lensProfile: 'none', vodAcuity: 0.90, vosAcuity: 0.85, floaters: 0.0, glaucoma: 0.55 },
+  amd: { shortName: 'Wet AMD', aphakia: 0, lensProfile: 'none', vodAcuity: 0.80, vosAcuity: 0.75, amd: 0.65 },
+  cataracts: { shortName: 'Cataracts', aphakia: 0, lensProfile: 'none', vodAcuity: 0.55, vosAcuity: 0.50, cataract: 0.68 },
+  diabetic_retinopathy: { shortName: 'Diabetic Retinop.', aphakia: 0, lensProfile: 'none', diabeticRetinopathy: 0.65 },
+  retinitis_pigmentosa: { shortName: 'Retinitis Pigm.', aphakia: 0, lensProfile: 'none', retinitisPigmentosa: 0.65 },
+  albinism: { shortName: 'Albinism', aphakia: 0, lensProfile: 'sunglasses', vodAcuity: 0.25, vosAcuity: 0.25, astigmatismD: 2.0, lensCylD: 2.0, floaters: 0.0, albinism: 0.75, mlnScale: 0.0 },
+  deuteranopia: { shortName: 'Deuteranopia', aphakia: 0, lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, cvdType: 'deutan', cvdSeverity: 1.0 },
+  myopia: { shortName: 'Myopia', aphakia: 0, lensProfile: 'single_vision', lensPowerD: -4.0, myopiaD: 4.0 },
+  astigmatism: { shortName: 'Astigmatism', aphakia: 0, lensProfile: 'single_vision', astigmatismD: 2.75, astigmatismAxisDeg: 135, lensCylD: 2.75, lensAxisDeg: 135 },
+  presbyopia: { shortName: 'Presbyopia', aphakia: 0, lensProfile: 'progressive', nearAddD: 2.5, presbyopiaD: 3.0 },
 };
 for (const [id, checks] of Object.entries(expectedPersonas)) {
   const persona = getPersonaById(id);
@@ -575,7 +575,7 @@ assert.equal(stPersona.compareNormal, false);
 assert.equal(stPersona.fatigue, 0.08);
 assert.equal(stPersona.focusStrength, 0);
 assert.equal(stPersona.glassesOn, false);
-assert.equal(stPersona.settings.amd, 0.70);
+assert.equal(stPersona.settings.amd, 0.65);
 
 assert.equal(updateVisualSetting(stPersona, 'notASetting', 123), undefined);
 assert.equal(stPersona.personaId, 'amd', 'unknown setting key must not change personaId');
@@ -583,6 +583,8 @@ assert.equal(stPersona.personaId, 'amd', 'unknown setting key must not change pe
 assert.equal(updateVisualSetting(stPersona, 'lensProfile', 'aphakic_bifocal'), 'aphakic_bifocal');
 assert.equal(stPersona.personaId, 'custom');
 assert.equal(stPersona.glassesOn, true, 'lensProfile aphakic_bifocal must sync glassesOn=true');
+assert.equal(stPersona.settings.aphakia, 0, 'putting aphakic glasses on phakic eye must keep eye phakic (aphakia=0)');
+assert.equal(hasSuppressionMechanics(stPersona.settings), false, 'phakic eye wearing aphakic glasses must not enable aphakic suppression');
 assert.equal(updateVisualSetting(stPersona, 'lensPowerD', 99), 18);
 assert.equal(stPersona.settings.lensPowerD, 18);
 assert.equal(updateVisualSetting(stPersona, 'lensProfile', 'none'), 'none');
@@ -1018,7 +1020,7 @@ assert.equal(iolNear.lensCylD, 0.0, 'OTC reading glasses must have zero astigmat
 assert.equal(iolNear.osResidualCylD, 1.5, 'OTC reading glasses leave OS -1.50 D cylinder uncorrected');
 assert.ok(Math.abs(iolNear.focalDistM - 0.20) < 1e-4, `OTC +3.50 D optimal Conoid focus must be 20 cm, got ${iolNear.focalDistM}`);
 assert.equal(iolNear.osNetFocusD, 5.25, 'OTC equal lenses preserve 0.75 D OD/OS residual difference');
-assert.equal(iolNear.frameShape, 'round');
+assert.equal(iolNear.frameShape, 'half_eye');
 assert.equal(iolNear.frameColor, 'burgundy');
 
 const iolOff = resolveIolGlassesOptics(stGrant.settings, 'off', false);
@@ -1095,7 +1097,7 @@ assert.ok(carSceneSrc.includes('createWetStreakRibbon') && carSceneSrc.includes(
 assert.ok(carSceneSrc.includes('normalBias'), 'car sunLight shadow must set normalBias to prevent grazing self-shadow acne');
 assert.ok(carSceneSrc.includes('sunTarget') && carSceneSrc.includes('horizonPivot.updateMatrixWorld(true)'), 'car sunLight must target ahead of car and sync horizon matrix before reading sun direction');
 assert.ok(carSceneSrc.includes('computeEmbankmentY') && carSceneSrc.includes('worldDirty'), 'car scene must align roadside props to embankment slope and skip ribbon updates while paused');
-assert.ok(carSceneSrc.includes('dashBounceLight') && carSceneSrc.includes('sodiumHemiSky'), 'car scene must provide dim night dash bounce & sodium streetlight hemi fill');
+assert.ok(carSceneSrc.includes('dashBounceLight') && !carSceneSrc.includes('streetLampMat'), 'car scene must provide dim night dash bounce on unlit rural road without highway streetlights');
 assert.ok(fragSrc.includes('wideAlb'), 'albinism glare must use wide blurred bright-scene scatter instead of lifting pitch-black shadows');
 const examSceneSrc = fs.readFileSync(new URL('../src/scene/exam_room.js', import.meta.url), 'utf8');
 assert.ok(examSceneSrc.includes('glareFlux'), 'exam room glare lamp must contribute to state.eyelidLight');
@@ -1118,7 +1120,7 @@ assert.ok(!settingsSrc.includes('sceneDesc'), 'Scene box must omit redundant sce
 assert.ok(!settingsSrc.includes('statusBadge') && !settingsSrc.includes('customNameInput'), 'Settings header must omit redundant profile badge and fake multi-profile name input');
 assert.ok(settingsSrc.includes('settings-footer') && settingsSrc.includes('custom-bar'), 'settings drawer must include sticky Language footer and Custom Save/Share bar');
 const hudSrc = fs.readFileSync(new URL('../src/hud.js', import.meta.url), 'utf8');
-assert.ok(hudSrc.includes("makeEl('progress'") && hudSrc.includes('hud-toast') && hudSrc.includes('hud-slide-slider') && hudSrc.includes('hud-mute-btn'), 'HUD must include fatigue bar, glasses slide slider, mute pill, and action toast');
+assert.ok(hudSrc.includes("makeEl('progress'") && hudSrc.includes('hud-toast') && hudSrc.includes('hud-diegetic-cue') && hudSrc.includes('hud-mute-btn'), 'HUD must include transparent fatigue bar, diegetic cue pill, mute pill, and action toast');
 assert.ok(!hudSrc.includes('panel.classList.toggle(\'is-hidden\''), 'H key must toggle keymap legend only, keeping top-left status HUD visible');
 assert.ok(hudSrc.includes('resting') && hudSrc.includes('reticle.classList.toggle'), 'HUD must hide reticle while resting');
 assert.ok(fragSrc.includes('uGlassesHand') && fragSrc.includes('smin('), 'vision.frag.glsl must render smooth smin left-hand silhouette while pinning/sliding glasses');
@@ -1199,7 +1201,8 @@ assert.equal(cyclePersonaId('custom', 1), PERSONAS[0].id);
 assert.equal(t('en', 'scene.downtown_udine.label'), 'Bus Stop');
 assert.equal(t('it', 'scene.downtown_udine.label'), 'Fermata Bus');
 assert.equal(t('nl', 'scene.downtown_udine.label'), 'Bushalte');
-assert.equal(getSceneById('classroom')?.defaultMode, 'standing');
+assert.equal(getSceneById('classroom')?.defaultMode, 'seated');
+assert.equal(getSceneById('classroom')?.seatedOnly, true);
 assert.equal(getSceneById('exam_room')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
@@ -1360,12 +1363,23 @@ assert.ok(roadSunny.sunEmissive > 10, 'sunny road sun disk must exceed HDR HOA t
 assert.equal(roadSunny.streetlightsOn, false, 'streetlights stay off in bright sun');
 assert.ok(roadNightOn.headlightEmissive > 12 && roadNightOn.taillightEmissive > 6, 'night vehicles must emit strong HDR glare');
 assert.ok(roadNightOn.roadRoughness < roadSunny.roadRoughness, 'night/dusk wet road must have lower roughness speculars');
-assert.equal(roadNightOn.streetlightsOn, true);
-assert.ok(roadNightOn.streetlightEmissive > 8 && roadNightOn.streetlightPoolIntensity > 0);
-assert.equal(roadNightOff.streetlightsOn, false, 'L OFF at night must disable streetlights for unlit rural highway');
+assert.equal(roadNightOn.streetlightsOn, false, 'rural Friulian provincial road has no continuous highway streetlights');
+assert.equal(roadNightOn.streetlightEmissive, 0);
+assert.equal(roadNightOff.streetlightsOn, false);
 assert.equal(roadNightOff.streetlightEmissive, 0);
-assert.ok(roadNightOff.ownBeamIntensity > 5, 'own car headlights stay ON at night even with rural streetlights OFF');
+assert.ok(roadNightOff.ownBeamIntensity > 5, 'own car headlights stay ON at night on unlit rural road');
 assert.ok(roadOvercast.wetness > 0 && roadDuskOn.wetness > roadOvercast.wetness);
+
+// Verify GLSL optics fixes: unwarped outside rim, decoupled eye aphakia, accommodative DoF, PAL progression, rimless bridge, half-eye readers, mature cataract LP, diegetic tired eyelids, MLN 200% range
+assert.ok(!fragSrc.includes('vec2 uvOutside'), 'aphakic outside-rim view must use unwarped vUv (no synthetic radial stretch)');
+assert.ok(fragSrc.includes('uEyeAphakia') && fragSrc.includes('uAccomVerg'), 'shader must decouple eye aphakia and support accommodative DoF');
+assert.ok(fragSrc.includes('smoothstep(-0.03, -0.24, pFrame.y)') && fragSrc.includes('palClearHalfW'), 'progressive lens must start progression below primary gaze with Minkwitz hourglass corridor');
+assert.ok(fragSrc.includes('bridgeY = 0.085') && fragSrc.includes('shapeHalfEye'), 'rimless bridge must sit at nose-bridge level and half-eye OTC reader frame must exist');
+assert.ok(fragSrc.includes('lpMix') && fragSrc.includes('droopLid'), 'shader must include mature cataract LP scatter and diegetic tired-eyelid droop');
+assert.ok(fragSrc.includes('uGlassesSlide * 0.145'), 'aphakic glasses slip must visibly drop frame in FOV');
+const mln135 = computeMlnAngleDeg({ dxDeg: 0, dyDeg: 0, vxDegS: 0 }, 0.05, 2.5, 0.0, 1.35, 0.0, 0.0, 1, 0.0);
+const mln200 = computeMlnAngleDeg({ dxDeg: 0, dyDeg: 0, vxDegS: 0 }, 0.05, 2.5, 0.0, 2.0, 0.0, 0.0, 1, 0.0);
+assert.ok(Math.abs(mln200.dxDeg) > Math.abs(mln135.dxDeg) * 1.3, 'mlnScale 200% must exceed 135% (no dead slider range)');
 
 // Verify GLSL photopic-aware scotopic gating, continuous HOA streaks & bilateral OS glare invariants
 assert.ok(fragSrc.includes('pixelDarkMask'), 'vision.frag.glsl must gate scotopic rod blur/shift on local pixel luminance');
@@ -1523,11 +1537,11 @@ assert.equal(getDowntownGroundY(3.5, -10.8), 0.0, 'roadway & crosswalk must sit 
 assert.equal(isOnCrosswalk(3.5, (CROSSWALK_Z_MIN + CROSSWALK_Z_MAX) * 0.5), true);
 assert.equal(isOnCrosswalk(-1.5, 0.0), false);
 
-// Ambient light outdoor urban scaling
+// Ambient light outdoor urban scaling (streetlights stay ON at night; L toggles shops/porticoes/shelter)
 assert.ok(computeAmbientLight('sunny', true, 'downtown_udine') >= 0.99);
 const udNightOn = computeAmbientLight('night', true, 'downtown_udine');
 const udNightOff = computeAmbientLight('night', false, 'downtown_udine');
-assert.ok(udNightOn > udNightOff + 0.1 && udNightOff <= 0.04, 'downtown street lights toggle must control night ambient lux');
+assert.ok(udNightOn > udNightOff + 0.04 && udNightOff >= 0.10, 'downtown shops/shelter toggle must dim ambient lux while municipal streetlights remain ON');
 
 // Traffic signal cycle: full 36 s sweep must never allow simultaneous road green & pedestrian green
 let sawRoadGreen = false;
@@ -1638,10 +1652,12 @@ const dtNightOff = computeDowntownLighting('night', false);
 assert.equal(dtSunny.sunVisible, true);
 assert.equal(dtSunny.streetlightsOn, false);
 assert.ok(dtDusk.sunVisible && dtDusk.sunPos[0] > 0, 'dusk sun must sit west behind Castello hill');
-assert.ok(dtNightOn.streetlightsOn && dtNightOn.streetlightPoolIntensity > 10 && dtNightOn.pharmacyEmissive > 6);
-assert.equal(dtNightOff.streetlightsOn, false, 'L OFF at night must disable urban streetlights for RP nyctalopia');
-assert.equal(dtNightOff.streetlightPoolIntensity, 0);
-assert.ok(dtNightOff.pharmacyEmissive >= 2.5, 'Italian Farmacia cross must stay illuminated even when street lights are off');
+assert.ok(dtNightOn.streetlightsOn && dtNightOn.shopsOn && dtNightOn.streetlightPoolIntensity > 10 && dtNightOn.pharmacyEmissive > 6);
+assert.equal(dtNightOff.streetlightsOn, true, 'municipal streetlights must stay ON at night when shops/shelter lights are OFF');
+assert.equal(dtNightOff.shopsOn, false, 'L OFF at night must turn off shops, portico & shelter lights');
+assert.ok(dtNightOff.streetlightPoolIntensity > 10 && dtNightOff.shopWindowEmissive < dtNightOn.shopWindowEmissive * 0.2);
+assert.ok(dtNightOff.pharmacyEmissive >= 2.5, 'Italian Farmacia cross must stay illuminated even when shops close');
+assert.ok(comicBookSrc.includes('u > 0.26 && u < 0.74'), 'comic reticle flip cue must stay near outer 26% edges matching PC CRT');
 assert.ok(dtNightOn.wetness > dtOvercast.wetness && dtOvercast.wetness > dtSunny.wetness);
 
 // Automated privacy & CSP safety scan across all src/**/*.js (no brittle implementation-detail string greps)

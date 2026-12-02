@@ -12,9 +12,9 @@ export const SCENES = Object.freeze([
     id: 'classroom',
     label: 'Classroom',
     shortName: 'Classroom',
-    description: '1990s Italian classroom with 3.8 m blackboard, quadretti math workbook, classmates, and desk props.',
-    defaultMode: 'standing',
-    seatedOnly: false,
+    description: 'Seated 1990s Italian classroom with 3.8 m blackboard, quadretti math workbook, classmates, and pickable desk props.',
+    defaultMode: 'seated',
+    seatedOnly: true,
   }),
   Object.freeze({
     id: 'car_passenger',
@@ -148,12 +148,12 @@ export function cycleTimeOfDay(current) {
 export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') {
   const preset = TIME_OF_DAY_PRESETS[timeOfDay] || TIME_OF_DAY_PRESETS.sunny;
   if (sceneId === 'car_passenger') {
-    const roadArtLux = lightsOn && (timeOfDay === 'dusk' || timeOfDay === 'night') ? 0.11 : 0.0;
-    return clamp(preset.outdoorLux + roadArtLux, 0.03, 1.0);
+    return clamp(preset.outdoorLux, 0.03, 1.0);
   }
   if (sceneId === 'downtown_udine') {
-    const streetArtLux = lightsOn && (timeOfDay === 'dusk' || timeOfDay === 'night') ? 0.15 : 0.0;
-    return clamp(preset.outdoorLux + streetArtLux, 0.03, 1.0);
+    const isDark = timeOfDay === 'dusk' || timeOfDay === 'night';
+    const streetLux = isDark ? 0.09 + (lightsOn ? 0.06 : 0.0) : 0.0;
+    return clamp(preset.outdoorLux + streetLux, 0.03, 1.0);
   }
   if (sceneId === 'computer') {
     const deskLampLux = lightsOn ? 0.34 : 0.0;
@@ -232,7 +232,7 @@ export function resolveIolGlassesOptics(settings, glassesSlot = 'distance', glas
     lensCylD = 0.0;
     osExtraMyopiaD = osExtraBase;
     osResidualCylD = osCylBase;
-    frameShape = 'round';
+    frameShape = 'half_eye';
     frameColor = 'burgundy';
   }
 
@@ -264,6 +264,8 @@ export const FRAME_SHAPES = Object.freeze([
   'rounded_rect',
   'semi_rimless',
   'rimless',
+  'half_eye',
+  'wrap',
 ]);
 
 export const FRAME_COLORS = Object.freeze([
@@ -278,6 +280,7 @@ export const FRAME_COLORS = Object.freeze([
 ]);
 
 export const SETTING_SPECS = Object.freeze({
+  aphakia: Object.freeze({ type: 'number', min: 0, max: 1, step: 1, default: 1 }),
   lensProfile: Object.freeze({ type: 'enum', values: LENS_PROFILES, default: 'aphakic_bifocal' }),
   frameShape: Object.freeze({ type: 'enum', values: FRAME_SHAPES, default: 'auto' }),
   frameColor: Object.freeze({ type: 'enum', values: FRAME_COLORS, default: 'auto' }),
@@ -353,6 +356,7 @@ export function sanitizeVisualSettings(partial) {
 }
 
 const EMMETROPIC_BASE = {
+  aphakia: 0,
   lensProfile: 'none',
   lensPowerD: 0.0,
   nearAddD: 0.0,
@@ -399,6 +403,7 @@ export const PERSONAS = Object.freeze([
     shortName: 'Grant',
     description: 'Adult monofocal pseudophakic IOLs (fixed focal plane, residual OD -1.00 / -2.00×123° · OS -1.75 / -1.50×180°, mild night halos), OD 0.70 / OS 0.15 acuity, diplopia, MLN & tinnitus (M to mute). Press Z to cycle Distance / Computer / Off-the-shelf Reading / Off.',
     settings: Object.freeze(sanitizeVisualSettings({
+      aphakia: 0,
       lensProfile: 'pseudophakic_iol',
       lensPowerD: -1.0,
       nearAddD: 3.5,
@@ -430,8 +435,8 @@ export const PERSONAS = Object.freeze([
       ...EMMETROPIC_BASE,
       vodAcuity: 0.90,
       vosAcuity: 0.85,
-      floaters: 0.25,
-      glaucoma: 0.65,
+      floaters: 0.0,
+      glaucoma: 0.55,
     })),
   }),
   Object.freeze({
@@ -443,10 +448,10 @@ export const PERSONAS = Object.freeze([
     description: 'Retinal-locked Amsler metamorphopsia (wavy straight lines) and central macular scotoma.',
     settings: Object.freeze(sanitizeVisualSettings({
       ...EMMETROPIC_BASE,
-      vodAcuity: 0.45,
-      vosAcuity: 0.40,
-      floaters: 0.30,
-      amd: 0.70,
+      vodAcuity: 0.80,
+      vosAcuity: 0.75,
+      floaters: 0.20,
+      amd: 0.65,
     })),
   }),
   Object.freeze({
@@ -458,10 +463,10 @@ export const PERSONAS = Object.freeze([
     description: 'Nuclear brunescence yellowing, cortical haze, and forward disability glare; 100% is light-perception only.',
     settings: Object.freeze(sanitizeVisualSettings({
       ...EMMETROPIC_BASE,
-      vodAcuity: 0.40,
-      vosAcuity: 0.35,
-      floaters: 0.35,
-      cataract: 0.72,
+      vodAcuity: 0.55,
+      vosAcuity: 0.50,
+      floaters: 0.30,
+      cataract: 0.68,
     })),
   }),
   Object.freeze({
@@ -570,7 +575,7 @@ export const PERSONAS = Object.freeze([
       lensProfile: 'progressive',
       lensPowerD: 0.0,
       nearAddD: 2.5,
-      presbyopiaD: 2.75,
+      presbyopiaD: 3.0,
     })),
   }),
 ]);
@@ -705,7 +710,7 @@ export function applyCustomProfile(state, profile) {
 export function hasSuppressionMechanics(settings) {
   const s = settings || createDefaultVisualSettings();
   return (
-    s.lensProfile === 'aphakic_bifocal' ||
+    (s.aphakia || 0) > 0.5 ||
     (s.mlnScale || 0) > 0.005 ||
     (s.albinism || 0) > 0.005 ||
     Math.abs(s.diplopiaH || 0) >= 0.01 ||

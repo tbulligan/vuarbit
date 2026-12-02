@@ -26,6 +26,8 @@ const FRAME_SHAPE_OPTIONS = [
   { value: 'rounded_rect', key: 'opt.shape.rounded_rect' },
   { value: 'semi_rimless', key: 'opt.shape.semi_rimless' },
   { value: 'rimless', key: 'opt.shape.rimless' },
+  { value: 'half_eye', key: 'opt.shape.half_eye' },
+  { value: 'wrap', key: 'opt.shape.wrap' },
 ];
 
 const FRAME_COLOR_OPTIONS = [
@@ -589,15 +591,14 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
         sceneSelect.value = sceneId;
       }
       glareRow.classList.toggle('is-hidden', sceneId !== 'exam_room');
+      lightsRow.classList.toggle('is-hidden', sceneId === 'car_passenger');
       lightsLbl.textContent = t(
         lang,
-        sceneId === 'car_passenger'
-          ? 'settings.label.roadLights'
-          : sceneId === 'downtown_udine'
-            ? 'settings.label.streetLights'
-            : sceneId === 'computer'
-              ? 'settings.label.deskLamp'
-              : 'settings.label.ceilingLights'
+        sceneId === 'downtown_udine'
+          ? 'settings.label.streetLights'
+          : sceneId === 'computer'
+            ? 'settings.label.deskLamp'
+            : 'settings.label.ceilingLights'
       );
     }
 
@@ -632,6 +633,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     const s = state.settings || {};
     const lensDisabled = s.lensProfile === 'none';
     const isAphakic = s.lensProfile === 'aphakic_bifocal';
+    const eyeAphakic = (s.aphakia || 0) > 0.5;
     const addDisabled =
       s.lensProfile === 'none' || s.lensProfile === 'single_vision' || s.lensProfile === 'sunglasses';
     const cylDisabled = s.lensProfile === 'none' || isAphakic;
@@ -721,7 +723,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       if (key === 'lensPowerD' || key === 'frameShape' || key === 'frameColor') {
         setDisabled(ctrl, lensDisabled);
       } else if (key === 'myopiaD' || key === 'presbyopiaD') {
-        setDisabled(ctrl, isAphakic);
+        setDisabled(ctrl, eyeAphakic);
       } else if (key === 'nearAddD') {
         setDisabled(ctrl, addDisabled);
       } else if (key === 'lensCylD') {

@@ -243,7 +243,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       .addScaledVector(right, strafeInput);
     if (moveDir.lengthSq() <= 1e-6) return;
     const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-    const leanScale = activeSceneApi.canStand === false ? 0.18 : 0.28;
+    const leanScale = activeSceneApi.leanScale?.fwd ?? (activeSceneApi.canStand === false ? 0.18 : 0.28);
     const panSpeed = 0.34 - 0.14 * clamp(state.lean, 0, 1);
     moveDir.normalize().multiplyScalar(panSpeed * step);
     const fwdLean = state.lean * leanScale;
@@ -522,6 +522,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     }
 
     if (!e.repeat && e.code === 'KeyL') {
+      if (state.sceneId === 'car_passenger') return;
       if (state.settingsOpen) e.preventDefault();
       state.lightsOn = state.lightsOn === false;
       return;
@@ -775,11 +776,11 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       if (state.mode === 'seated') {
         // Yaw-aligned slouch (E/Q/Scroll) + desk-aligned torso pan (WASD); keep seatPan clamped to live bounds (no windup)
         const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-        const fwdLean = state.lean * (activeSceneApi.canStand === false ? 0.18 : 0.28);
-        const dropLean =
-          activeSceneApi.canStand === false
-            ? Math.max(0, state.lean) * 0.08 - Math.min(0, state.lean) * 0.03
-            : Math.max(0, state.lean) * 0.24 - Math.min(0, state.lean) * 0.05;
+        const fwdScale = activeSceneApi.leanScale?.fwd ?? (activeSceneApi.canStand === false ? 0.18 : 0.28);
+        const dropFwd = activeSceneApi.leanScale?.drop ?? (activeSceneApi.canStand === false ? 0.08 : 0.24);
+        const dropBack = activeSceneApi.leanScale?.back ?? (activeSceneApi.canStand === false ? 0.03 : 0.05);
+        const fwdLean = state.lean * fwdScale;
+        const dropLean = Math.max(0, state.lean) * dropFwd - Math.min(0, state.lean) * dropBack;
         const fwdX = -Math.sin(state.yaw) * fwdLean;
         const fwdZ = -Math.cos(state.yaw) * fwdLean;
         seatPanX = clamp(seatPanX, panBounds.minX - fwdX, panBounds.maxX - fwdX);

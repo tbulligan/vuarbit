@@ -827,6 +827,13 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
   }
 
   function getFlipSideForHit(hit) {
+    if (!hit?.point) return null;
+    localHitScratch.copy(hit.point);
+    root.worldToLocal(localHitScratch);
+    const totalW = isComicOpen(pageState) ? COMIC_PAGE_WIDTH_M * 2 : COMIC_PAGE_WIDTH_M;
+    const u = localHitScratch.x / totalW + 0.5;
+    // Match PC CRT: keep center reading zone clear; show [LMB] cue near outer 26% margins (click still works across full half)
+    if (u > 0.26 && u < 0.74) return null;
     const side = resolveHitSide(hit);
     return side ? getComicFlipDirection(pageState, side) : null;
   }

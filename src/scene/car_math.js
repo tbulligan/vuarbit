@@ -226,13 +226,13 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
 /**
  * Resolve outdoor road lighting, wet-asphalt speculars, and HDR vehicle/streetlight intensities.
  */
-export function computeRoadLighting(timeOfDay, lightsOn = true) {
+export function computeRoadLighting(timeOfDay) {
   const base = ROAD_LIGHTING_PROFILES[timeOfDay] || ROAD_LIGHTING_PROFILES.sunny;
-  const streetOn = Boolean(base.streetlightsActive) && lightsOn !== false;
+  // Authentic unlit Friulian rural provincial road (SR 464 / SP 49): no highway streetlights
   return {
     ...base,
-    streetlightsOn: streetOn,
-    streetlightEmissive: streetOn ? (timeOfDay === 'night' ? 10.5 : 7.5) : 0.0,
-    streetlightPoolIntensity: streetOn ? (timeOfDay === 'night' ? 3.2 : 2.0) : 0.0,
+    streetlightsOn: false,
+    streetlightEmissive: 0.0,
+    streetlightPoolIntensity: 0.0,
   };
 }

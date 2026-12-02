@@ -318,7 +318,7 @@ export function createSimState(env) {
     lightsOn: true,
     glareLightOn: true,
     ambientLight: 1.0,
-    mode: 'standing',
+    mode: 'seated',
     aimingPickable: false,
     reticleFlipSide: null,
     glassesOn: true,
@@ -421,7 +421,7 @@ export function computeMlnAngleDeg(
   const focus = clamp(focusStrength || 0, 0, 1);
   const gaze = clamp(gazeSpike || 0, 0, 1);
   const fastPan = clamp(fastPanSpike || 0, 0, 1);
-  const scale = clamp(mlnScale || 0, 0, 1.35);
+  const scale = clamp(mlnScale || 0, 0, 2.2);
 
   // Calm focused stillness yields irregular, tight narrow jerky beats;
   // monocular occlusion ramps gradually (0 -> 1 over 16.5..6 cm) from focused back to full unfocused MLN
@@ -526,7 +526,7 @@ export function updateSimState(state, dt) {
     const maxSlide = isAphakic ? 1.0 : 0.35;
     const weightScale = isAphakic ? 1.0 : 0.22;
     const forwardRate =
-      (0.0012 * uprightGravity + 0.017 * downTilt + 0.008 * leanFactor + 0.0045 * motionFactor * uprightGravity) *
+      (0.0022 * uprightGravity + 0.022 * downTilt + 0.012 * leanFactor + 0.0055 * motionFactor * uprightGravity) *
       weightScale;
 
     let backRate = 0;
@@ -593,7 +593,7 @@ export function updateSimState(state, dt) {
           state.fatigue = clamp(state.fatigue + (0.05 - state.fatigue) * recovAlpha, 0, 1);
         }
       } else {
-        const isAphakic = s.lensProfile === 'aphakic_bifocal';
+        const isAphakic = (s.aphakia || 0) > 0.5;
         const isIol = s.lensProfile === 'pseudophakic_iol';
         const hasDip = Math.abs(s.diplopiaH || 0) >= 0.01 || Math.abs(s.diplopiaV || 0) >= 0.01;
         const occlStrain = (s.mlnScale || 0) > 0.005 && state.occlusionLevel > 0.05 ? state.occlusionLevel : 0;

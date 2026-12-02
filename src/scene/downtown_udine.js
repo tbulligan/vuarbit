@@ -1670,7 +1670,9 @@ export function createDowntownUdineScene(renderer) {
     );
     renderer.shadowMap.needsUpdate = true;
 
-    shelterPool.intensity = currentLight.streetlightPoolIntensity;
+    shelterPool.intensity = currentLight.shopsOn
+      ? currentLight.streetlightPoolIntensity
+      : currentLight.streetlightPoolIntensity * 0.42;
     crosswalkPool.intensity = currentLight.streetlightPoolIntensity;
 
     roadMat.roughness = currentLight.roadRoughness;
@@ -1698,22 +1700,24 @@ export function createDowntownUdineScene(renderer) {
     busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : currentLight.tod === 'overcast' ? 0.08 : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
-    porticoLampMat.emissiveIntensity = currentLight.streetlightsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.1;
-    shelterLampMat.emissiveIntensity = currentLight.streetlightsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.08;
+    porticoLampMat.emissiveIntensity = currentLight.shopsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.08;
+    shelterLampMat.emissiveIntensity = currentLight.shopsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.06;
     for (const sm of shopGlowMats) {
       sm.emissiveIntensity = currentLight.shopWindowEmissive;
     }
-    const upperWinInt = currentLight.streetlightsOn
+    const upperWinInt = currentLight.shopsOn
       ? currentLight.tod === 'night'
         ? 1.55
         : 0.95
-      : 0.0;
+      : currentLight.streetlightsOn
+        ? 0.22
+        : 0.0;
     for (const um of upperGlowMats) {
       um.emissiveIntensity = upperWinInt;
     }
     pharmacyMat.emissiveIntensity = currentLight.pharmacyEmissive;
     pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : currentLight.tod === 'overcast' ? 0.16 : 0.08;
-    tabacchiSign.material.emissiveIntensity = currentLight.streetlightsOn ? 1.65 : 0.28;
+    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : 0.14;
     timetableMat.emissiveIntensity = currentLight.timetableEmissive;
   }
 

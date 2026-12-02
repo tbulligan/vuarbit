@@ -412,12 +412,14 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
 export function computeDowntownLighting(timeOfDay, lightsOn) {
   const tod =
     timeOfDay === 'overcast' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
-  const streetOn = lightsOn !== false && (tod === 'dusk' || tod === 'night');
+  const streetOn = tod === 'dusk' || tod === 'night';
+  const shopsOn = lightsOn !== false && streetOn;
 
   if (tod === 'sunny') {
     return {
       tod,
       streetlightsOn: false,
+      shopsOn: false,
       skyTop: '#3e84d2',
       skyMid: '#8ec0ec',
       skyHorizon: '#e5eef6',
@@ -449,6 +451,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     return {
       tod,
       streetlightsOn: false,
+      shopsOn: false,
       skyTop: '#6e7c8a',
       skyMid: '#96a3b0',
       skyHorizon: '#bcc5ce',
@@ -480,6 +483,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     return {
       tod,
       streetlightsOn: streetOn,
+      shopsOn,
       skyTop: '#1c2b54',
       skyMid: '#785a70',
       skyHorizon: '#e88a4c',
@@ -490,7 +494,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       sunPos: [62.0, 9.5, -28.0], // Low sunset behind Castello hill (+X West) casting grazing glare across crosswalk
       sunEmissive: 13.0,
       sunInt: 1.55,
-      hemiInt: streetOn ? 0.30 : 0.18,
+      hemiInt: shopsOn ? 0.30 : 0.23,
       roadRoughness: 0.30,
       roadMetalness: 0.18,
       wetness: 0.58,
@@ -499,29 +503,30 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       brakeEmissive: 7.2,
       busSignEmissive: 5.8,
       signalEmissive: 7.8,
-      streetlightEmissive: streetOn ? 6.5 : 0.04,
-      streetlightPoolIntensity: streetOn ? 11.0 : 0.0,
-      shopWindowEmissive: streetOn ? 0.78 : 0.10,
-      pharmacyEmissive: streetOn ? 5.0 : 3.2,
-      timetableEmissive: streetOn ? 1.25 : 0.08,
+      streetlightEmissive: 6.5,
+      streetlightPoolIntensity: 11.0,
+      shopWindowEmissive: shopsOn ? 0.78 : 0.05,
+      pharmacyEmissive: 5.0,
+      timetableEmissive: shopsOn ? 1.25 : 0.08,
     };
   }
 
-  // Night: streetOn illuminates warm Udine sodium lamps & shops; streetOn=false tests severe RP nyctalopia
+  // Night: municipal Udine sodium streetlights stay ON; L toggles shopfronts, porticoes & shelter lights (evening vs late night)
   return {
     tod: 'night',
     streetlightsOn: streetOn,
+    shopsOn,
     skyTop: '#03060f',
     skyMid: '#070e20',
     skyHorizon: '#121c34',
-    fogColor: streetOn ? '#0c1220' : '#04070e',
-    fogNear: streetOn ? 24.0 : 18.0,
-    fogFar: streetOn ? 98.0 : 76.0,
+    fogColor: shopsOn ? '#0c1220' : '#080d18',
+    fogNear: shopsOn ? 24.0 : 21.0,
+    fogFar: shopsOn ? 98.0 : 88.0,
     sunVisible: false,
     sunPos: [48.0, 22.0, -24.0],
     sunEmissive: 0.0,
     sunInt: 0.12,
-    hemiInt: streetOn ? 0.14 : 0.032,
+    hemiInt: shopsOn ? 0.14 : 0.085,
     roadRoughness: 0.24,
     roadMetalness: 0.22,
     wetness: 0.78,
@@ -530,10 +535,10 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     brakeEmissive: 8.8,
     busSignEmissive: 7.2,
     signalEmissive: 9.2,
-    streetlightEmissive: streetOn ? 8.2 : 0.02,
-    streetlightPoolIntensity: streetOn ? 15.5 : 0.0,
-    shopWindowEmissive: streetOn ? 1.05 : 0.05,
-    pharmacyEmissive: streetOn ? 6.2 : 3.2,
-    timetableEmissive: streetOn ? 1.65 : 0.03,
+    streetlightEmissive: 8.2,
+    streetlightPoolIntensity: 15.5,
+    shopWindowEmissive: shopsOn ? 1.05 : 0.04,
+    pharmacyEmissive: 6.2,
+    timetableEmissive: shopsOn ? 1.65 : 0.04,
   };
 }

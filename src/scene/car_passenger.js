@@ -656,12 +656,6 @@ export function createCarPassengerScene(renderer = null) {
     return spot;
   });
 
-  const streetPools = [0, 1].map(() => {
-    const pl = new THREE.PointLight('#ffbe66', 0, 26, 1.5);
-    pl.position.set(0.9, 5.5, -20);
-    scene.add(pl);
-    return pl;
-  });
   const oncomingFlashLight = new THREE.PointLight('#fff4de', 0, 34, 1.6);
   oncomingFlashLight.position.set(-3.9, 0.85, -30);
   scene.add(oncomingFlashLight);
@@ -670,8 +664,6 @@ export function createCarPassengerScene(renderer = null) {
   const dashBounceLight = new THREE.PointLight('#b6c4ba', 0, 3.2, 1.0);
   dashBounceLight.position.set(0.0, 1.32, 0.18);
   scene.add(dashBounceLight);
-  const sodiumHemiSky = new THREE.Color('#ffbe66');
-  const sodiumHemiGround = new THREE.Color('#3b2c1d');
 
   // --- CURVING & ROLLING ROAD RIBBON + FRIULIAN MORAINE EMBANKMENTS ---
   const roadTileM = 16.0;
@@ -732,12 +724,6 @@ export function createCarPassengerScene(renderer = null) {
     emissiveIntensity: 1.4,
     roughness: 0.2,
   });
-  const streetLampMat = new THREE.MeshStandardMaterial({
-    color: '#d4d8de',
-    emissive: '#ffbe66',
-    emissiveIntensity: 0.0,
-    roughness: 0.2,
-  });
   const houseWindowMat = new THREE.MeshStandardMaterial({
     color: '#343c48',
     emissive: '#ffbe6b',
@@ -746,31 +732,9 @@ export function createCarPassengerScene(renderer = null) {
   });
   const wetHeadTex = createWetStreakTexture('#fff2d4');
   const wetTailTex = createWetStreakTexture('#ff2414');
-  const wetStreetTex = createWetStreakTexture('#ffb854');
-
-  // --- STREETLIGHTS (12 poles spaced along the 320 m route) ---
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#5b6470', metalness: 0.6, roughness: 0.42 });
-  const streetlights = [];
-  for (let i = 0; i < 12; i += 1) {
-    const group = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 6.2, 8), poleMat);
-    pole.position.set(3.2, 3.1, 0);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.08, 0.08), poleMat);
-    arm.position.set(2.05, 6.05, 0);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.26), poleMat);
-    head.position.set(1.05, 5.98, 0);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.20), streetLampMat);
-    bulb.position.set(1.05, 5.91, 0);
-
-    const wetRibbon = createWetStreakRibbon(2.6, 9.5, 6, wetStreetTex, '#ffba58');
-    scene.add(wetRibbon.mesh);
-
-    group.add(pole, arm, head, bulb);
-    scene.add(group);
-    streetlights.push({ group, s: i * (ROAD_LOOP_LEN_M / 12), wetRibbon });
-  }
 
   // --- COHERENT FRIULI ROUTE SIGNS & CURVE CHEVRONS ---
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#5b6470', metalness: 0.6, roughness: 0.42 });
   const uniqueKinds = [...new Set(FRIULI_ROUTE_SIGNS.map((item) => item.kind))];
   const signTextures = Object.fromEntries(uniqueKinds.map((k) => [k, createRoadSignTexture(k)]));
   const signBackMat = new THREE.MeshStandardMaterial({ color: '#8b939c', roughness: 0.65 });
@@ -943,13 +907,11 @@ export function createCarPassengerScene(renderer = null) {
   let simTime = 0;
   let travelDist = 0;
   let lastTimeOfDay = null;
-  let lastLightsOn = null;
-  let currentRoadLight = computeRoadLighting('sunny', true);
+  let currentRoadLight = computeRoadLighting('sunny');
   let worldDirty = true;
   let closestOncomingZ = -999;
   let closestOncomingX = -3.9;
   let closestOncomingY = 0;
-  let comicStreetPulse = 0;
   let comicHeadlightPulse = 0;
   let lastSteerAng = 0;
   const forward = new THREE.Vector3();
@@ -1019,14 +981,12 @@ export function createCarPassengerScene(renderer = null) {
     }
 
     const todId = TIME_OF_DAY_PRESETS[state.timeOfDay] ? state.timeOfDay : 'sunny';
-    const lightsOn = state.lightsOn !== false;
     const todPreset = TIME_OF_DAY_PRESETS[todId];
-    const lightingChanged = todId !== lastTimeOfDay || lightsOn !== lastLightsOn;
+    const lightingChanged = todId !== lastTimeOfDay;
 
     if (lightingChanged) {
       lastTimeOfDay = todId;
-      lastLightsOn = lightsOn;
-      currentRoadLight = computeRoadLighting(todId, lightsOn);
+      currentRoadLight = computeRoadLighting(todId);
       worldDirty = true;
 
       scene.background.set(currentRoadLight.fogColor);
@@ -1048,12 +1008,9 @@ export function createCarPassengerScene(renderer = null) {
       sunDisk.position.set(currentRoadLight.sunPos[0], currentRoadLight.sunPos[1], currentRoadLight.sunPos[2]);
       sunDiskMat.emissiveIntensity = currentRoadLight.sunEmissive;
 
-      const streetHemi = currentRoadLight.streetlightsOn ? 0.16 : 0.02;
-      const totalHemi = todPreset.hemiInt + streetHemi;
-      const sodiumFrac = currentRoadLight.streetlightsOn && totalHemi > 0 ? Math.min(0.62, streetHemi / totalHemi) : 0;
-      hemiLight.color.set(todPreset.hemiSky).lerp(sodiumHemiSky, sodiumFrac);
-      hemiLight.groundColor.set(todPreset.hemiGround).lerp(sodiumHemiGround, sodiumFrac);
-      hemiLight.intensity = totalHemi;
+      hemiLight.color.set(todPreset.hemiSky);
+      hemiLight.groundColor.set(todPreset.hemiGround);
+      hemiLight.intensity = todPreset.hemiInt + 0.02;
 
       sunLight.color.set(todPreset.sunColor);
       sunLight.intensity = todPreset.sunInt * 0.85;
@@ -1070,7 +1027,6 @@ export function createCarPassengerScene(renderer = null) {
       taillightMat.emissiveIntensity = currentRoadLight.taillightEmissive;
       dashFaceMat.emissiveIntensity = currentRoadLight.dashEmissive;
       consoleFaceMat.emissiveIntensity = currentRoadLight.dashEmissive * 0.9;
-      streetLampMat.emissiveIntensity = currentRoadLight.streetlightEmissive;
       houseWindowMat.emissiveIntensity = currentRoadLight.houseWindowEmissive;
       mirrorMat.color.set(currentRoadLight.mirrorColor);
       glassMat.opacity = 0.005 + todPreset.outdoorLux * 0.032;
@@ -1082,7 +1038,7 @@ export function createCarPassengerScene(renderer = null) {
       reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : 0.2;
       reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : 0.15;
       dashBounceLight.intensity = todId === 'night' ? 0.018 : todId === 'dusk' ? 0.025 : 0.0;
-      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.28 + (currentRoadLight.streetlightsOn ? 0.015 : 0.0);
+      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.28;
     }
 
     if (worldDirty) {
@@ -1106,32 +1062,7 @@ export function createCarPassengerScene(renderer = null) {
         comicBook.root.quaternion.copy(comicBook.pickable.restQuaternion);
       }
 
-      // Position looping route props & landmarks cleanly along the live curve (reuse placed pole x/y)
-      let near1Z = -999;
-      let near1X = 0.9;
-      let near1Y = 0;
-      let near2Z = -999;
-      let near2X = 0.9;
-      let near2Y = 0;
-      for (const st of streetlights) {
-        const z = placeRouteObject(st.group, st.s, 0);
-        if (z < 4.0 && z > -55.0) {
-          const sx = 0.9 + st.group.position.x;
-          const sy = st.group.position.y;
-          if (z > near1Z) {
-            near2Z = near1Z;
-            near2X = near1X;
-            near2Y = near1Y;
-            near1Z = z;
-            near1X = sx;
-            near1Y = sy;
-          } else if (z > near2Z) {
-            near2Z = z;
-            near2X = sx;
-            near2Y = sy;
-          }
-        }
-      }
+      // Position looping route props & landmarks cleanly along the live curve
       for (const sg of roadSigns) {
         placeRouteObject(sg.group, sg.s, sg.lateralX, sg.yawBias);
       }
@@ -1184,12 +1115,7 @@ export function createCarPassengerScene(renderer = null) {
       // Update road-conforming wet reflections (follows roadGlobalX/Y spline to eliminate hill-clipping & Z-fighting flicker)
       const wetHeadOp = currentRoadLight.wetness * 0.28;
       const wetTailOp = currentRoadLight.wetness * 0.26;
-      const wetStreetOp = currentRoadLight.streetlightsOn ? currentRoadLight.wetness * 0.09 : 0.0;
       const fogFar = currentRoadLight.fogFar;
-      for (const st of streetlights) {
-        const stZ = st.group.visible ? st.group.position.z : -999;
-        updateWetStreakRibbon(st.wetRibbon, 0.6, stZ, travelDist, wetStreetOp, fogFar);
-      }
       for (const wr of leadCar.wetRibbons) {
         updateWetStreakRibbon(wr.ribbon, wr.lx, leadZ + wr.zOffset, travelDist, wetTailOp, fogFar);
       }
@@ -1197,21 +1123,6 @@ export function createCarPassengerScene(renderer = null) {
         for (const wr of oc.wetRibbons) {
           updateWetStreakRibbon(wr.ribbon, -3.90 + wr.lx, oc.relZ + wr.zOffset, travelDist, wetHeadOp, fogFar);
         }
-      }
-
-      const poolFade = (pz) =>
-        Math.min(1, Math.max(0, (4.0 - pz) / 5.0)) * Math.min(1, Math.max(0, (pz + 55.0) / 8.0));
-      streetPools[0].position.set(near1X, near1Y + 5.5, near1Z > -900 ? near1Z : -25);
-      streetPools[0].intensity = near1Z > -900 ? currentRoadLight.streetlightPoolIntensity * poolFade(near1Z) : 0;
-      streetPools[1].position.set(near2X, near2Y + 5.5, near2Z > -900 ? near2Z : -45);
-      streetPools[1].intensity = near2Z > -900 ? currentRoadLight.streetlightPoolIntensity * poolFade(near2Z) : 0;
-
-      // Cabin roof blocks overhead sky; only passing streetlights (-14..+2 m) & approaching headlights sweep paper
-      if (currentRoadLight.streetlightsOn && near1Z > -16.0 && near1Z < 3.0) {
-        const d = Math.abs(near1Z + 4.5) / 10.5;
-        comicStreetPulse = Math.max(0, 1.0 - d * d);
-      } else {
-        comicStreetPulse = 0;
       }
 
       if (closestOncomingZ > -900 && currentRoadLight.headlightEmissive > 2.0) {
@@ -1257,13 +1168,12 @@ export function createCarPassengerScene(renderer = null) {
         oncomingGlare = Math.pow(align, 3.0) * Math.max(0, 1.0 - dist / 46.0) * 0.65;
       }
     }
-    const streetFlux = currentRoadLight.streetlightsOn ? 0.05 + Math.max(0, forward.y) * 0.18 : 0.0;
     state.eyelidLight = Math.min(
       1,
-      Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.78) + streetFlux + oncomingGlare)
+      Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.78) + oncomingGlare)
     );
 
-    const cabinShade = computeComicCabinShade(todPreset.outdoorLux, comicStreetPulse, comicHeadlightPulse);
+    const cabinShade = computeComicCabinShade(todPreset.outdoorLux, 0, comicHeadlightPulse);
     comicBook.update(step, state.language, cabinShade);
     eyeTracker.update(dt, state, camera, forward);
   }
@@ -1272,7 +1182,7 @@ export function createCarPassengerScene(renderer = null) {
     comicBook.dispose();
     disposeScene(
       scene,
-      [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex, wetStreetTex],
+      [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex],
       envRT
     );
   }

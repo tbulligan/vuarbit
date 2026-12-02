@@ -22,7 +22,7 @@ const TAN_HALF_Y = Math.tan(THREE.MathUtils.degToRad(OD_FOV_DEG * 0.5));
 const TARGET_MLN_FREQ_HZ = 2.5; // Calibrated relaxed MLN beat rate (~20 beats / 8 s; ~1.125 Hz calmly focused)
 const CVD_TYPE_MAP = { none: 0, deutan: 1, protan: 2, tritan: 3, achromatopsia: 4 };
 const LENS_PROFILE_MAP = { none: 0, aphakic_bifocal: 1, single_vision: 2, bifocal: 3, progressive: 4, pseudophakic_iol: 5, sunglasses: 6 };
-const FRAME_SHAPE_MAP = { auto: 0, round: 1, rect: 2, rounded_rect: 3, semi_rimless: 4, rimless: 5 };
+const FRAME_SHAPE_MAP = { auto: 0, round: 1, rect: 2, rounded_rect: 3, semi_rimless: 4, rimless: 5, half_eye: 6, wrap: 7 };
 const FRAME_COLOR_MAP = { auto: 0, amber: 1, charcoal: 2, tortoise: 3, titanium: 4, gold: 5, navy: 6, burgundy: 7 };
 const DEFAULT_SETTINGS = createDefaultVisualSettings();
 
@@ -166,6 +166,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uExposure: { value: renderer.toneMappingExposure || 1.0 },
     uResolution: { value: new THREE.Vector2(initW, initH) },
     uLensProfile: { value: 1.0 },
+    uEyeAphakia: { value: 1.0 },
+    uAccomVerg: { value: 1.0 / 3.8 },
     uFrameShape: { value: 0.0 },
     uFrameColor: { value: 0.0 },
     uLensPowerD: { value: 13.0 },
@@ -239,6 +241,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   let shadowFrame = 0;
   let adaptedExposure = computeAdaptedExposure(1.0);
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
+  let smoothAccomVerg = 1.0 / 3.8; // Physiological crystalline-lens accommodation vergence (~0.3 s smooth pull)
   let floaterLagX = 0;
   let floaterLagY = 0;
   let floaterVelX = 0;
@@ -307,7 +310,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     const mlnScale =
       isNormal || mlnUserScale <= 0.005
         ? 0
-        : THREE.MathUtils.clamp(mlnUserScale * decompBoost, 0, 1.35);
+        : THREE.MathUtils.clamp(mlnUserScale * decompBoost, 0, 2.2);
     const mln =
       isNormal || mlnUserScale <= 0.005
         ? { dxDeg: 0, dyDeg: 0, velDegS: 0 }
@@ -328,7 +331,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     if (!isNormal && albinism > 0.005) {
       const albAmp =
         albinism *
-        1.20 *
+        1.45 *
         (1.0 + 0.30 * decomp) *
         (1.0 - 0.55 * (state.focusStrength || 0)) *
         (1.0 - 0.65 * (state.eyelidClose || 0));
@@ -368,8 +371,12 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     renderer.shadowMap.needsUpdate = false;
 
     // Keep physiological vergence smoothly tracked down to 6 cm (no 22 cm wall that flips OS to the right!)
+    const stepDtConv = Math.min(dt || 0, 0.1);
     const targetVerg = 1.0 / THREE.MathUtils.clamp(state.focusDistM || 3.8, 0.06, 20.0);
-    smoothConvVergence += (targetVerg - smoothConvVergence) * (1 - Math.exp(-8.5 * Math.min(dt || 0, 0.1)));
+    smoothConvVergence += (targetVerg - smoothConvVergence) * (1 - Math.exp(-8.5 * stepDtConv));
+    // Natural human accommodation tracks gaze distance (~0.25-0.35 s smooth pull, clamped to physiological [0..8 D])
+    const targetAccom = THREE.MathUtils.clamp(1.0 / THREE.MathUtils.clamp(state.focusDistM || 3.8, 0.12, 30.0), 0.0, 8.0);
+    smoothAccomVerg += (targetAccom - smoothAccomVerg) * (1 - Math.exp(-5.5 * stepDtConv));
 
     // Render quarter-res stereo 2nd camera ONLY when dominant eye is genuinely covered by an obstacle while non-dom is open
     // (keeps workbook reading & held-item inspection at 100% single-pass 60 FPS with OS strictly left!)
@@ -395,25 +402,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       renderer.render(activeScene, nonDomCamera);
     }
 
-    // Skip quarter-res blur passes only when no blur-, boundary-, diplopia-, or phosphene-edge consumer reads tBlurOD
-    const needBlur =
-      !isNormal &&
-      (state.eyelidClose || 0) < 0.995 &&
-      (lensProfileCode > 0 ||
-        hasDiplopia ||
-        glaucoma > 0.005 ||
-        amd > 0.005 ||
-        cataract > 0.005 ||
-        albinism > 0.005 ||
-        diabeticRetinopathy > 0.005 ||
-        retinitisPigmentosa > 0.005 ||
-        (s.phosphenes || 0) > 0.005 ||
-        myopiaD > 0.05 ||
-        presbyopiaD > 0.05 ||
-        astigmatismD > 0.05 ||
-        lensCylD > 0.05 ||
-        (state.ambientLight ?? 1.0) < 0.25 ||
-        Math.max(acuityBlurDom, acuityBlurNonDom) > 0.001);
+    // Quarter-res Gaussian blur feeds aphakic/CoC bokeh, accommodative DoF (incl. Normal/Compare), pathologies & phosphene edge-gating
+    const needBlur = (state.eyelidClose || 0) < 0.995;
     if (needBlur) {
       blurUniforms.tSource.value = rtOD.texture;
       blurUniforms.uStep.value = blurStepH;
@@ -471,6 +461,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     const effFrameShape = isIol && (!s.frameShape || s.frameShape === 'auto') ? iol.frameShape : s.frameShape;
     const effFrameColor = isIol && (!s.frameColor || s.frameColor === 'auto') ? iol.frameColor : s.frameColor;
     uniforms.uLensProfile.value = lensProfileCode;
+    uniforms.uEyeAphakia.value = (s.aphakia || 0) > 0.5 ? 1.0 : 0.0;
+    uniforms.uAccomVerg.value = smoothAccomVerg;
     uniforms.uFrameShape.value = FRAME_SHAPE_MAP[effFrameShape] ?? 0;
     uniforms.uFrameColor.value = FRAME_COLOR_MAP[effFrameColor] ?? 0;
     uniforms.uLensPowerD.value = activeLensPowerD;

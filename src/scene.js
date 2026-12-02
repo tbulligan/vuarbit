@@ -694,7 +694,6 @@ export function createClassroomScene(renderer = null) {
     return wl;
   });
 
-  const colliders = [];
   const focusTargets = [];
 
   const addFocusMesh = (mesh) => {
@@ -814,7 +813,7 @@ export function createClassroomScene(renderer = null) {
     opacity: 0.06,
     depthWrite: false,
   });
-  const winCentersZ = [-2.42, 0.0, 2.45];
+  const winCentersZ = [-2.42, 0.0];
   for (const wz of winCentersZ) {
     const wWidth = 1.5;
     const frameGroup = new THREE.Group();
@@ -867,17 +866,22 @@ export function createClassroomScene(renderer = null) {
   });
   const lampBodyMat = new THREE.MeshStandardMaterial({ color: '#d8dad7', roughness: 0.5 });
   const tubeLights = [];
-  for (const lx of [-1.75, 1.75]) {
-    for (const lz of [-2.0, 0.35, 2.5]) {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 1.25), lampBodyMat);
-      body.position.set(lx, 3.16, lz);
-      const tubes = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 1.18), lampTubeMat);
-      tubes.position.set(lx, 3.12, lz);
-      const pool = new THREE.PointLight('#f3f7ff', 1.15, 7.5, 2);
-      pool.position.set(lx, 2.74, lz);
-      scene.add(body, tubes, pool);
-      tubeLights.push(pool);
-    }
+  const fixtureCoords = [
+    [-1.75, -2.0],
+    [-1.75, 0.35],
+    [1.75, -2.0],
+    [1.75, 0.35],
+    [1.75, 2.5],
+  ];
+  for (const [lx, lz] of fixtureCoords) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 1.25), lampBodyMat);
+    body.position.set(lx, 3.16, lz);
+    const tubes = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 1.18), lampTubeMat);
+    tubes.position.set(lx, 3.12, lz);
+    const pool = new THREE.PointLight('#f3f7ff', 1.15, 7.5, 2);
+    pool.position.set(lx, 2.74, lz);
+    scene.add(body, tubes, pool);
+    tubeLights.push(pool);
   }
 
   // Front wall: Slate Blackboard (lavagna)
@@ -990,7 +994,6 @@ export function createClassroomScene(renderer = null) {
   cabinet.castShadow = true;
   cabinet.receiveShadow = true;
   scene.add(addFocusMesh(cabinet));
-  colliders.push({ minX: 3.28, maxX: 3.8, minZ: 0.58, maxZ: 1.92 });
 
   // Teacher's desk (cattedra) + register + chair + teacher
   const cattedraGroup = new THREE.Group();
@@ -1035,7 +1038,6 @@ export function createClassroomScene(renderer = null) {
     cLeftRail
   );
   scene.add(cattedraGroup);
-  colliders.push({ minX: 0.14, maxX: 1.56, minZ: -3.55, maxZ: -2.56 });
 
   // Standing teacher near blackboard, angled toward class (+Z) while gesturing
   const personAssets = createPersonAssets();
@@ -1045,13 +1047,12 @@ export function createClassroomScene(renderer = null) {
   scene.add(teacher.group);
   addFocusMesh(teacher.torso);
   addFocusMesh(teacher.head);
-  colliders.push({ minX: -0.35, maxX: 0.25, minZ: -3.35, maxZ: -2.75 });
 
-  // 4 rows deep: left column 4x2 (window side, Vuarbit sits row 1), right column 4x3 (shared materials/geometries for FPS)
-  const rowsZ = [-1.45, -0.05, 1.35, 2.75];
+  // Visible seated-frustum rows: left column Rows 1-2 (window side, Vuarbit sits row 1), right column Rows 1-3 (Row 4 & rear-left stripped)
+  const rowsZ = [-1.45, -0.05, 1.35];
   const deskColumns = [
-    { x: -2.25, seats: 2 },
-    { x: 1.45, seats: 3 },
+    { x: -2.25, seats: 2, maxRow: 1 },
+    { x: 1.45, seats: 3, maxRow: 2 },
   ];
   const frameMats = [
     new THREE.MeshStandardMaterial({ color: '#b43c3c', roughness: 0.48, metalness: 0.35 }),
@@ -1073,6 +1074,7 @@ export function createClassroomScene(renderer = null) {
   for (let r = 0; r < rowsZ.length; r += 1) {
     for (let c = 0; c < deskColumns.length; c += 1) {
       const colSpec = deskColumns[c];
+      if (colSpec.maxRow !== undefined && r > colSpec.maxRow) continue;
       const rowGroup = buildDeskRowGroup(
         colSpec.seats,
         frameMats[(r + c) % 2],
@@ -1082,13 +1084,6 @@ export function createClassroomScene(renderer = null) {
       );
       rowGroup.position.set(colSpec.x, 0, rowsZ[r]);
       scene.add(rowGroup);
-      const halfW = (colSpec.seats * 0.66) / 2 + 0.02;
-      colliders.push({
-        minX: colSpec.x - halfW,
-        maxX: colSpec.x + halfW,
-        minZ: rowsZ[r] - 0.30,
-        maxZ: rowsZ[r] + 0.64,
-      });
     }
   }
 
@@ -1110,9 +1105,9 @@ export function createClassroomScene(renderer = null) {
     pitch: 0.02,
   };
   const standPose = {
-    position: new THREE.Vector3(-0.78, 1.40, -0.45),
-    yaw: 0.14,
-    pitch: 0.0,
+    position: seatPose.position.clone(),
+    yaw: seatPose.yaw,
+    pitch: seatPose.pitch,
   };
 
   // Fixed open Italian 0.5cm dark-green quadretti math workbook on Vuarbit's desk
@@ -1139,11 +1134,10 @@ export function createClassroomScene(renderer = null) {
     makeCanvasTexture,
   });
 
-  // Classroom props (open backpack, school bell, coat rack, teacher chair, cattedra props, wall charts, wastebasket, cabinet details)
+  // Classroom props (open backpack, school bell, teacher chair, cattedra props, wall chart, wastebasket, cabinet details)
   const { updateProps } = populateClassroomProps({
     scene,
     addFocusMesh,
-    colliders,
     makeCanvasTexture,
   });
 
@@ -1252,14 +1246,17 @@ export function createClassroomScene(renderer = null) {
 
   return {
     id: 'classroom',
-    defaultMode: 'standing',
+    defaultMode: 'seated',
+    canStand: false,
+    seatPanBounds: { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 },
+    leanScale: { fwd: 0.28, drop: 0.24, back: 0.05 },
     bounds: { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 },
     scene,
     deskPos,
     seatPose,
     standPose,
     pickables,
-    colliders,
+    colliders: [],
     updateScene,
     dispose,
   };

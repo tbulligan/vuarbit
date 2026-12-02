@@ -310,17 +310,16 @@ function createSharedOpenPageTexture(makeCanvasTexture) {
 
 const STUDENT_EXPRESSIONS = Object.freeze(['focused', 'neutral', 'smile', 'focused', 'warm']);
 
-// Seat keys that MUST remain empty: Vuarbit (0,0,1) + 4 absent/empty seats
-const EMPTY_SEAT_KEYS = new Set(['0,0,1', '1,1,2', '2,0,0', '3,1,0', '3,1,2']);
+// Seat keys that MUST remain empty: Vuarbit (0,0,1) + absent seat (1,1,2)
+const EMPTY_SEAT_KEYS = new Set(['0,0,1', '1,1,2']);
 
-// 6 backpacks tucked beside occupied seats, strictly inside desk-row collider bounds
+// 5 backpacks tucked beside visible seated classmates
 const BACKPACK_PLACEMENTS = [
   { r: 0, c: 0, s: 0, xOffset: -0.245, zOffset: -0.02, rotY: 0.10, main: '#254a7c', trim: '#c94b3b' },
   { r: 0, c: 1, s: 0, xOffset: -0.245, zOffset: 0.02, rotY: -0.08, main: '#2f6b53', trim: '#d49d3a' },
   { r: 1, c: 0, s: 1, xOffset: 0.245, zOffset: -0.01, rotY: -0.10, main: '#9b3838', trim: '#2c3c54' },
   { r: 1, c: 1, s: 0, xOffset: -0.245, zOffset: 0.03, rotY: 0.09, main: '#424756', trim: '#3b7fa8' },
   { r: 2, c: 1, s: 2, xOffset: 0.245, zOffset: -0.02, rotY: -0.10, main: '#3c5c85', trim: '#e0a63a' },
-  { r: 3, c: 0, s: 1, xOffset: 0.245, zOffset: 0.01, rotY: 0.08, main: '#69446e', trim: '#d97254' },
 ];
 
 /**
@@ -387,6 +386,7 @@ export function populateClassmates({
     const rowZ = rowsZ[r];
     for (let c = 0; c < deskColumns.length; c += 1) {
       const col = deskColumns[c];
+      if (col.maxRow !== undefined && r > col.maxRow) continue;
       const totalWidth = col.seats * seatWidth;
       for (let s = 0; s < col.seats; s += 1) {
         const key = `${r},${c},${s}`;

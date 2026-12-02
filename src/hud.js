@@ -64,6 +64,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   let lastLang = null;
   let lastLegendKey = null;
   let lastReticleTagKey = null;
+  let lastDiegeticCueKey = null;
   let lastTouchMode = null;
   let lastMobileBarSig = null;
   let lastHudSig = null;
@@ -82,9 +83,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   let prevLightsOn = null;
   let prevMuted = null;
 
+  // Compact translucent top-left strip: Preset · Scene + inline Focus/Mute/Compare pills + detached transparent Fatigue bar
+  const topStack = makeEl('div', 'hud-top-stack');
   const panel = makeEl('div', 'hud-panel');
-
-  // Compact 1-line context header: Preset · Scene (+ Mute pill on tinnitus presets, Compare pill when active)
   const headerRow = makeEl('div', 'hud-header');
   const titleGroup = makeEl('div', 'hud-title-group');
   const presetEl = makeEl('span', 'hud-preset', '');
@@ -92,49 +93,26 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const sceneEl = makeEl('span', 'hud-scene', '');
   titleGroup.replaceChildren(presetEl, sepEl, sceneEl);
   const headerPills = makeEl('div', 'hud-header-pills');
+  const focusPill = makeEl('span', 'hud-pill is-hidden', '');
   const mutePill = makeEl('button', 'hud-mute-btn is-hidden', '🔊 M');
   mutePill.type = 'button';
   mutePill.setAttribute('aria-pressed', 'false');
   const comparePill = makeEl('span', 'hud-pill hud-pill-compare is-hidden', '');
-  headerPills.replaceChildren(mutePill, comparePill);
+  headerPills.replaceChildren(focusPill, mutePill, comparePill);
   headerRow.replaceChildren(titleGroup, headerPills);
+  panel.replaceChildren(headerRow);
 
-  // Focus (F) ON/OFF row
-  const focusRow = makeEl('div', 'hud-row');
-  const focusLabel = makeEl('span', 'hud-label', '');
-  const focusPill = makeEl('span', 'hud-pill', '');
-  focusRow.replaceChildren(focusLabel, focusPill);
-
-  // Fatigue meter row (<progress> uses DOM value attribute — zero inline styles, CSP-safe & accessible)
-  const fatigueRow = makeEl('div', 'hud-row');
-  const fatigueLabel = makeEl('span', 'hud-label', '');
-  const fatigueMeter = makeEl('progress', 'hud-fatigue-bar is-low');
+  // Detached transparent Fatigue progress bar (<progress> uses DOM value attribute — zero inline styles, CSP-safe & accessible)
+  const fatigueMeter = makeEl('progress', 'hud-fatigue-bar is-low is-hidden');
   fatigueMeter.max = 100;
   fatigueMeter.value = 0;
-  fatigueRow.replaceChildren(fatigueLabel, fatigueMeter);
 
-  // Gentle Rest (R) prompt once fatigue crosses decompensation onset (~60%)
-  const restHint = makeEl('div', 'hud-rest-hint is-hidden', '');
+  topStack.replaceChildren(panel, fatigueMeter);
 
-  // Contextual Glasses slide/pin position slider (shown only when slipped or actively sliding/pinning)
-  const slideRow = makeEl('div', 'hud-row is-hidden');
-  const slideLabel = makeEl('span', 'hud-label', '');
-  const slideWrap = makeEl('div', 'hud-slide-wrap');
-  const slideUpMark = makeEl('span', 'hud-slide-dir', '↑');
-  const slideSlider = makeEl('input', 'hud-slide-slider');
-  slideSlider.type = 'range';
-  slideSlider.min = '0';
-  slideSlider.max = '14';
-  slideSlider.step = '1';
-  slideSlider.value = '0';
-  slideSlider.disabled = true;
-  const slideDownMark = makeEl('span', 'hud-slide-dir', '↓');
-  slideWrap.replaceChildren(slideUpMark, slideSlider, slideDownMark);
-  slideRow.replaceChildren(slideLabel, slideWrap);
-
-  const slideHint = makeEl('div', 'hud-slide-hint is-hidden', '');
-
-  panel.replaceChildren(headerRow, focusRow, fatigueRow, restHint, slideRow, slideHint);
+  // Bottom-center diegetic contextual keycap cue (Rest R / Glasses Space-Shift)
+  const diegeticCue = makeEl('div', 'hud-diegetic-cue is-hidden', '');
+  diegeticCue.setAttribute('role', 'status');
+  diegeticCue.setAttribute('aria-live', 'polite');
 
   // Transient action toast (Z / V / T / L / M)
   const toast = makeEl('div', 'hud-toast', '');
@@ -264,17 +242,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   };
   overlay.addEventListener('click', onOverlayClick);
 
-  rootElement.replaceChildren(panel, toast, controlsLegend, mobileBar, reticle, reticleTag, overlay);
+  rootElement.replaceChildren(topStack, toast, diegeticCue, controlsLegend, mobileBar, reticle, reticleTag, overlay);
 
   function updateStaticCopy(lang, touchMode) {
-    focusLabel.textContent = t(lang, 'hud.row.focus');
-    fatigueLabel.textContent = t(lang, 'hud.row.fatigue');
     fatigueMeter.setAttribute('aria-label', t(lang, 'hud.row.fatigue'));
-    slideSlider.setAttribute('aria-label', t(lang, 'hud.row.glassesPos'));
     mutePill.setAttribute('aria-label', t(lang, 'settings.label.muteAudio'));
     mutePill.title = t(lang, 'settings.label.muteAudio');
-    restHint.textContent = t(lang, 'hud.fatigue.restHint');
-    slideHint.textContent = t(lang, 'hud.glasses.slideHint');
     comparePill.textContent = t(lang, 'hud.badge.compare');
     helpOpticsLine.textContent = t(lang, 'hud.help.optics');
     helpEnvLine.textContent = t(lang, 'hud.help.env');
@@ -305,6 +278,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       lastTouchMode = isTouch;
       lastLegendKey = null;
       lastReticleTagKey = null;
+      lastDiegeticCueKey = null;
       lastOverlayMode = null;
       updateStaticCopy(lang, isTouch);
       rootElement.classList.toggle('is-touch', isTouch);
@@ -368,23 +342,19 @@ export function createHud(rootElement, initialState, callbacks = {}) {
         showToast(formatGlassesToast(state, lang));
       } else if (todNow !== prevTimeOfDay) {
         showToast(t(lang, `opt.tod.${todNow}`));
-      } else if (lightsNow !== prevLightsOn) {
+      } else if (lightsNow !== prevLightsOn && sceneId !== 'car_passenger') {
         const key =
-          sceneId === 'car_passenger'
+          sceneId === 'downtown_udine'
             ? lightsNow
-              ? 'toast.roadLightsOn'
-              : 'toast.roadLightsOff'
-            : sceneId === 'downtown_udine'
+              ? 'toast.streetLightsOn'
+              : 'toast.streetLightsOff'
+            : sceneId === 'computer'
               ? lightsNow
-                ? 'toast.streetLightsOn'
-                : 'toast.streetLightsOff'
-              : sceneId === 'computer'
-                ? lightsNow
-                  ? 'toast.deskLampOn'
-                  : 'toast.deskLampOff'
-                : lightsNow
-                  ? 'toast.lightsOn'
-                  : 'toast.lightsOff';
+                ? 'toast.deskLampOn'
+                : 'toast.deskLampOff'
+              : lightsNow
+                ? 'toast.lightsOn'
+                : 'toast.lightsOff';
         showToast(t(lang, key));
       } else if (mutedNow !== prevMuted) {
         showToast(mutedNow ? t(lang, 'toast.audioMuted') : t(lang, 'toast.audioOn'));
@@ -458,9 +428,11 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       const moveKey =
         sceneId === 'computer'
           ? 'hud.help.moveDesk'
-          : sc?.seatedOnly
-            ? 'hud.help.moveSeated'
-            : 'hud.help.moveFull';
+          : sceneId === 'classroom'
+            ? 'hud.help.moveClass'
+            : sc?.seatedOnly
+              ? 'hud.help.moveSeated'
+              : 'hud.help.moveFull';
       if (moveKey !== lastLegendKey) {
         lastLegendKey = moveKey;
         helpMoveLine.textContent = t(lang, moveKey);
@@ -473,17 +445,31 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     const isClosed = state.eyelidClose > 0.8 || state.activeZone === 'closed';
     const focusActive = Boolean(state.focusing) && !isClosed;
     const fatiguePct = Math.round(Math.min(100, Math.max(0, (state.fatigue || 0) * 100)));
-    const showFatigue = !compareNow && (showSuppression || Boolean(state.squinting) || fatiguePct >= 10);
+    const showFatigue = !compareNow && (showSuppression || Boolean(state.squinting) || fatiguePct >= 12);
     const slideMm = Math.round(Math.min(14, Math.max(0, (state.glassesSlide || 0) * 14)));
     const pinnedNow = Boolean(state.glassesPinned);
     const slidingNow = Boolean(state.glassesSlidingDown);
-    const showSlide =
+    const canCue = entered && !isTouch && !Boolean(state.settingsOpen) && !compareNow && !isClosed;
+    const nearLoupeReady =
       hasLens &&
       glassesOnNow &&
-      !compareNow &&
-      !isClosed &&
-      (slideMm >= 1 || pinnedNow || slidingNow);
-    const hudSig = `${lang}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${showSlide}|${slideMm}|${pinnedNow}|${slidingNow}`;
+      (s.aphakia || 0) > 0.5 &&
+      Boolean(state.holding) &&
+      state.heldOffset &&
+      state.heldOffset.z < 0.17 &&
+      slideMm < 3 &&
+      !pinnedNow &&
+      !slidingNow;
+    const cueKey = !canCue
+      ? null
+      : fatiguePct >= 60
+        ? 'hud.cue.rest'
+        : hasLens && glassesOnNow && slideMm >= 3 && !pinnedNow && !slidingNow
+          ? 'hud.cue.slideUp'
+          : nearLoupeReady
+            ? 'hud.cue.slideLoupe'
+            : null;
+    const hudSig = `${lang}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${cueKey || ''}`;
     if (hudSig === lastHudSig) return;
     lastHudSig = hudSig;
 
@@ -497,18 +483,17 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       mutePill.setAttribute('aria-pressed', mutedNow ? 'true' : 'false');
     }
 
-    focusRow.classList.toggle('is-hidden', !showSuppression);
-    fatigueRow.classList.toggle('is-hidden', !showFatigue);
-
+    focusPill.classList.toggle('is-hidden', !showSuppression);
     if (showSuppression) {
       focusPill.textContent = isClosed
         ? t(lang, 'hud.focus.resting')
         : focusActive
-          ? t(lang, 'settings.on')
-          : t(lang, 'settings.off');
+          ? `F · ${t(lang, 'settings.on')}`
+          : `F · ${t(lang, 'settings.off')}`;
       focusPill.classList.toggle('is-on', focusActive);
     }
 
+    fatigueMeter.classList.toggle('is-hidden', !showFatigue);
     if (showFatigue) {
       fatigueMeter.value = fatiguePct;
       const isHigh = fatiguePct >= 70;
@@ -516,23 +501,13 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       fatigueMeter.classList.toggle('is-low', !isMid && !isHigh);
       fatigueMeter.classList.toggle('is-mid', isMid);
       fatigueMeter.classList.toggle('is-high', isHigh);
-
-      const showRestPrompt = !isClosed && fatiguePct >= 60;
-      restHint.classList.toggle('is-hidden', !showRestPrompt);
-    } else {
-      restHint.classList.add('is-hidden');
     }
 
-    slideRow.classList.toggle('is-hidden', !showSlide);
-    if (showSlide) {
-      slideLabel.textContent = pinnedNow ? t(lang, 'hud.glasses.pinnedLabel') : t(lang, 'hud.row.glassesPos');
-      slideLabel.classList.toggle('is-accent', pinnedNow);
-      slideSlider.value = String(slideMm);
-      slideSlider.classList.toggle('is-pinned', pinnedNow);
-      const showSlideHint = slideMm >= 4 && !pinnedNow && !slidingNow;
-      slideHint.classList.toggle('is-hidden', !showSlideHint);
-    } else {
-      slideHint.classList.add('is-hidden');
+    diegeticCue.classList.toggle('is-hidden', !cueKey);
+    diegeticCue.classList.toggle('is-urgent', cueKey === 'hud.cue.rest');
+    if (cueKey && cueKey !== lastDiegeticCueKey) {
+      lastDiegeticCueKey = cueKey;
+      setKeycapText(diegeticCue, t(lang, cueKey));
     }
   }
 

@@ -648,102 +648,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   bellGroup.add(bellBack, bellDome, strikerRod, strikerBall, conduit);
   scene.add(bellGroup);
 
-  // 3. Classroom Coat Rack (appendiabiti) along back wall
-  const coatRack = new THREE.Group();
-  coatRack.position.set(0, 1.48, 4.16);
-  coatRack.rotation.y = Math.PI;
-
-  const rackWoodMat = new THREE.MeshStandardMaterial({ color: '#8f6034', roughness: 0.68 });
-  const rackRail = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.11, 0.028), rackWoodMat);
-  rackRail.castShadow = true;
-  rackRail.receiveShadow = true;
-  coatRack.add(rackRail);
-
-  const hookMat = new THREE.MeshStandardMaterial({ color: '#727880', metalness: 0.72, roughness: 0.34 });
-  const hookStemGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.06, 8);
-  const hookTipGeo = new THREE.SphereGeometry(0.01, 8, 6);
-  const coatBodyGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.54, 10);
-  const coatSleeveGeo = new THREE.CylinderGeometry(0.042, 0.036, 0.42, 8);
-  const coatCollarGeo = new THREE.TorusGeometry(0.062, 0.022, 6, 12);
-
-  const coatSpecs = [
-    { x: -2.02, col: '#2d7a74', yaw: 0.06, hScale: 1.04 },
-    { x: -1.40, col: '#d49a2a', yaw: -0.05, hScale: 1.0 },
-    { x: -0.78, col: '#8c2d3b', yaw: 0.04, hScale: 0.94 },
-    { x: -0.18, col: '#3a5882', yaw: -0.06, hScale: 1.06, hasScarf: true },
-    { x: 0.46, col: '#2f6346', yaw: 0.07, hScale: 0.98 },
-    { x: 1.15, col: '#273652', yaw: -0.04, hScale: 1.05 },
-    { x: 1.88, col: '#b85a32', yaw: 0.05, hScale: 0.95 },
-  ];
-
-  // Shared 9 hooks along the 4.6m rail
-  for (let i = 0; i < 9; i += 1) {
-    const hx = -2.05 + i * 0.51;
-    const stem = new THREE.Mesh(hookStemGeo, hookMat);
-    stem.rotation.x = Math.PI / 2;
-    stem.position.set(hx, 0.01, 0.04);
-    const tip = new THREE.Mesh(hookTipGeo, hookMat);
-    tip.position.set(hx, 0.025, 0.07);
-    coatRack.add(stem, tip);
-  }
-
-  let scarfPivot = null;
-  for (const c of coatSpecs) {
-    const coat = new THREE.Group();
-    coat.position.set(c.x, -0.01, 0.085);
-    coat.rotation.y = c.yaw;
-
-    const cMat = new THREE.MeshStandardMaterial({ color: c.col, roughness: 0.88 });
-    const torso = new THREE.Mesh(coatBodyGeo, cMat);
-    torso.scale.set(1.1, c.hScale, 0.55);
-    torso.position.set(0, -0.28 * c.hScale, 0);
-    torso.castShadow = true;
-
-    const lSleeve = new THREE.Mesh(coatSleeveGeo, cMat);
-    lSleeve.position.set(-0.145, -0.26, 0.01);
-    lSleeve.rotation.z = -0.18;
-
-    const rSleeve = new THREE.Mesh(coatSleeveGeo, cMat);
-    rSleeve.position.set(0.145, -0.26, 0.01);
-    rSleeve.rotation.z = 0.16;
-
-    const collar = new THREE.Mesh(coatCollarGeo, cMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, 0.01, 0);
-
-    coat.add(torso, lSleeve, rSleeve, collar);
-
-    if (c.hasScarf) {
-      const scarfTex = makeTex(128, 256, (ctx, w, h) => {
-        ctx.fillStyle = '#c43e38';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#e7dec5';
-        for (let sy = 20; sy < h; sy += 44) {
-          ctx.fillRect(0, sy, w, 14);
-        }
-      });
-      const scarfMat = new THREE.MeshStandardMaterial({ map: scarfTex, roughness: 0.92 });
-      scarfPivot = new THREE.Group();
-      scarfPivot.position.set(0.02, 0.02, 0.04);
-
-      const scarfLoop = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.02, 6, 12), scarfMat);
-      scarfLoop.rotation.x = Math.PI / 2;
-      const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.34, 0.016), scarfMat);
-      tailL.position.set(-0.032, -0.18, 0.04);
-      tailL.rotation.z = 0.05;
-      const tailR = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.28, 0.016), scarfMat);
-      tailR.position.set(0.035, -0.15, 0.045);
-      tailR.rotation.z = -0.06;
-
-      scarfPivot.add(scarfLoop, tailL, tailR);
-      coat.add(scarfPivot);
-    }
-
-    coatRack.add(coat);
-  }
-  scene.add(registerFocus(coatRack));
-
-  // 4. Proper tubular/wooden teacher chair at (0.77, 0, -3.53) facing +Z
+  // 3. Proper tubular/wooden teacher chair at (0.77, 0, -3.53) facing +Z
   const teacherChair = new THREE.Group();
   teacherChair.position.set(0.77, 0, -3.53);
   const tSteelMat = new THREE.MeshStandardMaterial({ color: '#3b4048', metalness: 0.5, roughness: 0.45 });
@@ -1025,72 +930,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
   orarioGroup.add(orarioFrame, registerFocus(orarioBoard));
   scene.add(orarioGroup);
 
-  // 8. Sistema Metrico Decimale chart on back wall (x = 0.0, y = 2.28, z = 4.16)
-  const metricTex = makeTex(1024, 700, (ctx, w, h) => {
-    ctx.fillStyle = '#efe7cf';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#5c4932';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(18, 18, w - 36, h - 36);
-
-    ctx.fillStyle = '#2c241b';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 44px Georgia, serif';
-    ctx.fillText('SISTEMA METRICO DECIMALE', w * 0.5, 76);
-
-    const sections = [
-      { y: 150, title: 'LUNGHEZZA (Metro)', units: 'km · hm · dam · m · dm · cm · mm', col: '#2b5b8c' },
-      { y: 270, title: 'MASSA (Chilogrammo)', units: 'kg · hg · dag · g · dg · cg · mg', col: '#8c3b32' },
-      { y: 390, title: 'CAPACITÀ (Litro)', units: 'hl · dal · l · dl · cl · ml', col: '#2d6e4a' },
-      { y: 510, title: 'SUPERFICIE & VOLUME', units: '1 m² = 100 dm²   |   1 m³ = 1000 dm³', col: '#5c4b32' },
-    ];
-    sections.forEach((s) => {
-      ctx.fillStyle = s.col;
-      ctx.font = 'bold 28px Georgia, serif';
-      ctx.fillText(s.title, w * 0.5, s.y);
-      ctx.fillStyle = '#22262d';
-      ctx.font = '26px Georgia, serif';
-      ctx.fillText(s.units, w * 0.5, s.y + 42);
-      ctx.strokeStyle = 'rgba(92,73,50,0.28)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(80, s.y + 66);
-      ctx.lineTo(w - 80, s.y + 66);
-      ctx.stroke();
-    });
-
-    // Metric scale bar at bottom
-    ctx.strokeStyle = '#22262d';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(140, 610, w - 280, 26);
-    for (let i = 0; i <= 10; i += 1) {
-      const tx = 140 + ((w - 280) * i) / 10;
-      ctx.beginPath();
-      ctx.moveTo(tx, 610);
-      ctx.lineTo(tx, 636);
-      ctx.stroke();
-    }
-  });
-
-  const metricChart = new THREE.Group();
-  metricChart.position.set(0.0, 2.28, 4.16);
-  metricChart.rotation.y = Math.PI;
-  const chartSheet = new THREE.Mesh(
-    new THREE.BoxGeometry(1.30, 0.88, 0.008),
-    new THREE.MeshStandardMaterial({ map: metricTex, roughness: 0.85 })
-  );
-  const dowelGeo = new THREE.CylinderGeometry(0.014, 0.014, 1.38, 10);
-  const dowelMat = new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.72 });
-  const topDowel = new THREE.Mesh(dowelGeo, dowelMat);
-  topDowel.rotation.z = Math.PI / 2;
-  topDowel.position.set(0, 0.45, 0.008);
-  const botDowel = new THREE.Mesh(dowelGeo, dowelMat);
-  botDowel.rotation.z = Math.PI / 2;
-  botDowel.position.set(0, -0.45, 0.008);
-  metricChart.add(registerFocus(chartSheet), topDowel, botDowel);
-  scene.add(metricChart);
-
-  // 9. Wastebasket (cestino) with crumpled paper balls at (2.35, 0, -3.78)
+  // 7. Wastebasket (cestino) with crumpled paper balls at (2.35, 0, -3.78)
   const wastebasket = new THREE.Group();
   wastebasket.position.set(2.35, 0, -3.78);
   const binMat = new THREE.MeshStandardMaterial({
@@ -1207,12 +1047,7 @@ export function populateClassroomProps({ scene, addFocusMesh, colliders, makeCan
 
   scene.add(cabinetUpgrade);
 
-  function updateProps(simTime) {
-    if (scarfPivot) {
-      const t = Number.isFinite(simTime) ? simTime : 0;
-      scarfPivot.rotation.z = Math.sin(t * 1.1) * 0.012;
-    }
-  }
+  function updateProps() {}
 
   return { updateProps };
 }
