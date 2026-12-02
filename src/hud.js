@@ -82,8 +82,10 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   let prevTimeOfDay = null;
   let prevLightsOn = null;
   let prevMuted = null;
+  let prevFocusing = null;
+  let prevEyesClosed = null;
 
-  // Compact translucent top-left strip: Preset · Scene + inline Focus/Mute/Compare pills + detached transparent Fatigue bar
+  // Compact translucent top-left strip: Persona · Scene + Mute/Compare pills, paired below with Focus + Fatigue pill
   const topStack = makeEl('div', 'hud-top-stack');
   const panel = makeEl('div', 'hud-panel');
   const headerRow = makeEl('div', 'hud-header');
@@ -93,21 +95,29 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const sceneEl = makeEl('span', 'hud-scene', '');
   titleGroup.replaceChildren(presetEl, sepEl, sceneEl);
   const headerPills = makeEl('div', 'hud-header-pills');
-  const focusPill = makeEl('span', 'hud-pill is-hidden', '');
   const mutePill = makeEl('button', 'hud-mute-btn is-hidden', '🔊 M');
   mutePill.type = 'button';
   mutePill.setAttribute('aria-pressed', 'false');
   const comparePill = makeEl('span', 'hud-pill hud-pill-compare is-hidden', '');
-  headerPills.replaceChildren(focusPill, mutePill, comparePill);
+  headerPills.replaceChildren(mutePill, comparePill);
   headerRow.replaceChildren(titleGroup, headerPills);
   panel.replaceChildren(headerRow);
 
-  // Detached transparent Fatigue progress bar (<progress> uses DOM value attribute — zero inline styles, CSP-safe & accessible)
-  const fatigueMeter = makeEl('progress', 'hud-fatigue-bar is-low is-hidden');
+  // Paired Focus + Fatigue pill (Focus toggle + Fatigue label, <progress> bar, and % readout; zero inline styles)
+  const fatigueChip = makeEl('div', 'hud-fatigue-chip is-low is-hidden');
+  const focusPill = makeEl('button', 'hud-pill hud-focus-btn is-hidden', '');
+  focusPill.type = 'button';
+  focusPill.setAttribute('aria-pressed', 'false');
+  const fatigueGroup = makeEl('div', 'hud-fatigue-group');
+  const fatigueLabel = makeEl('span', 'hud-fatigue-label', '');
+  const fatigueMeter = makeEl('progress', 'hud-fatigue-bar is-low');
   fatigueMeter.max = 100;
   fatigueMeter.value = 0;
+  const fatiguePctEl = makeEl('span', 'hud-fatigue-pct', '0%');
+  fatigueGroup.replaceChildren(fatigueLabel, fatigueMeter, fatiguePctEl);
+  fatigueChip.replaceChildren(focusPill, fatigueGroup);
 
-  topStack.replaceChildren(panel, fatigueMeter);
+  topStack.replaceChildren(panel, fatigueChip);
 
   // Bottom-center diegetic contextual keycap cue (Rest R / Glasses Space-Shift)
   const diegeticCue = makeEl('div', 'hud-diegetic-cue is-hidden', '');
@@ -149,19 +159,30 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   };
   const mobileSettingsBtn = makeActionBtn();
   const mobileCompareBtn = makeActionBtn();
+  const mobileFocusBtn = makeActionBtn();
+  mobileFocusBtn.classList.add('hud-mobile-focus');
   const mobileGlassesBtn = makeActionBtn();
   const mobileSitBtn = makeActionBtn();
-  mobileBar.replaceChildren(mobileSettingsBtn, mobileCompareBtn, mobileGlassesBtn, mobileSitBtn);
+  mobileBar.replaceChildren(mobileSettingsBtn, mobileCompareBtn, mobileFocusBtn, mobileGlassesBtn, mobileSitBtn);
 
   const stopBarEvent = (e) => e.stopPropagation();
   const onMobileSettings = () => callbacks.onSettingsToggle?.();
   const onMobileCompare = () => callbacks.onCompareToggle?.();
+  const onMobileFocus = () => callbacks.onFocusToggle?.();
   const onMobileGlasses = () => callbacks.onGlassesToggle?.();
   const onMobileSit = () => callbacks.onSitToggle?.();
+  const onFocusClick = (e) => {
+    e.stopPropagation();
+    callbacks.onFocusToggle?.();
+  };
   const onMuteClick = (e) => {
     e.stopPropagation();
     callbacks.onMuteToggle?.();
   };
+  focusPill.addEventListener('touchstart', stopBarEvent, { passive: true });
+  focusPill.addEventListener('pointerdown', stopBarEvent);
+  focusPill.addEventListener('mousedown', stopBarEvent);
+  focusPill.addEventListener('click', onFocusClick);
   mutePill.addEventListener('touchstart', stopBarEvent, { passive: true });
   mutePill.addEventListener('pointerdown', stopBarEvent);
   mutePill.addEventListener('mousedown', stopBarEvent);
@@ -172,6 +193,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   mobileBar.addEventListener('click', stopBarEvent);
   mobileSettingsBtn.addEventListener('click', onMobileSettings);
   mobileCompareBtn.addEventListener('click', onMobileCompare);
+  mobileFocusBtn.addEventListener('click', onMobileFocus);
   mobileGlassesBtn.addEventListener('click', onMobileGlasses);
   mobileSitBtn.addEventListener('click', onMobileSit);
 
@@ -245,7 +267,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   rootElement.replaceChildren(topStack, toast, diegeticCue, controlsLegend, mobileBar, reticle, reticleTag, overlay);
 
   function updateStaticCopy(lang, touchMode) {
+    fatigueLabel.textContent = t(lang, 'hud.row.fatigue');
     fatigueMeter.setAttribute('aria-label', t(lang, 'hud.row.fatigue'));
+    focusPill.title = t(lang, 'hud.focus.label');
     mutePill.setAttribute('aria-label', t(lang, 'settings.label.muteAudio'));
     mutePill.title = t(lang, 'settings.label.muteAudio');
     comparePill.textContent = t(lang, 'hud.badge.compare');
@@ -263,6 +287,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     copyContactBtn.textContent = t(lang, 'action.copy');
     mobileSettingsBtn.textContent = t(lang, 'hud.mobile.settings');
     mobileCompareBtn.textContent = t(lang, 'hud.mobile.compare');
+    mobileFocusBtn.textContent = t(lang, 'hud.focus.label');
   }
 
   function update(state) {
@@ -314,9 +339,13 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     const glassesOnNow = Boolean(state.glassesOn);
     const glassesSlotNow = state.glassesSlot || 'distance';
     const compareNow = Boolean(state.compareNormal);
+    const hasSuppression = hasSuppressionMechanics(s);
+    const showSuppression = hasSuppression && !compareNow;
     const todNow = state.timeOfDay || 'sunny';
     const lightsNow = state.lightsOn !== false;
     const mutedNow = Boolean(state.muted);
+    const focusingNow = Boolean(state.focusing);
+    const eyesClosedNow = Boolean(state.eyesClosed);
     if (!toastSeeded) {
       toastSeeded = true;
     } else if (entered) {
@@ -339,6 +368,15 @@ export function createHud(rootElement, initialState, callbacks = {}) {
         (glassesOnNow !== prevGlassesOn || glassesSlotNow !== prevGlassesSlot)
       ) {
         showToast(formatGlassesToast(state, lang));
+      } else if (
+        !personaOrSceneChanged &&
+        !compareNow &&
+        showSuppression &&
+        !eyesClosedNow &&
+        !prevEyesClosed &&
+        focusingNow !== prevFocusing
+      ) {
+        showToast(t(lang, focusingNow ? 'toast.focusOn' : 'toast.focusOff'));
       } else if (todNow !== prevTimeOfDay) {
         showToast(t(lang, `opt.tod.${todNow}`));
       } else if (lightsNow !== prevLightsOn && sceneId !== 'car_passenger') {
@@ -368,6 +406,8 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     prevTimeOfDay = todNow;
     prevLightsOn = lightsNow;
     prevMuted = mutedNow;
+    prevFocusing = focusingNow;
+    prevEyesClosed = eyesClosedNow;
 
     // H toggles bottom-left keymap legend only; top-left status HUD stays visible
     controlsLegend.classList.toggle('is-hidden', !state.hudVisible || isTouch);
@@ -391,17 +431,29 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     reticleTag.classList.toggle('is-hidden', !showReticle || !reticleTagKey);
     overlay.classList.toggle('is-hidden', entered);
 
+    const isClosed = state.eyelidClose > 0.8 || state.activeZone === 'closed';
+    const focusActive = Boolean(state.focusing) && !isClosed;
+    const fatiguePct = Math.round(Math.min(100, Math.max(0, (state.fatigue || 0) * 100)));
+    const focusCritical = focusActive && fatiguePct >= 70;
+    const focusStrained = focusActive && fatiguePct >= 58 && !focusCritical;
+
     if (isTouch && entered) {
       const settingsOpen = Boolean(state.settingsOpen);
       const glassesActive = hasLens && Boolean(state.glassesOn);
       const seatedOnly = Boolean(sc?.seatedOnly);
-      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${seatedOnly}|${state.mode}`;
+      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${hasSuppression}|${focusActive}|${focusStrained}|${focusCritical}|${isClosed}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${seatedOnly}|${state.mode}`;
       if (mobileBarSig !== lastMobileBarSig) {
         lastMobileBarSig = mobileBarSig;
         mobileSettingsBtn.classList.toggle('is-active', settingsOpen);
         mobileSettingsBtn.setAttribute('aria-pressed', settingsOpen ? 'true' : 'false');
         mobileCompareBtn.classList.toggle('is-active', compareNow);
         mobileCompareBtn.setAttribute('aria-pressed', compareNow ? 'true' : 'false');
+        mobileFocusBtn.classList.toggle('is-hidden', !hasSuppression);
+        mobileFocusBtn.disabled = !hasSuppression || compareNow || isClosed;
+        mobileFocusBtn.classList.toggle('is-active', showSuppression && focusActive);
+        mobileFocusBtn.classList.toggle('is-strained', showSuppression && focusStrained);
+        mobileFocusBtn.classList.toggle('is-critical', showSuppression && focusCritical);
+        mobileFocusBtn.setAttribute('aria-pressed', showSuppression && focusActive ? 'true' : 'false');
         mobileGlassesBtn.disabled = !hasLens;
         mobileGlassesBtn.classList.toggle('is-active', glassesActive);
         mobileGlassesBtn.setAttribute('aria-pressed', glassesActive ? 'true' : 'false');
@@ -441,12 +493,8 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       }
     }
 
-    const showSuppression = hasSuppressionMechanics(s) && !compareNow;
     const hasTinnitus = (s.tinnitus ?? 1) > 0.005;
     const showMutePill = hasTinnitus && !compareNow;
-    const isClosed = state.eyelidClose > 0.8 || state.activeZone === 'closed';
-    const focusActive = Boolean(state.focusing) && !isClosed;
-    const fatiguePct = Math.round(Math.min(100, Math.max(0, (state.fatigue || 0) * 100)));
     const showFatigue = !compareNow && (showSuppression || Boolean(state.squinting) || fatiguePct >= 12);
     const slideMm = Math.round(Math.min(14, Math.max(0, (state.glassesSlide || 0) * 14)));
     const pinnedNow = Boolean(state.glassesPinned);
@@ -471,7 +519,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
           : nearLoupeReady
             ? 'hud.cue.slideLoupe'
             : null;
-    const hudSig = `${lang}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${cueKey || ''}`;
+    const hudSig = `${lang}|${isTouch}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${cueKey || ''}`;
     if (hudSig === lastHudSig) return;
     lastHudSig = hudSig;
 
@@ -485,28 +533,36 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       mutePill.setAttribute('aria-pressed', mutedNow ? 'true' : 'false');
     }
 
+    fatigueChip.classList.toggle('is-hidden', !showFatigue);
     focusPill.classList.toggle('is-hidden', !showSuppression);
     if (showSuppression) {
+      focusPill.disabled = isClosed;
       focusPill.textContent = isClosed
         ? t(lang, 'hud.focus.resting')
-        : focusActive
-          ? `F · ${t(lang, 'settings.on')}`
-          : `F · ${t(lang, 'settings.off')}`;
+        : `${t(lang, 'hud.focus.label')}${isTouch ? '' : ' [F]'}: ${focusActive ? t(lang, 'settings.on') : t(lang, 'settings.off')}`;
       focusPill.classList.toggle('is-on', focusActive);
+      focusPill.classList.toggle('is-strained', focusStrained);
+      focusPill.classList.toggle('is-critical', focusCritical);
+      focusPill.classList.toggle('is-resting', isClosed);
+      focusPill.setAttribute('aria-pressed', focusActive ? 'true' : 'false');
     }
 
-    fatigueMeter.classList.toggle('is-hidden', !showFatigue);
+    const isHigh = fatiguePct >= 70;
+    const isMid = fatiguePct >= 45 && !isHigh;
     if (showFatigue) {
       fatigueMeter.value = fatiguePct;
-      const isHigh = fatiguePct >= 70;
-      const isMid = fatiguePct >= 45 && !isHigh;
-      fatigueMeter.classList.toggle('is-low', !isMid && !isHigh);
-      fatigueMeter.classList.toggle('is-mid', isMid);
-      fatigueMeter.classList.toggle('is-high', isHigh);
+      fatiguePctEl.textContent = `${fatiguePct}%`;
+      for (const el of [fatigueChip, fatigueMeter]) {
+        el.classList.toggle('is-low', !isMid && !isHigh);
+        el.classList.toggle('is-mid', isMid);
+        el.classList.toggle('is-high', isHigh);
+      }
     }
 
+    const restCueCritical = cueKey === 'hud.cue.rest' && isHigh;
     diegeticCue.classList.toggle('is-hidden', !cueKey);
-    diegeticCue.classList.toggle('is-urgent', cueKey === 'hud.cue.rest');
+    diegeticCue.classList.toggle('is-urgent', cueKey === 'hud.cue.rest' && !restCueCritical);
+    diegeticCue.classList.toggle('is-critical', restCueCritical);
     if (cueKey && cueKey !== lastDiegeticCueKey) {
       lastDiegeticCueKey = cueKey;
       setKeycapText(diegeticCue, t(lang, cueKey));
@@ -528,6 +584,10 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     cardFooter.removeEventListener('mousedown', stopBarEvent);
     cardFooter.removeEventListener('click', stopBarEvent);
     copyContactBtn.removeEventListener('click', onCopyContactClick);
+    focusPill.removeEventListener('touchstart', stopBarEvent);
+    focusPill.removeEventListener('pointerdown', stopBarEvent);
+    focusPill.removeEventListener('mousedown', stopBarEvent);
+    focusPill.removeEventListener('click', onFocusClick);
     mutePill.removeEventListener('touchstart', stopBarEvent);
     mutePill.removeEventListener('pointerdown', stopBarEvent);
     mutePill.removeEventListener('mousedown', stopBarEvent);
@@ -538,6 +598,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mobileBar.removeEventListener('click', stopBarEvent);
     mobileSettingsBtn.removeEventListener('click', onMobileSettings);
     mobileCompareBtn.removeEventListener('click', onMobileCompare);
+    mobileFocusBtn.removeEventListener('click', onMobileFocus);
     mobileGlassesBtn.removeEventListener('click', onMobileGlasses);
     mobileSitBtn.removeEventListener('click', onMobileSit);
     rootElement.classList.remove('is-touch');

@@ -192,6 +192,7 @@ export const TRANSLATIONS = Object.freeze({
 
     // HUD, toasts & overlay
     'hud.row.fatigue': 'Fatigue',
+    'hud.focus.label': 'Focus',
     'hud.focus.resting': 'Resting',
     'hud.badge.compare': 'Compare',
     'hud.cue.rest': '[R] Close eyes to rest',
@@ -215,6 +216,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.deskLampOff': 'Desk Lamp: OFF',
     'toast.audioOn': 'Tinnitus Audio: ON',
     'toast.audioMuted': 'Tinnitus Audio: Muted',
+    'toast.focusOn': 'Focus: ON',
+    'toast.focusOff': 'Focus: OFF (Relaxed)',
     'toast.customSaved': 'Custom profile saved',
     'toast.linkCopied': 'Shareable link copied',
     'toast.urlUpdated': 'Shareable URL ready in address bar',
@@ -437,6 +440,7 @@ export const TRANSLATIONS = Object.freeze({
     'persona.presbyopia.desc': 'Perdita di messa a fuoco da vicino: lontano nitido, testo vicino sfocato. Premi Z per lenti progressive.',
 
     'hud.row.fatigue': 'Fatica',
+    'hud.focus.label': 'Focus',
     'hud.focus.resting': 'Riposo',
     'hud.badge.compare': 'Confronto',
     'hud.cue.rest': '[R] Chiudi gli occhi per riposare',
@@ -460,6 +464,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.deskLampOff': 'Lampada scrivania: OFF',
     'toast.audioOn': 'Audio acufene: ON',
     'toast.audioMuted': 'Audio acufene: Muto',
+    'toast.focusOn': 'Focus: ON',
+    'toast.focusOff': 'Focus: OFF (Rilassato)',
     'toast.customSaved': 'Profilo salvato',
     'toast.linkCopied': 'Link copiato',
     'toast.urlUpdated': 'URL pronto nella barra indirizzi',
@@ -680,6 +686,7 @@ export const TRANSLATIONS = Object.freeze({
     'persona.presbyopia.desc': 'Leeftijdsgebonden leesverlies: veraf scherp, lezen wazig. Druk op Z voor een multifocale bril.',
 
     'hud.row.fatigue': 'Vermoeidheid',
+    'hud.focus.label': 'Focus',
     'hud.focus.resting': 'Rust',
     'hud.badge.compare': 'Vergelijk',
     'hud.cue.rest': '[R] Sluit ogen om te rusten',
@@ -703,6 +710,8 @@ export const TRANSLATIONS = Object.freeze({
     'toast.deskLampOff': 'Bureaulamp: UIT',
     'toast.audioOn': 'Tinnitus-audio: AAN',
     'toast.audioMuted': 'Tinnitus-audio: Gedempt',
+    'toast.focusOn': 'Focus: AAN',
+    'toast.focusOff': 'Focus: UIT (Ontspannen)',
     'toast.customSaved': 'Profiel opgeslagen',
     'toast.linkCopied': 'Deellink gekopieerd',
     'toast.urlUpdated': 'Deel-URL klaar in adresbalk',

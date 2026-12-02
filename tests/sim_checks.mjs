@@ -1124,7 +1124,16 @@ assert.ok(!settingsSrc.includes('sceneDesc'), 'Scene box must omit redundant sce
 assert.ok(!settingsSrc.includes('statusBadge') && !settingsSrc.includes('customNameInput'), 'Settings header must omit redundant profile badge and fake multi-profile name input');
 assert.ok(settingsSrc.includes('settings-footer') && settingsSrc.includes('custom-bar'), 'settings drawer must include sticky Language footer and Custom Save/Share bar');
 const hudSrc = fs.readFileSync(new URL('../src/hud.js', import.meta.url), 'utf8');
-assert.ok(hudSrc.includes("makeEl('progress'") && hudSrc.includes('hud-toast') && hudSrc.includes('hud-diegetic-cue') && hudSrc.includes('hud-mute-btn'), 'HUD must include transparent fatigue bar, diegetic cue pill, mute pill, and action toast');
+assert.ok(
+  hudSrc.includes("makeEl('progress'") &&
+    hudSrc.includes('hud-fatigue-chip') &&
+    hudSrc.includes('hud-fatigue-pct') &&
+    hudSrc.includes('hud-focus-btn') &&
+    hudSrc.includes('hud-toast') &&
+    hudSrc.includes('hud-diegetic-cue') &&
+    hudSrc.includes('hud-mute-btn'),
+  'HUD must include frosted fatigue chip, focus button, diegetic cue pill, mute pill, and action toast'
+);
 assert.ok(!hudSrc.includes('panel.classList.toggle(\'is-hidden\''), 'H key must toggle keymap legend only, keeping top-left status HUD visible');
 assert.ok(hudSrc.includes('resting') && hudSrc.includes('reticle.classList.toggle'), 'HUD must hide reticle while resting');
 assert.ok(fragSrc.includes('uGlassesHand') && fragSrc.includes('smin('), 'vision.frag.glsl must render smooth smin left-hand silhouette while pinning/sliding glasses');
@@ -1426,6 +1435,11 @@ assert.equal(t('it', 'toast.compareOff', { preset: 'Frut' }), 'Ritorno a Frut');
 assert.equal(t('nl', 'hud.cue.rest'), '[R] Sluit ogen om te rusten');
 assert.equal(t('it', 'hud.cue.slideUp'), '[Spazio] Occhiali su · [Shift] Giù');
 assert.ok(!t('en', 'hud.help.envNoLights').includes('L Lights'), 'Car Passenger legend must omit disabled L Lights key');
+for (const lang of LANGUAGES) {
+  for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
+    assert.notEqual(t(lang, key), key, `missing ${key} translation for ${lang}`);
+  }
+}
 
 // 11. Validate tinnitus gain curve (desktop whisper floor + mobile speaker lift + unlock hooks)
 const gDeskRest = computeTinnitusGain({ isTouchDevice: false, fatigue: 0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
@@ -1805,6 +1819,134 @@ for (const lang of LANGUAGES) {
     compApi.dispose();
   } finally {
     globalThis.document = prevDocument;
+  }
+}
+
+// 17. Validate Focus & Fatigue HUD prominence, red/amber escalation, mobile Focus button, & toast suppression during Rest
+assert.ok(mainSrc.includes('onFocusToggle'), 'main.js must wire onFocusToggle callback to HUD');
+for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
+  for (const lang of LANGUAGES) {
+    assert.notEqual(t(lang, key), key, `missing HUD focus i18n key ${lang}.${key}`);
+  }
+}
+{
+  const prevDoc = globalThis.document;
+  const makeClassList = (el) => {
+    const set = new Set(String(el._className || '').split(/\s+/).filter(Boolean));
+    const sync = () => { el._className = [...set].join(' '); };
+    return {
+      add: (...cs) => { cs.forEach((c) => c && set.add(c)); sync(); },
+      remove: (...cs) => { cs.forEach((c) => set.delete(c)); sync(); },
+      contains: (c) => set.has(c),
+      toggle: (c, force) => {
+        const next = force === undefined ? !set.has(c) : Boolean(force);
+        if (next) set.add(c); else set.delete(c);
+        sync();
+        return next;
+      },
+    };
+  };
+  const makeNode = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      _className: '',
+      children: [],
+      attrs: {},
+      textContent: '',
+      disabled: false,
+      value: 0,
+      max: 100,
+      set className(v) { this._className = v || ''; this.classList = makeClassList(this); },
+      get className() { return this._className; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...cs) { this.children = cs; },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    el.classList = makeClassList(el);
+    return el;
+  };
+  globalThis.document = {
+    createElement: makeNode,
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+    getElementById: () => null,
+  };
+  try {
+    const { createHud } = await import('../src/hud.js');
+    const root = makeNode('div');
+    const stHud = createSimState();
+    applyPersona(stHud, 'vuarbit_frut');
+    stHud.pointerLocked = true;
+    stHud.fatigue = 0.2;
+    const hud = createHud(root, stHud, {});
+    const findByClass = (node, cls) => {
+      if (node.classList?.contains(cls)) return node;
+      for (const ch of node.children || []) {
+        const hit = findByClass(ch, cls);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const focusPill = findByClass(root, 'hud-focus-btn');
+    const fatigueChip = findByClass(root, 'hud-fatigue-chip');
+    const fatiguePct = findByClass(root, 'hud-fatigue-pct');
+    const cue = findByClass(root, 'hud-diegetic-cue');
+    const toast = findByClass(root, 'hud-toast');
+    const mobileFocus = findByClass(root, 'hud-mobile-focus');
+
+    hud.update(stHud);
+    assert.ok(focusPill.classList.contains('is-on') && !focusPill.classList.contains('is-strained'));
+    assert.ok(fatigueChip.classList.contains('is-low') && fatiguePct.textContent === '20%');
+    assert.ok(cue.classList.contains('is-hidden'));
+
+    stHud.fatigue = 0.5;
+    hud.update(stHud);
+    assert.ok(fatigueChip.classList.contains('is-mid') && !focusPill.classList.contains('is-strained'));
+
+    stHud.fatigue = 0.62;
+    hud.update(stHud);
+    assert.ok(focusPill.classList.contains('is-strained') && !focusPill.classList.contains('is-critical'));
+    assert.ok(cue.classList.contains('is-urgent') && !cue.classList.contains('is-critical'));
+
+    stHud.fatigue = 0.75;
+    hud.update(stHud);
+    assert.ok(focusPill.classList.contains('is-critical') && !focusPill.classList.contains('is-strained'));
+    assert.ok(fatigueChip.classList.contains('is-high') && fatiguePct.textContent === '75%');
+    assert.ok(cue.classList.contains('is-critical') && !cue.classList.contains('is-urgent'));
+
+    stHud.focusing = false;
+    hud.update(stHud);
+    assert.equal(toast.textContent, 'Focus: OFF (Relaxed)');
+    assert.ok(!focusPill.classList.contains('is-on') && !focusPill.classList.contains('is-critical'));
+
+    stHud.focusing = true;
+    hud.update(stHud);
+    assert.equal(toast.textContent, 'Focus: ON');
+    stHud.eyesClosed = true;
+    stHud.eyelidClose = 1;
+    stHud.focusing = false;
+    hud.update(stHud);
+    assert.equal(focusPill.textContent, 'Resting');
+    assert.equal(focusPill.disabled, true);
+    assert.equal(toast.textContent, 'Focus: ON', 'closing eyes via R must not emit a Focus OFF toast');
+
+    stHud.eyesClosed = false;
+    stHud.eyelidClose = 0;
+    stHud.focusing = true;
+    stHud.isTouchDevice = true;
+    stHud.fatigue = 0.75;
+    hud.update(stHud);
+    assert.ok(!mobileFocus.classList.contains('is-hidden') && mobileFocus.classList.contains('is-active') && mobileFocus.classList.contains('is-critical'));
+
+    applyPersona(stHud, 'normal');
+    hud.update(stHud);
+    assert.ok(mobileFocus.classList.contains('is-hidden'), 'mobile Focus button must hide when persona lacks suppression mechanics');
+
+    hud.dispose();
+  } finally {
+    globalThis.document = prevDoc;
   }
 }
 

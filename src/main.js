@@ -216,6 +216,10 @@ async function init() {
     onMuteToggle() {
       state.muted = !state.muted;
     },
+    onFocusToggle() {
+      if (state.eyesClosed) return;
+      state.focusing = !state.focusing;
+    },
   });
 
   const unlockAudio = () => {
