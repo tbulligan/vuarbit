@@ -106,7 +106,7 @@ function paintFrontCover(ctx, w, h, lang, coverImg) {
   ctx.textBaseline = 'middle';
   ctx.fillText(t(lang, 'comic.masthead.meta'), w * 0.5, bandY + h * 0.0155);
 
-  // Bold crimson Bonelli-inspired character masthead ("DINO CJAN")
+  // Bold crimson Bonelli-inspired character masthead ("DARYL CJAN")
   ctx.save();
   ctx.font = '900 84px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';

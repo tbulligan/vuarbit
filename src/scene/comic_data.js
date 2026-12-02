@@ -11,7 +11,7 @@ export const COMIC_SPREAD_WIDTH_M = COMIC_PAGE_WIDTH_M * 2;
 export const COMIC_TEX_WIDTH = 768;
 export const COMIC_TEX_HEIGHT = 1008;
 
-export const COMIC_CHARACTER_NAME = 'DINO CJAN';
+export const COMIC_CHARACTER_NAME = 'DARYL CJAN';
 export const COMIC_ISSUE_TITLE = 'AGANIS!';
 export const COMIC_ISSUE_NUMBER = 14;
 
