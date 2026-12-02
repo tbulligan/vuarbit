@@ -275,9 +275,9 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     const acuityBlurNonDom = computeAcuityBlurUV(domIsOS ? vodAcuity : vosAcuity);
     const dipDeg = computeDiplopiaOffsetDeg(state.focusDistM, s);
     const hasDiplopia = Math.abs(dipDeg.dxDeg) >= 0.01 || Math.abs(dipDeg.dyDeg) >= 0.01;
-    // In single-vision / no-lens mode without diplopia, blend non-dominant acuity via binocular summation so OS acuity stays active
+    // In phakic binocular viewing without diplopia, blend non-dominant acuity via binocular summation so OS acuity stays active
     const acuityBlurDom =
-      lensProfile !== 'aphakic_bifocal' && !hasDiplopia
+      (s.aphakia || 0) <= 0.5 && !hasDiplopia
         ? rawDomBlur * 0.75 + acuityBlurNonDom * 0.25
         : rawDomBlur;
     const mlnUserScale = s.mlnScale ?? 1.0;

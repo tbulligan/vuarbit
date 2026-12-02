@@ -660,9 +660,11 @@ export function createCarPassengerScene(renderer = null) {
   oncomingFlashLight.position.set(-3.9, 0.85, -30);
   scene.add(oncomingFlashLight);
 
-  // Soft overhead night cabin ambient fill (high & wide decay -> even dim cabin contours with zero dashboard hotspot)
-  const dashBounceLight = new THREE.PointLight('#b6c4ba', 0, 3.2, 1.0);
-  dashBounceLight.position.set(0.0, 1.32, 0.18);
+  // Soft night cabin ambient fill + dynamic oncoming-headlight & passing-farmhouse interior sweep (stays strictly inside cabin)
+  const cabinFillBaseColor = new THREE.Color('#9ab0c4');
+  const cabinSweepColor = new THREE.Color('#ffefd2');
+  const dashBounceLight = new THREE.PointLight('#9ab0c4', 0, 2.2, 1.15);
+  dashBounceLight.position.set(0.0, 1.24, 0.05);
   scene.add(dashBounceLight);
 
   // --- CURVING & ROLLING ROAD RIBBON + FRIULIAN MORAINE EMBANKMENTS ---
@@ -913,6 +915,7 @@ export function createCarPassengerScene(renderer = null) {
   let closestOncomingX = -3.9;
   let closestOncomingY = 0;
   let comicHeadlightPulse = 0;
+  let closestHousePulse = 0;
   let lastSteerAng = 0;
   const forward = new THREE.Vector3();
   const sunWorldDir = new THREE.Vector3(-0.24, 0.20, -0.95).normalize();
@@ -1010,7 +1013,7 @@ export function createCarPassengerScene(renderer = null) {
 
       hemiLight.color.set(todPreset.hemiSky);
       hemiLight.groundColor.set(todPreset.hemiGround);
-      hemiLight.intensity = todPreset.hemiInt + 0.02;
+      hemiLight.intensity = todPreset.hemiInt + (todId === 'night' ? 0.08 : 0.02);
 
       sunLight.color.set(todPreset.sunColor);
       sunLight.intensity = todPreset.sunInt * 0.85;
@@ -1037,8 +1040,7 @@ export function createCarPassengerScene(renderer = null) {
 
       reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : 0.2;
       reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : 0.15;
-      dashBounceLight.intensity = todId === 'night' ? 0.018 : todId === 'dusk' ? 0.025 : 0.0;
-      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.28;
+      scene.environmentIntensity = (todId === 'night' ? 0.055 : 0.018) + todPreset.outdoorLux * 0.28;
     }
 
     if (worldDirty) {
@@ -1069,8 +1071,14 @@ export function createCarPassengerScene(renderer = null) {
       for (const d of delineators) {
         placeRouteObject(d.group, d.s, 0);
       }
+      closestHousePulse = 0;
+      const housesLit = currentRoadLight.houseWindowEmissive > 0.5;
       for (const h of houses) {
-        placeRouteObject(h.group, h.s, h.lateralX, h.baseRotY, true);
+        const hz = placeRouteObject(h.group, h.s, h.lateralX, h.baseRotY, true);
+        if (housesLit && Math.abs(hz) < 18.0 && Math.abs(h.lateralX) < 22.0) {
+          const hp = (1.0 - Math.abs(hz) / 18.0) * (1.0 - Math.abs(h.lateralX) / 22.0);
+          if (hp > closestHousePulse) closestHousePulse = hp;
+        }
       }
       for (const tr of trees) {
         placeRouteObject(tr.group, tr.s, tr.lateralX, 0, true);
@@ -1136,6 +1144,18 @@ export function createCarPassengerScene(renderer = null) {
         comicHeadlightPulse = 0;
       }
 
+      // Realistic dark-adapted cabin fill + warm sweep from oncoming headlights & passing lit farmhouses
+      if (todId === 'night' || todId === 'dusk') {
+        const isNight = todId === 'night';
+        const baseFill = isNight ? 0.32 : 0.18;
+        const sweepGain = comicHeadlightPulse * (isNight ? 1.65 : 0.90) + closestHousePulse * (isNight ? 0.45 : 0.20);
+        dashBounceLight.intensity = baseFill + sweepGain;
+        const warmMix = Math.min(1, comicHeadlightPulse * 1.15 + closestHousePulse * 0.75);
+        dashBounceLight.color.lerpColors(cabinFillBaseColor, cabinSweepColor, warmMix);
+      } else {
+        dashBounceLight.intensity = 0.0;
+      }
+
       // Sync horizonPivot world matrix before reading sun direction (no 1-frame shadow lag in bends or on T switch)
       horizonPivot.updateMatrixWorld(true);
       sunDisk.getWorldPosition(sunWorldDir).normalize();
@@ -1173,7 +1193,7 @@ export function createCarPassengerScene(renderer = null) {
       Math.max(0.02, 0.03 + todPreset.outdoorLux * (0.18 + sunAlign * 0.78) + oncomingGlare)
     );
 
-    const cabinShade = computeComicCabinShade(todPreset.outdoorLux, 0, comicHeadlightPulse);
+    const cabinShade = computeComicCabinShade(todPreset.outdoorLux, closestHousePulse * 0.35, comicHeadlightPulse);
     comicBook.update(step, state.language, cabinShade);
     eyeTracker.update(dt, state, camera, forward);
   }

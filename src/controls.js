@@ -181,7 +181,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     const chosen = findAimedPickable(camera);
     if (chosen) {
       state.holding = chosen.id;
-      const isAphakic = state.settings?.lensProfile === 'aphakic_bifocal';
+      const isAphakic = (state.settings?.aphakia || 0) > 0.5 && state.settings?.lensProfile === 'aphakic_bifocal';
       if (chosen.anchorToHead === false) {
         const initZ =
           isAphakic && Number.isFinite(chosen.aphakicHoldZ)

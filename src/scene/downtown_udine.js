@@ -1700,10 +1700,18 @@ export function createDowntownUdineScene(renderer) {
     busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : currentLight.tod === 'overcast' ? 0.08 : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
-    porticoLampMat.emissiveIntensity = currentLight.shopsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.08;
-    shelterLampMat.emissiveIntensity = currentLight.shopsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.06;
+    porticoLampMat.emissiveIntensity = currentLight.shopsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.0;
+    shelterLampMat.emissiveIntensity = currentLight.shopsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.0;
+    // Recessed portico shopfronts sit in shadow behind piers: darken unlit shop glass when closed so unshadowed street pools don't light them
+    const closedShopTint =
+      !currentLight.shopsOn && currentLight.tod === 'night'
+        ? '#3c4048'
+        : !currentLight.shopsOn && currentLight.tod === 'dusk'
+          ? '#6e6c74'
+          : '#ffffff';
     for (const sm of shopGlowMats) {
       sm.emissiveIntensity = currentLight.shopWindowEmissive;
+      sm.color.set(closedShopTint);
     }
     const upperWinInt = currentLight.shopsOn
       ? currentLight.tod === 'night'
@@ -1717,7 +1725,7 @@ export function createDowntownUdineScene(renderer) {
     }
     pharmacyMat.emissiveIntensity = currentLight.pharmacyEmissive;
     pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : currentLight.tod === 'overcast' ? 0.16 : 0.08;
-    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : 0.14;
+    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : currentLight.tod === 'overcast' ? 0.14 : 0.0;
     timetableMat.emissiveIntensity = currentLight.timetableEmissive;
   }
 

@@ -150,7 +150,6 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     dashEmissive: 0.15,
     houseWindowEmissive: 0.0,
     mirrorColor: '#7b8c9d',
-    streetlightsActive: false,
   }),
   overcast: Object.freeze({
     fogColor: '#8e9aa6',
@@ -173,7 +172,6 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     dashEmissive: 0.35,
     houseWindowEmissive: 0.4,
     mirrorColor: '#586470',
-    streetlightsActive: false,
   }),
   dusk: Object.freeze({
     fogColor: '#2a2236',
@@ -196,7 +194,6 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     dashEmissive: 0.65,
     houseWindowEmissive: 2.2,
     mirrorColor: '#262b38',
-    streetlightsActive: true,
   }),
   night: Object.freeze({
     fogColor: '#040710',
@@ -219,7 +216,6 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     dashEmissive: 0.78,
     houseWindowEmissive: 2.8,
     mirrorColor: '#101520',
-    streetlightsActive: true,
   }),
 });
 

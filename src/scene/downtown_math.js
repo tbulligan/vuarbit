@@ -505,9 +505,9 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       signalEmissive: 7.8,
       streetlightEmissive: 6.5,
       streetlightPoolIntensity: 11.0,
-      shopWindowEmissive: shopsOn ? 0.78 : 0.05,
+      shopWindowEmissive: shopsOn ? 0.78 : 0.0,
       pharmacyEmissive: 5.0,
-      timetableEmissive: shopsOn ? 1.25 : 0.08,
+      timetableEmissive: shopsOn ? 1.25 : 0.0,
     };
   }
 
@@ -537,8 +537,8 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     signalEmissive: 9.2,
     streetlightEmissive: 8.2,
     streetlightPoolIntensity: 15.5,
-    shopWindowEmissive: shopsOn ? 1.05 : 0.04,
+    shopWindowEmissive: shopsOn ? 1.05 : 0.0,
     pharmacyEmissive: 6.2,
-    timetableEmissive: shopsOn ? 1.65 : 0.04,
+    timetableEmissive: shopsOn ? 1.65 : 0.0,
   };
 }

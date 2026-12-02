@@ -116,18 +116,6 @@ body {
   white-space: nowrap;
 }
 
-.hud-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hud-label {
-  color: #b7bec9;
-  font-size: 12px;
-}
-
 .hud-pill {
   padding: 1px 7px;
   border-radius: 999px;

@@ -749,8 +749,8 @@ void main() {
       float nearRefNorm = smoothstep(0.40, 0.10, depthNorm) * (0.45 + 0.55 * brightNorm);
       float pupilNorm = max(0.35, (1.0 + 0.45 * smoothstep(0.10, 0.92, dimNorm)) * (1.0 - nearRefNorm * 0.18));
       float normDofTol = 0.35 / sqrt(max(pupilNorm, 0.25));
-      float normDefocusD = max(0.0, abs(vergNorm - uAccomVerg) - normDofTol);
-      float normBlurUV = clamp(normDefocusD * 0.0046 * pupilNorm, 0.0, 0.028);
+      float normDefocusD = max(0.0, abs(vergNorm - clamp(uAccomVerg, 0.0, 7.5)) - normDofTol);
+      float normBlurUV = clamp(normDefocusD * 0.0052 * pupilNorm, 0.0, 0.038);
       vec3 linNorm = sampleOD(
         vUv, depthNorm, 1.0, normBlurUV, vec2(1.0), 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
       );
@@ -980,7 +980,8 @@ void main() {
     float minFocusD = uMyopiaD + effSpecPowerD;
     float effAccAmp = mix(accAmp, min(accAmp, 1.5), smoothstep(0.0, -1.0, minFocusD));
     float maxFocusD = minFocusD + effAccAmp + residualAstigD * 0.5;
-    float activeFocusD = clamp(uAccomVerg, minFocusD, maxFocusD);
+    // Monofocal pseudophakic IOL has zero ciliary accommodation: lock strictly to fixed Conoid midpoint (circle of least confusion)
+    float activeFocusD = isIol > 0.5 ? (minFocusD + residualAstigD * 0.25) : clamp(uAccomVerg, minFocusD, maxFocusD);
     float refDefocusD = (1.0 - eyeIsAphakic) * max(0.0, abs(objVergence - activeFocusD) - refDofTol);
     float refBlur = clamp(refDefocusD * 0.0052 * pupilScale, 0.0, 0.038);
     float veil = eyeIsAphakic * smoothstep(0.45, 0.96, uEyelidLight) * (0.032 + decomp * 0.035);
@@ -1001,12 +1002,14 @@ void main() {
     float baseAcuityBlur = mix(uAcuityBlurDom, uAcuityBlurNonDom, inNonDomOnly) + decomp * 0.0014 * max(eyeIsAphakic, isIol) + scotopicBlur;
     float amdMacBlur = uAmd > 0.005 ? (1.0 - smoothstep(0.04, 0.16, length(pFovea))) * uAmd * 0.0052 : 0.0;
     baseAcuityBlur = max(baseAcuityBlur, uAlbinism * uAlbinism * 0.0085);
-    baseAcuityBlur += amdMacBlur + uCataract * 0.0095 + refBlur + residualAstigD * (0.00035 + 0.00045 * (1.0 - conoidAniso)) * pupilScale + palSwim * 0.0052;
+    baseAcuityBlur += amdMacBlur + uCataract * 0.0095;
+    // Keep optical defocus separate from baseAcuityBlur so healthy DoF bokeh never triggers lowAcuityDrop contrast washout
+    float opticalDefocusBlur = refBlur + residualAstigD * (0.00035 + 0.00045 * (1.0 - conoidAniso)) * pupilScale + palSwim * 0.0052;
     float periphBlur = isAphakic * inLens * periphFactor * periphFactor * 0.0055 * absPowerRatio;
     // Scale aphakic CoC once by pupilScale (no double-counting); slitAspect sharpens vertically while preserving horizontal blur
     float aphakicCocBlur = aphakicCocD * 0.0060 * absPowerRatio * pupilScale;
     float depthCocBlur = aphakicCocBlur + refBlur;
-    float correctedBlur = clamp(baseAcuityBlur + periphBlur + aphakicCocBlur + bifocalLine * 0.0032, 0.0, 0.038);
+    float correctedBlur = clamp(baseAcuityBlur + opticalDefocusBlur + periphBlur + aphakicCocBlur + bifocalLine * 0.0032, 0.0, 0.038);
     // Bare aphakic +13 D blur applies only to an aphakic eye outside corrective lenses (phakic eye outside rim stays clear)
     float aphakicBlur = eyeIsAphakic * mix(0.044, 0.026, sq * (0.45 + 0.55 * nearReflex));
     float inCorrection = mix(1.0, inLens, eyeIsAphakic);

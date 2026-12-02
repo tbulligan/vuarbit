@@ -250,7 +250,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mutePill.title = t(lang, 'settings.label.muteAudio');
     comparePill.textContent = t(lang, 'hud.badge.compare');
     helpOpticsLine.textContent = t(lang, 'hud.help.optics');
-    helpEnvLine.textContent = t(lang, 'hud.help.env');
     helpAppLine.textContent = t(lang, 'hud.help.app');
     langBar.setAttribute('aria-label', t(lang, 'settings.label.language'));
     for (const [code, btn] of langButtons) {
@@ -433,9 +432,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
             : sc?.seatedOnly
               ? 'hud.help.moveSeated'
               : 'hud.help.moveFull';
-      if (moveKey !== lastLegendKey) {
-        lastLegendKey = moveKey;
+      const envKey = sceneId === 'car_passenger' ? 'hud.help.envNoLights' : 'hud.help.env';
+      const legendSig = `${moveKey}|${envKey}`;
+      if (legendSig !== lastLegendKey) {
+        lastLegendKey = legendSig;
         helpMoveLine.textContent = t(lang, moveKey);
+        helpEnvLine.textContent = t(lang, envKey);
       }
     }
 

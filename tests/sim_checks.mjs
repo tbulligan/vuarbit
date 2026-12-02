@@ -1097,7 +1097,11 @@ assert.ok(carSceneSrc.includes('createWetStreakRibbon') && carSceneSrc.includes(
 assert.ok(carSceneSrc.includes('normalBias'), 'car sunLight shadow must set normalBias to prevent grazing self-shadow acne');
 assert.ok(carSceneSrc.includes('sunTarget') && carSceneSrc.includes('horizonPivot.updateMatrixWorld(true)'), 'car sunLight must target ahead of car and sync horizon matrix before reading sun direction');
 assert.ok(carSceneSrc.includes('computeEmbankmentY') && carSceneSrc.includes('worldDirty'), 'car scene must align roadside props to embankment slope and skip ribbon updates while paused');
-assert.ok(carSceneSrc.includes('dashBounceLight') && !carSceneSrc.includes('streetLampMat'), 'car scene must provide dim night dash bounce on unlit rural road without highway streetlights');
+assert.ok(carSceneSrc.includes('dashBounceLight') && carSceneSrc.includes('cabinSweepColor') && !carSceneSrc.includes('streetLampMat'), 'car scene must provide night cabin fill + dynamic headlight/house sweep without highway streetlights');
+const downtownSceneSrc = fs.readFileSync(new URL('../src/scene/downtown_udine.js', import.meta.url), 'utf8');
+assert.ok(downtownSceneSrc.includes('closedShopTint') && downtownSceneSrc.includes('sm.color.set(closedShopTint)'), 'Bus Stop must darken recessed portico shopfronts when Shop & Shelter Lights are OFF at dusk/night');
+assert.ok(fragSrc.includes('float opticalDefocusBlur = refBlur') && fragSrc.includes('isIol > 0.5 ? (minFocusD + residualAstigD * 0.25)'), 'shader must keep healthy DoF bokeh out of lowAcuityDrop and lock monofocal IOL to fixed Conoid midpoint');
+assert.ok(fragSrc.includes('clamp(uAccomVerg, 0.0, 7.5)') && fragSrc.includes('normDefocusD * 0.0052 * pupilNorm'), 'Compare (V) DoF must match Normal Vision blur scale & near-point clamp');
 assert.ok(fragSrc.includes('wideAlb'), 'albinism glare must use wide blurred bright-scene scatter instead of lifting pitch-black shadows');
 const examSceneSrc = fs.readFileSync(new URL('../src/scene/exam_room.js', import.meta.url), 'utf8');
 assert.ok(examSceneSrc.includes('glareFlux'), 'exam room glare lamp must contribute to state.eyelidLight');
@@ -1419,7 +1423,9 @@ for (const p of PERSONAS) {
   }
 }
 assert.equal(t('it', 'toast.compareOff', { preset: 'Frut' }), 'Ritorno a Frut');
-assert.equal(t('nl', 'hud.fatigue.restHint'), 'Laat ogen rusten (R)');
+assert.equal(t('nl', 'hud.cue.rest'), '[R] Sluit ogen om te rusten');
+assert.equal(t('it', 'hud.cue.slideUp'), '[Spazio] Occhiali su · [Shift] Giù');
+assert.ok(!t('en', 'hud.help.envNoLights').includes('L Lights'), 'Car Passenger legend must omit disabled L Lights key');
 
 // 11. Validate tinnitus gain curve (desktop whisper floor + mobile speaker lift + unlock hooks)
 const gDeskRest = computeTinnitusGain({ isTouchDevice: false, fatigue: 0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
