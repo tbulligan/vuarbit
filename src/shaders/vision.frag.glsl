@@ -788,31 +788,33 @@ void main() {
   float shapeHalfEye = step(5.5, effShape) * (1.0 - step(6.5, effShape));
   float shapeWrap = step(6.5, effShape);
 
-  // Binocular first-person lens apertures overlap across center (x=0) with subtle nose-bridge arch (no vertical center bar, no flat bezel)
+  // Binocular first-person lens apertures overlap across center (x=0) with subtle nose-bridge arch (12 mm vertex ~73-94% VFOV)
   vec2 cL = shapeWrap > 0.5
-    ? vec2(-0.39, 0.0)
+    ? vec2(-0.405, 0.0)
     : (shapeHalfEye > 0.5
-      ? vec2(-0.35, -0.09)
-      : (shapeRound > 0.5 || shapeRect > 0.5 ? vec2(-0.35, -0.01) : vec2(-0.36, -0.01)));
+      ? vec2(-0.37, -0.12)
+      : (shapeRound > 0.5
+        ? vec2(-0.36, -0.01)
+        : (shapeRect > 0.5 ? vec2(-0.375, -0.01) : vec2(-0.38, -0.01))));
   vec2 cR = vec2(-cL.x, cL.y);
-  float lensR = 0.45;
+  float lensR = 0.47;
   vec2 boxHalf = shapeWrap > 0.5
-    ? vec2(0.47, 0.41)
+    ? vec2(0.495, 0.445)
     : (shapeHalfEye > 0.5
-      ? vec2(0.39, 0.20)
+      ? vec2(0.46, 0.235)
       : (shapeRoundedRect > 0.5 || shapeSemiRim > 0.5
-        ? vec2(0.43, 0.34)
-        : (shapeRimless > 0.5 ? vec2(0.43, 0.31) : vec2(0.42, 0.295))));
+        ? vec2(0.48, 0.40)
+        : (shapeRimless > 0.5 ? vec2(0.48, 0.385) : vec2(0.475, 0.365))));
   float boxRad = shapeWrap > 0.5
-    ? 0.18
+    ? 0.20
     : (shapeRoundedRect > 0.5
-      ? 0.15
-      : ((shapeSemiRim > 0.5 || shapeRimless > 0.5) ? 0.13 : (shapeHalfEye > 0.5 ? 0.11 : 0.10)));
+      ? 0.17
+      : ((shapeSemiRim > 0.5 || shapeRimless > 0.5) ? 0.145 : (shapeHalfEye > 0.5 ? 0.12 : 0.11)));
 
   float dL = shapeRound > 0.5 ? sdCircle(pFrame, cL, lensR) : sdRoundedBox(pFrame - cL, boxHalf, boxRad);
   float dR = shapeRound > 0.5 ? sdCircle(pFrame, cR, lensR) : sdRoundedBox(pFrame - cR, boxHalf, boxRad);
   // Smooth round-frame nose-bridge arch (avoids sharp heart-cusp & protruding bar)
-  float dLenses = shapeRound > 0.5 ? smin(dL, dR, 0.055) : min(dL, dR);
+  float dLenses = shapeRound > 0.5 ? smin(dL, dR, 0.065) : min(dL, dR);
 
   float bridgeY = 0.085;
   float bridgeHalfW = 0.048;
@@ -852,8 +854,8 @@ void main() {
 
   // Classic D-shaped flat-top reading segment overlapping across central binocular reading field
   float hasModernBifocal = isModernBifocal * smoothstep(0.15, 0.45, uNearAddD);
-  float dSegL = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cL.x + 0.16, -0.185), vec2(0.24, 0.115), 0.085));
-  float dSegR = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cR.x - 0.16, -0.185), vec2(0.24, 0.115), 0.085));
+  float dSegL = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cL.x + 0.16, -0.20), vec2(0.25, 0.125), 0.09));
+  float dSegR = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cR.x - 0.16, -0.20), vec2(0.25, 0.125), 0.09));
   float dSeg = min(dSegL, dSegR);
   float inModernBifocal = inLens * hasModernBifocal * (1.0 - smoothstep(-0.008, 0.008, dSeg));
   float dSegLine = inLens * hasModernBifocal * (1.0 - smoothstep(0.0, 0.013, abs(dSeg)));
