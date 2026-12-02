@@ -1,16 +1,18 @@
 # Vuarbit
 
-Interactive first-person WebGL2 low-vision & optics simulator featuring 13 clinical presets, 3 interactive 3D scenes, customizable corrective lenses, and dynamic daylight-to-night lighting.
+Interactive first-person WebGL2 low-vision & optics simulator featuring 13 clinical presets, 5 interactive 3D scenes, customizable corrective lenses, and dynamic daylight-to-night lighting.
 
 ## Origin
 
-Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, and diplopia) to adult monofocal intraocular lenses (IOLs)—alongside fatigue-modulated high-frequency tinnitus, calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print, or spending mental effort—at the cost of fatigue—to steady nystagmus and dampen double vision. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
+Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, and diplopia) to adult monofocal intraocular lenses (IOLs)—alongside fatigue-modulated high-frequency tinnitus, calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print, squinting through pinholes, or spending mental effort—at the cost of fatigue—to steady nystagmus and dampen double vision. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
 
-## Scenes (3)
+## Scenes (5)
 
-- **1990s Classroom**: Walkable and seated Italian middle-school classroom with classmates, chalkboard, 0.5 cm squared workbook, and pickable/rotatable desk props (pencil, eraser, pencil case, ruler, sharpener).
-- **1990s Optometry Exam Room**: Angular-calibrated `4.0 m` backlit ETDRS/Snellen acuity chart with duochrome bar, Pelli-Robson contrast chart, Amsler grid, Machado-calibrated Ishihara plates, pickable near Jaeger/Amsler/Ishihara cards, and a toggleable HDR point-light glare source.
-- **Car Passenger (Friuli Road)**: Seated LHD cabin on a looping 2-lane rural road with wet-road speculars, passing signage, oncoming HDR headlights, taillights, streetlights, and daylight/dusk/night lighting for motion, peripheral field, glare, and nyctalopia testing.
+- **1990s Classroom** (`Classroom`): Walkable and seated Italian middle-school classroom with classmates, `3.8 m` blackboard, `0.5 cm` squared workbook, and pickable/rotatable desk props (pencil, eraser, pencil case, ruler, sharpener).
+- **Car Passenger** (`Car Passenger`): Seated LHD cabin cruising a curving hillside Friuli road with wet-road speculars, passing route signage, oncoming HDR headlights, taillights, streetlights, daylight/dusk/night lighting, and a pickable, 3D-flippable 1990s Bonelli-format comic book (*"Daryl Cjan — Aganis!"*, localized in `EN` / `IT` / `NL`).
+- **Bus Stop** (`Bus Stop`): Walkable 1994 Piazza Primo Maggio downtown street & ATM bus shelter with `14 cm` granite curb step, zebra crosswalk, `36 s` vehicle & pedestrian traffic signals, approaching orange urban buses (routes `1/2/3/7/8/9`), backlit shelter timetable, pickable pocket timetable, animated pedestrians, shopfronts, and Castello di Udine hill vista.
+- **Computer** (`Computer`): Seated 1994 study desk with a curved 15" radiant CRT monitor at `0.65 m` cycling 4 live modes via `LMB` right/left (*"MOOD II: Haze on Earth"* 2.5D raycaster, DOS 6.22 prompt, 1994 Desktop/Write, Standby), dynamic phosphor desk spill, toggleable desk lamp (`L`), 486DX2-66 PC, pickable 3.5" floppy disk, and a 2nd-floor San Daniele del Friuli hilltop window vista.
+- **1990s Optometry Exam Room** (`Exam Room`): Angular-calibrated `4.0 m` backlit ETDRS/Snellen acuity chart with duochrome bar, Pelli-Robson contrast chart, Amsler grid, Machado-calibrated Ishihara plates, pickable near Jaeger/Amsler/Ishihara cards, and a toggleable HDR point-light glare lamp.
 
 ## Presets & Optical Engine
 
@@ -19,11 +21,11 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
   - `Grant` (adult pseudophakic IOLs): Fixed focal plane with mild IOL night halos/positive dysphotopsia, dual-tone tinnitus (`M` to mute), and a 3-glasses cycle (`Z`: Distance / Computer / Off-the-shelf Reading / Off).
   - Single saved `Custom` profile (`localStorage`) with diff-only shareable URLs.
 - **Ocular Conditions (7, 0–100% linear-HDR calibrated)**:
-  - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus + disability glare), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
+  - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus, photophobia glare, and wrap-around tinted Rx sunglasses), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
 - **Refraction & Unified Lens Engine**:
-  - `Myopia (-4 D)`, `Astigmatism`, and `Presbyopia` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
-- **Mobile & Localization**:
-  - Touch-device Mobile Observer Mode (touch-drag look + compact action bar) and live `EN` / `IT` / `NL` UI localization.
+  - `Myopia (-4 D)`, `Astigmatism`, and `Presbyopia` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
+- **Audio, Mobile & Localization**:
+  - Web Audio API dual-tone tinnitus synthesizer (`E7` / `C9`) plus procedural paper-flip and CRT-switch foley, touch-device Mobile Observer Mode (touch-drag look + compact action bar), and live `EN` / `IT` / `NL` UI localization.
 
 ## Controls
 
@@ -31,19 +33,23 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | --- | --- |
 | Click canvas | Lock cursor for mouse look & enable Web Audio |
 | `WASD` / Arrows | Walk (standing), shift posture (seated), or move held object in view |
-| `E` / `Q` or Mouse Wheel | Lean forward/back (scroll up = lean in), or move held object closer/further |
-| `X` | Sit / stand (Classroom & Exam Room) |
-| `G` | Grab / put down desk or near-vision cards/props |
+| `E` / `Q` or Mouse Wheel | Lean forward/back or adjust held object distance |
+| `X` | Sit / stand (Classroom, Bus Stop & Exam Room) |
+| `G` | Grab / put down desk props, near-vision cards, comic book, pocket timetable, or floppy disk |
+| `LMB` | Flip held comic book pages or cycle CRT screen modes (right = next, left = prev) |
 | `RMB` drag | Rotate held object for close-up inspection |
 | `F` | Toggle `Focus` ON / OFF (curbs MLN & softens OS competition at fatigue cost) |
-| `Space` / `Shift` (hold) | Slide aphakic glasses up (`Space`, pins at `0 mm`) or down (`Shift`, `0–14 mm` near loupe) |
+| `C` (hold) | Slit squint (anisotropic vertical pinhole blur reduction at rapid fatigue cost) |
+| `Space` / `Shift` (hold) | Slide glasses up (`Space`, pins at `0 mm`) or down (`Shift`, up to `14 mm` aphakic near loupe) |
 | `Z` | Toggle glasses ON / OFF (or cycle `Grant` Distance / Computer / Reading / Off) |
-| `L` | Toggle indoor ceiling lights or road streetlights ON / OFF |
+| `N` | Cycle to next 3D scene |
+| `I` / `O` | Cycle previous / next clinical preset |
+| `L` | Toggle ceiling lights, road lights, street lights, or desk lamp ON / OFF |
 | `T` | Cycle Time of Day (Sunny / Overcast / Dusk / Night) |
 | `P` | Open / close Visual Settings, Presets & Scenes drawer |
 | `R` | Close / rest eyes (opaque eyelids; recovers fatigue) |
 | `V` | Toggle Normal Vision comparison mode (and reset fatigue) |
-| `M` | Mute / unmute tinnitus |
+| `M` | Mute / unmute tinnitus & foley audio |
 | `H` | Toggle bottom-left Help keymap legend |
 | `F11` | Toggle browser fullscreen |
 
@@ -70,4 +76,4 @@ micromamba run -n vuarbit npm run build
 
 Copyright © 2026 Tomaso Bulligan. Provided for personal, educational, and non-commercial use only — see [LICENSE](./LICENSE). Vuarbit is an educational and awareness simulator, not a medical or diagnostic device.
 
-Support, educational use, or commercial licensing: [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)
+Contact, educational use, or commercial licensing: [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)

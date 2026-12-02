@@ -524,7 +524,7 @@ function makePageEdgeTexture() {
 }
 
 /**
- * Create the interactive 3D Bonelli-format comic book ("Dino Cjan — Aganis!") for Car Passenger.
+ * Create the interactive 3D Bonelli-format comic book ("Daryl Cjan — Aganis!") for Car Passenger.
  * Supports live EN/IT/NL localization redraw, 4 physical states (Cover, pp. 1-2, pp. 3-4, Back),
  * and left/right page LMB flipping.
  */

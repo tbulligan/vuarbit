@@ -6,7 +6,7 @@
 export const LANGUAGES = Object.freeze(['en', 'it', 'nl']);
 
 export const CONTACT_EMAIL = 'vuarbit@bulligan.com';
-export const CONTACT_DISPLAY = `Vuarbit Support <${CONTACT_EMAIL}>`;
+export const CONTACT_DISPLAY = `Vuarbit <${CONTACT_EMAIL}>`;
 
 export const LANGUAGE_OPTIONS = Object.freeze([
   Object.freeze({ value: 'en', label: 'English' }),
@@ -235,7 +235,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.overlay.ctaTouch': 'Tap anywhere to start',
     'hud.overlay.loading': 'Loading simulator…',
     'hud.overlay.loadError': 'Unable to start 3D view (WebGL2 required).',
-    'hud.overlay.contact': 'Support & feedback:',
+    'hud.overlay.contact': 'Contact:',
     'hud.mobile.settings': 'Settings',
     'hud.mobile.compare': 'Compare',
     'hud.mobile.glasses': 'Glasses',
@@ -245,7 +245,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.reticle.flipNext': '[LMB] Next',
     'hud.reticle.flipPrev': '[LMB] Prev',
 
-    // P7 Car Passenger 1990s comic book ("Dino Cjan — Aganis!")
+    // P7 Car Passenger 1990s comic book ("Daryl Cjan — Aganis!")
     'comic.masthead.sub': 'BORDERLAND TALES',
     'comic.masthead.meta': 'N. 14 · MONTHLY · L. 2.500',
     'comic.p1.c1': 'FRIULI. PAST MIDNIGHT.',
@@ -262,7 +262,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'THE END',
     'comic.back.nextLabel': 'IN THE NEXT ISSUE:',
     'comic.back.nextTitle': 'THE FOG OF CIVIDALE',
-    'comic.back.blurb': 'Shadows over the Natisone. Dino Cjan faces an old debt buried beneath the stone arches.',
+    'comic.back.blurb': 'Shadows over the Natisone. Daryl Cjan faces an old debt buried beneath the stone arches.',
     'comic.back.colophon': 'MONTHLY EDITION · EDIZIONI CARNIA · UDINE · PRINTED IN ITALY · L. 2.500',
 
     // P9 Computer 1994 CRT screen modes (universal across all 13 clinical presets)
@@ -481,7 +481,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.overlay.ctaTouch': 'Tocca ovunque per iniziare',
     'hud.overlay.loading': 'Caricamento simulatore…',
     'hud.overlay.loadError': 'Impossibile avviare la vista 3D (richiesto WebGL2).',
-    'hud.overlay.contact': 'Supporto e feedback:',
+    'hud.overlay.contact': 'Contatti:',
     'hud.mobile.settings': 'Impostazioni',
     'hud.mobile.compare': 'Confronta',
     'hud.mobile.glasses': 'Occhiali',
@@ -507,7 +507,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'FINE',
     'comic.back.nextLabel': 'NEL PROSSIMO NUMERO:',
     'comic.back.nextTitle': 'LA NEBBIA DI CIVIDALE',
-    'comic.back.blurb': 'Ombre sul Natisone. Dino Cjan affronta un vecchio debito sepolto sotto gli archi di pietra.',
+    'comic.back.blurb': 'Ombre sul Natisone. Daryl Cjan affronta un vecchio debito sepolto sotto gli archi di pietra.',
     'comic.back.colophon': 'PUBBLICAZIONE MENSILE · EDIZIONI CARNIA · UDINE · STAMPATO IN ITALIA · L. 2.500',
 
     'crt.mood2.demo': 'DEMO · CLIC SCHERMO',
@@ -725,7 +725,7 @@ export const TRANSLATIONS = Object.freeze({
     'hud.overlay.ctaTouch': 'Tik ergens om te starten',
     'hud.overlay.loading': 'Simulator laden…',
     'hud.overlay.loadError': 'Kan 3D-weergave niet starten (WebGL2 vereist).',
-    'hud.overlay.contact': 'Support & feedback:',
+    'hud.overlay.contact': 'Contact:',
     'hud.mobile.settings': 'Instellingen',
     'hud.mobile.compare': 'Vergelijk',
     'hud.mobile.glasses': 'Bril',
@@ -751,7 +751,7 @@ export const TRANSLATIONS = Object.freeze({
     'comic.p4.end': 'EINDE',
     'comic.back.nextLabel': 'IN HET VOLGENDE NUMMER:',
     'comic.back.nextTitle': 'DE MIST VAN CIVIDALE',
-    'comic.back.blurb': 'Schaduwen over de Natisone. Dino Cjan trotseert een oude schuld onder de stenen bogen.',
+    'comic.back.blurb': 'Schaduwen over de Natisone. Daryl Cjan trotseert een oude schuld onder de stenen bogen.',
     'comic.back.colophon': 'MAANDUITGAVE · EDIZIONI CARNIA · UDINE · GEDRUKT IN ITALIË · L. 2.500',
 
     'crt.mood2.demo': 'DEMO · KLIK SCHERM',

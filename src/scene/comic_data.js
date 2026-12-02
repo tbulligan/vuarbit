@@ -1,5 +1,5 @@
 /**
- * Pure Bonelli-format comic book data & state machine for P7 ("Dino Cjan — Aganis!").
+ * Pure Bonelli-format comic book data & state machine for P7 ("Daryl Cjan — Aganis!").
  * Zero DOM or Three.js dependencies so Node unit tests verify state transitions & i18n parity.
  */
 

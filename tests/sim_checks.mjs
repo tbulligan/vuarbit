@@ -1427,7 +1427,7 @@ assert.ok(mainSrc.includes("window.addEventListener('touchend', unlockAudio") &&
 assert.ok(hudSrc.includes('hud-reticle-tag') && hudSrc.includes('setKeycapText'), 'HUD must render CSP-safe keycap reticle grab tag');
 assert.ok(fragSrc.includes('rNorm = sqrt('), 'vision.frag.glsl must use area-uniform golden-angle floater disk');
 
-// 13. Validate P7 Car Passenger Bonelli-format comic book ("Dino Cjan — Aganis!")
+// 13. Validate P7 Car Passenger Bonelli-format comic book ("Daryl Cjan — Aganis!")
 assert.equal(COMIC_CHARACTER_NAME, 'DINO CJAN');
 assert.equal(COMIC_ISSUE_TITLE, 'AGANIS!');
 assert.ok(Math.abs(COMIC_PAGE_WIDTH_M - 0.16) < 1e-6 && Math.abs(COMIC_PAGE_HEIGHT_M - 0.21) < 1e-6, 'comic must use 16x21 cm Bonelli format');

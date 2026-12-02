@@ -37,7 +37,7 @@
 - [x] World-anchored `[G] Grab` reticle cue when aiming at pickables (`EN` / `IT` / `NL`) + area-uniform golden-angle vitreous floater polish.
 
 ### P7 — Car Passenger Pickable: Flippable 1990s Comic Book
-- [x] Added anonymized 1990s Italian Bonelli-format *fumetto* (`16 × 21 cm`, *"Dino Cjan — Aganis!"*, N. 14) resting on the passenger dash, pickable with `G`, cabin-held so mouse look scans pages & glances up at the moving road freely, and flippable across Cover, 2 B&W 6-panel spreads (pp. 1–4), and editorial Back Cover via `LMB` (right page next, left page prev) with live `EN` / `IT` / `NL` speech-balloon localization and reticle cues.
+- [x] Added anonymized 1990s Italian Bonelli-format *fumetto* (`16 × 21 cm`, *"Daryl Cjan — Aganis!"*, N. 14) resting on the passenger dash, pickable with `G`, cabin-held so mouse look scans pages & glances up at the moving road freely, and flippable across Cover, 2 B&W 6-panel spreads (pp. 1–4), and editorial Back Cover via `LMB` (right page next, left page prev) with live `EN` / `IT` / `NL` speech-balloon localization and reticle cues.
 - [x] Showcases real-world near↔far switching in motion: reading small comic speech-balloon & whispered lettering at `~0.23–0.27 m` (`+17 D` bifocal lower segment, `Vuarbit Grant` reading swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on glossy cover vs matte newsprint.
 
 ### P8 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Piazza Primo Maggio, Udine)
