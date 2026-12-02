@@ -45,13 +45,14 @@
 - [x] *ATM Udine* bus shelter with walk-up backlit timetable (`0.25–0.40 m`), grabbable (`G`) folded pocket timetable + paper bus ticket on the bench (seated & mobile friendly), and approaching 1990s ministerial-orange urban buses cycling authentic Piazza I Maggio routes (`1`, `2`, `3`, `7`, `8`, `9`) with illuminated route signs (`45 m → 4 m`), stop-line braking, crosswalk yielding, and sliding folding doors.
 - [x] Highest-impact daily-life low-vision scenario: distance route-number anxiety (aphakia/myopia/AMD/cataracts/nystagmus/diplopia), curb & pedestrian peripheral hazards (glaucoma/RP tunnel vision & aphakic ring scotoma), CVD traffic-signal ambiguity, and dusk/night urban shopfront, pharmacy cross, streetlight (`L`), and headlight glare.
 
+### P9 — Fifth Scene: 1994 Computer Study (`Computer` — Radiant CRT & Intermediate Distance)
+- [x] Sit-only 1994 study desk (`Computer`) with generous chair lean/pan (`0.87 m → 0.29 m`), curved 15" beige 4:3 CRT monitor at `0.65 m` intermediate dead zone (dual-layer pillow phosphor + specular glass shell, scanlines/aperture mask, dynamic phosphor desk-spill light, CRT degauss/collapse transition + subtle relay audio cue), beige 486DX2-66 PC tower (`66` MHz LED + HDD flicker), mechanical keyboard/mouse/speakers, gooseneck desk lamp (`L`), bookshelf with *MOOD II* big box, 1994 wall calendar, and pickable (`G`) 3.5" floppy disk with handwritten `"UDDQD - UDKFA - UDBEHOLDL"` label (`0.24 m`).
+- [x] Four live CRT modes cycled via `LMB` right (next) / left (prev) half of screen (and mobile tap, zero new keybinds): procedural 2.5D DDA raycaster attract demo (*MOOD II: Haze on Earth*), glowing DOS 6.22 80×25 text screen, bright 1994 Desktop/Write document, and CRT Standby, plus 2nd-floor window (`3.5 m`) overlooking San Daniele del Friuli terracotta roofs, historic façades, stone campanile, streetlamps, and Friulian Prealps horizon.
+- [x] Unlocks radiant-screen optics: light-on-dark phosphor halation, astigmatism/OS diplopia doubling glowing lines, dark-room photopic CRT vs scotopic room contrast (`T` Night + `L` OFF), and `+13/+17 D` / presbyopia / `Vuarbit Grant` intermediate IOL focus showcase.
+
 ---
 
 ## Next Up
-
-### P9 — Fifth Scene: 1990s Home Study (Radiant CRT PC & Intermediate Distance)
-- [ ] Autobiographical 1990s bedroom/study desk: curved 15" beige CRT monitor displaying glowing high-contrast text (`0.65 m` intermediate dead zone), warm desk lamp, bookshelf, pickable floppy/book (`0.25 m`), and evening Friuli window (`3.5 m`).
-- [ ] Unlocks radiant-screen optics impossible on paper: glowing light-on-dark halation, astigmatism/OS diplopia doubling glowing text lines, dark-room photopic screen vs scotopic room contrast, and `+13/+17 D` / presbyopia / IOL intermediate focus gap.
 
 ### P10 — Polish & Future Platforms
 - [ ] Optional touch tap-to-grab button in Mobile Observer Mode when aiming at a pickable.

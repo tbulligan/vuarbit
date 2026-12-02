@@ -280,6 +280,11 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   let activeTouchId = null;
   let lastTouchX = 0;
   let lastTouchY = 0;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchStartAt = 0;
+  let touchMoved = false;
+  const touchNdc = new THREE.Vector2();
 
   const onCanvasClick = () => {
     if (state.settingsOpen || state.isTouchDevice) return;
@@ -309,6 +314,10 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     activeTouchId = touch.identifier;
     lastTouchX = touch.clientX;
     lastTouchY = touch.clientY;
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+    touchStartAt = performance.now();
+    touchMoved = false;
   };
 
   const onTouchMove = (e) => {
@@ -330,6 +339,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     const dy = touch.clientY - lastTouchY;
     lastTouchX = touch.clientX;
     lastTouchY = touch.clientY;
+    if (!touchMoved && Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
+      touchMoved = true;
+    }
     const touchSens = 0.0042;
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
@@ -342,8 +354,29 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const onTouchEnd = (e) => {
     if (activeTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === activeTouchId) {
+      const changed = e.changedTouches[i];
+      if (changed.identifier === activeTouchId) {
         activeTouchId = null;
+        if (
+          !touchMoved &&
+          performance.now() - touchStartAt < 260 &&
+          !state.settingsOpen &&
+          !state.holding &&
+          !state.eyesClosed &&
+          (state.eyelidClose || 0) <= 0.15 &&
+          latestCamera &&
+          activeSceneApi.onWorldClick
+        ) {
+          const rect = domElement.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            touchNdc.set(
+              ((changed.clientX - rect.left) / rect.width) * 2 - 1,
+              -(((changed.clientY - rect.top) / rect.height) * 2 - 1)
+            );
+            raycaster.setFromCamera(touchNdc, latestCamera);
+            activeSceneApi.onWorldClick(raycaster, state);
+          }
+        }
         break;
       }
     }
@@ -356,18 +389,22 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     } else if (
       e.button === 0 &&
       state.pointerLocked &&
-      state.holding &&
       !state.eyesClosed &&
       (state.eyelidClose || 0) <= 0.15 &&
       latestCamera &&
       performance.now() - lockAcquiredAt > 120
     ) {
-      const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
-      if (heldItem?.onPrimaryClick) {
-        const hit = raycastHeldMesh(latestCamera, heldItem);
-        if (hit) {
-          heldItem.onPrimaryClick(hit, state);
+      if (state.holding) {
+        const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+        if (heldItem?.onPrimaryClick) {
+          const hit = raycastHeldMesh(latestCamera, heldItem);
+          if (hit) {
+            heldItem.onPrimaryClick(hit, state);
+          }
         }
+      } else if (activeSceneApi.onWorldClick) {
+        setDominantEyeRay(latestCamera, 0.02, 2.2);
+        activeSceneApi.onWorldClick(raycaster, state);
       }
     }
   };
@@ -773,6 +810,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
         } else {
           state.reticleFlipSide = null;
         }
+      } else if (!state.holding && !state.aimingPickable && !state.settingsOpen && !resting && activeSceneApi.getWorldClickCue) {
+        setDominantEyeRay(camera, 0.02, 2.2);
+        state.reticleFlipSide = activeSceneApi.getWorldClickCue(raycaster, state);
       } else {
         state.reticleFlipSide = null;
       }

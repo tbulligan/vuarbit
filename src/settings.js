@@ -595,7 +595,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
           ? 'settings.label.roadLights'
           : sceneId === 'downtown_udine'
             ? 'settings.label.streetLights'
-            : 'settings.label.ceilingLights'
+            : sceneId === 'computer'
+              ? 'settings.label.deskLamp'
+              : 'settings.label.ceilingLights'
       );
     }
 

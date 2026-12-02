@@ -33,6 +33,14 @@ export const SCENES = Object.freeze([
     seatedOnly: false,
   }),
   Object.freeze({
+    id: 'computer',
+    label: 'Computer',
+    shortName: 'Computer',
+    description: 'Seated 1994 study desk with curved 15" radiant CRT monitor at 65 cm intermediate distance, warm desk lamp, pickable 3.5" floppy disk, and 2nd-floor hilltop town window vista.',
+    defaultMode: 'seated',
+    seatedOnly: true,
+  }),
+  Object.freeze({
     id: 'exam_room',
     label: 'Optometry Exam Room',
     shortName: 'Exam Room',
@@ -146,6 +154,10 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
   if (sceneId === 'downtown_udine') {
     const streetArtLux = lightsOn && (timeOfDay === 'dusk' || timeOfDay === 'night') ? 0.15 : 0.0;
     return clamp(preset.outdoorLux + streetArtLux, 0.03, 1.0);
+  }
+  if (sceneId === 'computer') {
+    const deskLampLux = lightsOn ? 0.34 : 0.0;
+    return clamp(preset.outdoorLux * 0.62 + deskLampLux, 0.04, 1.0);
   }
   const artLux = lightsOn ? 0.52 : 0.0;
   return clamp(preset.outdoorLux * 0.78 + artLux, 0.03, 1.0);

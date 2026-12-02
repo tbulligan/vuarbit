@@ -378,9 +378,13 @@ export function createHud(rootElement, initialState, callbacks = {}) {
               ? lightsNow
                 ? 'toast.streetLightsOn'
                 : 'toast.streetLightsOff'
-              : lightsNow
-                ? 'toast.lightsOn'
-                : 'toast.lightsOff';
+              : sceneId === 'computer'
+                ? lightsNow
+                  ? 'toast.deskLampOn'
+                  : 'toast.deskLampOff'
+                : lightsNow
+                  ? 'toast.lightsOn'
+                  : 'toast.lightsOff';
         showToast(t(lang, key));
       } else if (mutedNow !== prevMuted) {
         showToast(mutedNow ? t(lang, 'toast.audioMuted') : t(lang, 'toast.audioOn'));
@@ -401,7 +405,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
     const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
     const aimingGrab = !resting && !state.holding && Boolean(state.aimingPickable);
-    const flipSide = !resting && Boolean(state.holding) ? state.reticleFlipSide || null : null;
+    const flipSide = !resting ? state.reticleFlipSide || null : null;
     const reticleTagKey = aimingGrab
       ? 'hud.reticle.grab'
       : flipSide === 'next'
@@ -451,7 +455,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     }
 
     if (state.hudVisible) {
-      const moveKey = sc?.seatedOnly ? 'hud.help.moveSeated' : 'hud.help.moveFull';
+      const moveKey =
+        sceneId === 'computer'
+          ? 'hud.help.moveDesk'
+          : sc?.seatedOnly
+            ? 'hud.help.moveSeated'
+            : 'hud.help.moveFull';
       if (moveKey !== lastLegendKey) {
         lastLegendKey = moveKey;
         helpMoveLine.textContent = t(lang, moveKey);

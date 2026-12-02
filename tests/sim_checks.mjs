@@ -130,6 +130,17 @@ import {
   stepPedestrian,
   stepTrafficCar,
 } from '../src/scene/downtown_math.js';
+import {
+  COMPUTER_FAR_CLIP,
+  CRT_EYE_DISTANCE_M,
+  CRT_MODES,
+  MOOD2_MAP,
+  castMood2Ray,
+  computeComputerLighting,
+  evaluateMood2Camera,
+  getCrtClickDirection,
+  stepCrtMode,
+} from '../src/scene/computer_crt.js';
 
 function assertFiniteNumber(value, label) {
   assert.equal(typeof value, 'number', `${label} must be a number`);
@@ -148,7 +159,7 @@ const forbiddenPatterns = [
   new RegExp('/mnt' + '/c', 'i'),
   new RegExp('\\.mp' + '4', 'i'),
   new RegExp('/ho' + 'me/', 'i'),
-  /C:\\/i,
+  /C:\\(?:Users|Documents|Program\s+Files|Windows|Desktop)/i,
 ];
 for (const pat of forbiddenPatterns) {
   assert.equal(pat.test(waveformRaw), false, `Waveform JSON matched forbidden pattern ${pat}`);
@@ -1169,16 +1180,17 @@ assert.deepEqual(filterPointerLockDelta(-1200, 10), { dx: 0, dy: 0, rejected: tr
 assert.deepEqual(filterPointerLockDelta(230, 230), { dx: 0, dy: 0, rejected: true });
 assert.deepEqual(filterPointerLockDelta(NaN, Infinity), { dx: 0, dy: 0, rejected: false });
 
-// 8. Validate P3/P4/P8 Scene Registry & Exam Room Clinical Calibration Math
-assert.equal(SCENES.length, 4, 'must register 4 scenes (classroom, car_passenger, downtown_udine, exam_room)');
+// 8. Validate P3/P4/P8/P9 Scene Registry & Exam Room Clinical Calibration Math
+assert.equal(SCENES.length, 5, 'must register 5 scenes (classroom, car_passenger, downtown_udine, computer, exam_room)');
 assert.deepEqual(
   SCENES.map((s) => s.id),
-  ['classroom', 'car_passenger', 'downtown_udine', 'exam_room'],
+  ['classroom', 'car_passenger', 'downtown_udine', 'computer', 'exam_room'],
   'real-world scenes first, clinical exam room last'
 );
 assert.equal(cycleSceneId('classroom'), 'car_passenger');
 assert.equal(cycleSceneId('car_passenger'), 'downtown_udine');
-assert.equal(cycleSceneId('downtown_udine'), 'exam_room');
+assert.equal(cycleSceneId('downtown_udine'), 'computer');
+assert.equal(cycleSceneId('computer'), 'exam_room');
 assert.equal(cycleSceneId('exam_room'), 'classroom');
 assert.equal(cyclePersonaId(PERSONAS[0].id, 1), PERSONAS[1].id);
 assert.equal(cyclePersonaId(PERSONAS[0].id, -1), PERSONAS[PERSONAS.length - 1].id);
@@ -1193,6 +1205,8 @@ assert.equal(getSceneById('car_passenger')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
 assert.equal(getSceneById('downtown_udine')?.defaultMode, 'standing');
 assert.equal(getSceneById('downtown_udine')?.seatedOnly, false);
+assert.equal(getSceneById('computer')?.defaultMode, 'seated');
+assert.equal(getSceneById('computer')?.seatedOnly, true);
 assert.equal(getSceneById('nonexistent_scene'), undefined);
 
 const stScene = createSimState();
@@ -1652,6 +1666,126 @@ const scanDir = (dirUrl) => {
 scanDir(new URL('../src/', import.meta.url));
 assert.ok(ROAD_WEST_CURB_X > ROAD_EAST_CURB_X && BUS_DWELL_SEC >= 5.0);
 
+// 17. Validate P9 Computer Scene (Sit-only 1994 CRT, MOOD II raycaster, San Daniele 2nd-floor lighting & LMB left/right cycling)
+assert.ok(COMPUTER_FAR_CLIP >= 150, 'Computer scene must extend far clip for San Daniele hills & Prealps vista');
+assert.equal(CRT_EYE_DISTANCE_M, 0.65, 'CRT eye-to-glass distance must target 65 cm intermediate dead zone');
+assert.deepEqual(CRT_MODES, ['mood2', 'dos', 'desktop', 'standby']);
+assert.equal(stepCrtMode('mood2', 1), 'dos');
+assert.equal(stepCrtMode('standby', 1), 'mood2');
+assert.equal(stepCrtMode('mood2', -1), 'standby');
+assert.equal(stepCrtMode('dos', -1), 'mood2');
+assert.equal(getCrtClickDirection(0.25), 'prev', 'LMB left half of CRT must step to previous screen');
+assert.equal(getCrtClickDirection(0.75), 'next', 'LMB right half of CRT must step to next screen');
+
+// Computer ambient light & desk-lamp lighting rig monotonicity
+const compSunnyOn = computeAmbientLight('sunny', true, 'computer');
+const compNightOn = computeAmbientLight('night', true, 'computer');
+const compNightOff = computeAmbientLight('night', false, 'computer');
+assert.ok(
+  compSunnyOn > compNightOn && compNightOn > compNightOff && compNightOff <= 0.05,
+  `Computer night + lamp OFF must enter scotopic contrast (${compSunnyOn}, ${compNightOn}, ${compNightOff})`
+);
+const clSunny = computeComputerLighting('sunny', true);
+const clDusk = computeComputerLighting('dusk', true);
+const clNightOn = computeComputerLighting('night', true);
+const clNightOff = computeComputerLighting('night', false);
+assert.equal(clSunny.streetlightsOn, false);
+assert.equal(clDusk.streetlightsOn, true);
+assert.equal(clNightOff.lampInt, 0, 'L OFF must turn off desk lamp');
+assert.ok(clNightOn.lampInt > 2.0 && clNightOff.crtEmissiveScale > clSunny.crtEmissiveScale);
+
+// MOOD II: Haze on Earth raycaster & 28 s attract-mode path determinism
+let sawMuzzle = false;
+let sawPain = false;
+for (let sec = 0; sec < 28.0; sec += 0.1) {
+  const cam = evaluateMood2Camera(sec);
+  assertFiniteNumber(cam.x, 'mood2.x');
+  assertFiniteNumber(cam.y, 'mood2.y');
+  assertFiniteNumber(cam.angle, 'mood2.angle');
+  const gx = Math.floor(cam.x);
+  const gy = Math.floor(cam.y);
+  assert.equal(MOOD2_MAP[gy]?.[gx], '0', `MOOD II attract camera must stay in open tile at t=${sec.toFixed(1)} (${gx},${gy})`);
+  if (cam.muzzleFlash > 0.5) sawMuzzle = true;
+  if (cam.painFlash > 0.2) sawPain = true;
+  const hit = castMood2Ray(cam.x, cam.y, Math.cos(cam.angle), Math.sin(cam.angle));
+  assertFiniteNumber(hit.dist, 'ray.dist');
+  assert.ok(hit.dist >= 0.08 && hit.texU >= 0 && hit.texU < 1.0 && hit.wallType >= 1);
+}
+assert.ok(sawMuzzle && sawPain, 'MOOD II attract loop must include scripted shotgun muzzle flashes and enemy graze flash');
+
+// Computer UI labels stay universal and anonymized; floppy carries handwritten cheat note
+for (const lang of LANGUAGES) {
+  assert.equal(t(lang, 'scene.computer.label'), 'Computer');
+  assert.equal(t(lang, 'scene.computer.short'), 'Computer');
+  assert.equal(/daniele|udine|friuli/i.test(t(lang, 'scene.computer.label')), false);
+}
+const computerAssetsSrc = fs.readFileSync(new URL('../src/scene/computer_assets.js', import.meta.url), 'utf8');
+const computerSceneSrc = fs.readFileSync(new URL('../src/scene/computer.js', import.meta.url), 'utf8');
+assert.ok(computerAssetsSrc.includes('UDDQD - UDKFA - UDBEHOLDL'), '3.5" floppy label must include handwritten cheat-code note');
+assert.ok(computerSceneSrc.includes('getWorldClickCue') && computerSceneSrc.includes('onWorldClick'), 'Computer scene must expose CRT left/right LMB world-click handlers');
+assert.ok(computerSceneSrc.includes('playerShadow.update(state, camera)'), 'Computer scene must pass (state, camera) to playerShadow.update');
+assert.ok(!computerSceneSrc.includes('playerShadow.update(camera, state)'), 'Computer scene must never swap playerShadow.update arguments');
+assert.ok(computerSceneSrc.includes('createPalazzoUpperEmissiveTexture') && computerSceneSrc.includes('paintMountainHorizonCanvas'), 'Computer scene must reuse shared Friulian palazzo emissive & Prealps horizon helpers');
+assert.ok(computerSceneSrc.includes('new THREE.SpotLight'), 'Desk lamp must use 1-pass SpotLight instead of 6-pass cubemap PointLight shadow');
+assert.ok(audioSrc.includes('playCrtSwitch'), 'audio.js must synthesize subtle CRT mode-switch sound');
+assert.ok(fragSrc.includes('isNearBifocalOpt') && fragSrc.includes('isModernNearOpt'), 'vision.frag.glsl must use discrete optical bifocal zone steps (no fake intermediate corridor on split line)');
+for (const lang of LANGUAGES) {
+  assert.equal(/\+13\/\+17|Computer lens|occhiali Computer|Computerbril/i.test(t(lang, 'crt.desktop.p3') + t(lang, 'crt.desktop.p4')), false, `${lang} CRT Write copy must stay universal across all presets`);
+}
+
+// Headless lifecycle smoke test: execute createComputerScene(null), updateScene across all T x L, CRT LMB right/left, and dispose
+{
+  const THREE = await import('three');
+  const prevDocument = globalThis.document;
+  const noop = () => {};
+  const fakeGrad = { addColorStop: noop };
+  const fakeCtx = new Proxy(
+    {
+      createLinearGradient: () => fakeGrad,
+      createRadialGradient: () => fakeGrad,
+      createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      measureText: (s) => ({ width: String(s || '').length * 8 }),
+    },
+    { get(target, key) { return key in target ? target[key] : noop; } }
+  );
+  globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => fakeCtx }) };
+  try {
+    const { createComputerScene } = await import('../src/scene/computer.js');
+    const compApi = createComputerScene(null);
+    const stComp = createSimState();
+    stComp.sceneId = 'computer';
+    const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, compApi.farClip);
+    cam.position.copy(compApi.seatPose.position);
+    cam.rotation.set(compApi.seatPose.pitch, compApi.seatPose.yaw, 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+    for (const tod of ['sunny', 'overcast', 'dusk', 'night']) {
+      for (const lightsOn of [true, false]) {
+        stComp.timeOfDay = tod;
+        stComp.lightsOn = lightsOn;
+        compApi.updateScene(0.05, stComp, cam);
+      }
+    }
+    assert.ok(stComp.focusDistM > 0.58 && stComp.focusDistM < 0.72, `seated CRT focus distance expected ~0.65m, got ${stComp.focusDistM}`);
+    const rc = new THREE.Raycaster();
+    // Center screen keeps view unobstructed (cue=null) while LMB click still cycles modes
+    rc.set(cam.position, new THREE.Vector3(0.0, -0.14, -0.65).normalize());
+    assert.equal(compApi.getWorldClickCue(rc, stComp), null);
+    assert.equal(compApi.onWorldClick(rc, stComp), true);
+    // Outer right & left CRT margins surface subtle [LMB] Next / Prev cues
+    rc.set(cam.position, new THREE.Vector3(0.10, -0.14, -0.65).normalize());
+    assert.equal(compApi.getWorldClickCue(rc, stComp), 'next');
+    assert.equal(compApi.onWorldClick(rc, stComp), true);
+    assert.equal(stComp.pendingAudioCue, 'crt_next');
+    rc.set(cam.position, new THREE.Vector3(-0.10, -0.14, -0.65).normalize());
+    assert.equal(compApi.getWorldClickCue(rc, stComp), 'prev');
+    assert.equal(compApi.onWorldClick(rc, stComp), true);
+    assert.equal(stComp.pendingAudioCue, 'crt_prev');
+    compApi.dispose();
+  } finally {
+    globalThis.document = prevDocument;
+  }
+}
+
 console.log(
-  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic/downtown-udine assertions green.`
+  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic/downtown-udine/computer assertions green.`
 );

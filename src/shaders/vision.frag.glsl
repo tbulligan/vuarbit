@@ -815,6 +815,9 @@ void main() {
 
   float inBifocal = max(inAphakicBifocal, inModernBifocal);
   float bifocalLine = max(aphakicSplitLine, dSegLine);
+  // Discrete optical zone step for executive & D-segment bifocals (prevents smoothstep ledge from acting like a fake intermediate corridor)
+  float isNearBifocalOpt = step(0.5, inBifocal);
+  float isModernNearOpt = step(0.5, inModernBifocal);
   float palBlend = inLens * isProgressive * smoothstep(0.09, -0.22, pFrame.y);
   float palLat = abs(pFrame.x) / 0.44;
   float palSwim = inLens * isProgressive * smoothstep(0.24, 0.88, palLat) * smoothstep(0.14, -0.22, pFrame.y) * clamp(uNearAddD / 2.25, 0.0, 1.6);
@@ -825,7 +828,7 @@ void main() {
   float r2 = dot(pOpt, pOpt);
   float rLens = clamp(min(length(pFrame - cL), length(pFrame - cR)) / lensR, 0.0, 1.2);
   float periphFactor = isAphakic * smoothstep(0.42, 0.98, rLens);
-  float effModernD = inLens * isModernLens * (uEffLensPowerD + uNearAddD * max(inModernBifocal, palBlend));
+  float effModernD = inLens * isModernLens * (uEffLensPowerD + uNearAddD * max(isModernNearOpt, palBlend));
   // Prentice's rule (Delta = c * D): off-axis gaze behind high-power spectacle lenses bends rays proportionally
   vec2 prenticeShift = uEyeOffset * clamp(uEffLensPowerD / 13.0, -0.85, 1.35) * 0.14 * inLens;
 
@@ -834,10 +837,10 @@ void main() {
   vec2 radialDir = rLen > 1e-4 ? (pOpt / rLen) : vec2(0.0);
 
   if (isAphakic > 0.5) {
-    float mag = mix(1.0 + 0.24 * powerRatio, 1.0 + 0.24 * powerRatio + 0.05 * addRatio, inBifocal);
+    float mag = mix(1.0 + 0.24 * powerRatio, 1.0 + 0.24 * powerRatio + 0.05 * addRatio, isNearBifocalOpt);
     float pincushion = 1.0 + (0.24 * powerRatio) * r2;
     vec2 pMag = (pOpt / max(0.55, mag * pincushion)) + vec2(0.0, -0.02) - uEyeOffset - vec2(0.0, slideDropY) - prenticeShift;
-    pMag += vec2(0.0, -0.022 * addRatio) * inBifocal; // Distinct bifocal split-line image jump
+    pMag += vec2(0.0, -0.022 * addRatio) * isNearBifocalOpt; // Discrete bifocal split-line image jump
     vec2 uvLens = pMag / vec2(uAspect, 1.0) + 0.5;
     scotomaBand = glassesOn * (1.0 - inLens) * exp(-max(0.0, dLenses) * 11.0) * plusPowerRatio;
     vec2 uvOutside = vUv + (radialDir * (0.065 * scotomaBand)) / vec2(uAspect, 1.0);
@@ -852,8 +855,8 @@ void main() {
       pMod -= ax * (dot(pMod, ax) * clamp(uLensCylD * 0.0085, 0.0, 0.04));
     }
     pMod += vec2(0.0, -0.02) - uEyeOffset - vec2(0.0, slideDropY) - prenticeShift;
-    // Distinct flat-top bifocal image jump across D-segment ledge
-    pMod += vec2(0.0, -0.018 * clamp(uNearAddD / 2.5, 0.0, 1.5)) * inModernBifocal;
+    // Discrete flat-top bifocal image jump across D-segment ledge
+    pMod += vec2(0.0, -0.018 * clamp(uNearAddD / 2.5, 0.0, 1.5)) * isModernNearOpt;
     // Noticeable lateral progressive swim warp in lower outer lens corners
     pMod += vec2(sin(pFrame.y * 16.0) * 0.012, cos(pFrame.x * 13.0) * 0.010) * palSwim;
     vec2 uvMod = clamp(pMod / vec2(uAspect, 1.0) + 0.5, vec2(0.002), vec2(0.998));
@@ -901,15 +904,15 @@ void main() {
     // Exact per-zone vertex-distance power shift (0..14 mm slip) + spherical lens-power error relative to +13 D emmetropic aphakia:
     // Distance +13 D -> up to +15.89 D (blurs blackboard); Near +17 D -> up to +22.31 D (pulls crisp focus to ~10 cm loupe!)
     float slideM = clamp(uGlassesSlide, 0.0, 1.0) * 0.014;
-    float zonePowerD = uLensPowerD + uNearAddD * inBifocal;
+    float zonePowerD = uLensPowerD + uNearAddD * isNearBifocalOpt;
     float zoneEffD = zonePowerD / max(0.25, 1.0 - slideM * zonePowerD);
     float slideErrorD = isAphakic * inLens * (zoneEffD - zonePowerD);
     float powerErrorD = isAphakic * inLens * (uLensPowerD - 13.0);
     float nearTargetFocus = 1.0 / max(0.35, 0.5454545 + uNearAddD);
-    float targetVergence = mix(1.0 / 3.8, 1.0 / nearTargetFocus, inBifocal) + slideErrorD + powerErrorD;
+    float targetVergence = mix(1.0 / 3.8, 1.0 / nearTargetFocus, isNearBifocalOpt) + slideErrorD + powerErrorD;
     // Use sqrt(pupilScale) for DoF deadzone so horizontal slit never grants unrealistic +2 D free focus at distance
     float dofScale = sqrt(max(pupilScale, 0.25));
-    float dofTolerance = mix(0.30, 0.72, inBifocal) / dofScale;
+    float dofTolerance = mix(0.30, 0.72, isNearBifocalOpt) / dofScale;
     float aphakicCocD = isAphakic * max(0.0, abs(objVergence - targetVergence) - dofTolerance);
 
     // Real Jackson cross-cylinder vector subtraction: eye astigmatism minus toric lens correction (mismatched axis induces oblique astigmatism!)
@@ -951,7 +954,7 @@ void main() {
     // Scale aphakic CoC once by pupilScale (no double-counting); slitAspect sharpens vertically while preserving horizontal blur
     float aphakicCocBlur = aphakicCocD * 0.0060 * absPowerRatio * pupilScale;
     float depthCocBlur = aphakicCocBlur + refBlur;
-    float correctedBlur = clamp(baseAcuityBlur + periphBlur + aphakicCocBlur, 0.0, 0.038);
+    float correctedBlur = clamp(baseAcuityBlur + periphBlur + aphakicCocBlur + bifocalLine * 0.0032, 0.0, 0.038);
     // Bare aphakic +13 D blur shrinks modestly under heavy squint + near miosis (shapes clearer, fine print still unreadable)
     float aphakicBlur = isAphakic * mix(0.044, 0.026, sq * (0.45 + 0.55 * nearReflex));
     float inCorrection = mix(1.0, inLens, isAphakic);

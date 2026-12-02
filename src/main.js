@@ -87,6 +87,7 @@ const SCENE_LOADERS = {
   exam_room: () => import('./scene/exam_room.js').then((m) => m.createExamRoomScene),
   car_passenger: () => import('./scene/car_passenger.js').then((m) => m.createCarPassengerScene),
   downtown_udine: () => import('./scene/downtown_udine.js').then((m) => m.createDowntownUdineScene),
+  computer: () => import('./scene/computer.js').then((m) => m.createComputerScene),
 };
 
 async function loadSceneFactory(sceneId) {

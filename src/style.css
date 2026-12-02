@@ -465,18 +465,18 @@ body {
 
 .hud-reticle-tag {
   position: absolute;
-  top: calc(50% + 14px);
+  top: calc(50% + 17px);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px 8px;
+  padding: 1px 6px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   border-radius: 999px;
-  background: rgba(14, 16, 20, 0.68);
-  border: 1px solid rgba(245, 211, 140, 0.42);
-  color: #f7deb0;
-  font-size: 11px;
+  background: rgba(14, 16, 20, 0.46);
+  border: 1px solid rgba(245, 211, 140, 0.28);
+  color: rgba(247, 222, 176, 0.88);
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;

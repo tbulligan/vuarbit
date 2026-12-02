@@ -108,6 +108,30 @@ export function createTinnitusAudio() {
     }
   }
 
+  function playCrtSwitch(direction = 1) {
+    if (!started || !ctx || ctx.state !== 'running') return;
+    try {
+      const now = ctx.currentTime;
+      // Subtle 1994 CRT relay click + brief decaying 50 Hz degauss hum
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(direction >= 0 ? 102 : 84, now);
+      osc.frequency.exponentialRampToValueAtTime(50, now + 0.16);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0005, now);
+      env.gain.linearRampToValueAtTime(0.036, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0004, now + 0.17);
+
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // Ignore transient Web Audio scheduling errors
+    }
+  }
+
   function connectPanned(node, panVal) {
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
@@ -194,6 +218,8 @@ export function createTinnitusAudio() {
       state.pendingAudioCue = null;
       if (!state.muted && (cue === 'page_next' || cue === 'page_prev')) {
         playPaperFlip(cue === 'page_next' ? 1 : -1);
+      } else if (!state.muted && (cue === 'crt_next' || cue === 'crt_prev')) {
+        playCrtSwitch(cue === 'crt_next' ? 1 : -1);
       }
     }
     if (!started || !ctx || !masterGain || ctx.state !== 'running') return;
@@ -224,5 +250,5 @@ export function createTinnitusAudio() {
     oscC9R = null;
   }
 
-  return { start, isRunning, playPaperFlip, update, dispose };
+  return { start, isRunning, playPaperFlip, playCrtSwitch, update, dispose };
 }
