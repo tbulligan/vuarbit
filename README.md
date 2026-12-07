@@ -74,6 +74,6 @@ micromamba run -n vuarbit npm run build
 
 ## License & Contact
 
-Copyright © 2026 Tomaso Bulligan. Provided for personal, educational, and non-commercial use only — see [LICENSE](./LICENSE). Vuarbit is an educational and awareness simulator, not a medical or diagnostic device.
+© 2026 Tomaso Bulligan. Licensed under the **[GNU General Public License v3.0](./LICENSE)** (`GPL-3.0-or-later`). Vuarbit is an educational and awareness simulator, not a medical or diagnostic device. Provided **as is**, without warranty of any kind.
 
-Contact, educational use, or commercial licensing: [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)
+Contact: [vuarbit@bulligan.com](mailto:vuarbit@bulligan.com)
