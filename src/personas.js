@@ -25,7 +25,7 @@ export const SCENES = Object.freeze([
     seatedOnly: true,
   }),
   Object.freeze({
-    id: 'downtown_udine',
+    id: 'bus_stop',
     label: 'Bus Stop',
     shortName: 'Bus Stop',
     description: 'Walkable 1994 Italian downtown street & bus shelter with compact timetable, approaching urban bus route signs, working traffic lights, zebra crosswalk, and hillside vista.',
@@ -150,7 +150,7 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
   if (sceneId === 'car_passenger') {
     return clamp(preset.outdoorLux, 0.03, 1.0);
   }
-  if (sceneId === 'downtown_udine') {
+  if (sceneId === 'bus_stop') {
     const isDark = timeOfDay === 'dusk' || timeOfDay === 'night';
     const streetLux = isDark ? 0.09 + (lightsOn ? 0.06 : 0.0) : 0.0;
     return clamp(preset.outdoorLux + streetLux, 0.03, 1.0);

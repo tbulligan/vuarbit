@@ -94,7 +94,7 @@ const SCENE_LOADERS = {
   classroom: () => import('./scene.js').then((m) => m.createClassroomScene),
   exam_room: () => import('./scene/exam_room.js').then((m) => m.createExamRoomScene),
   car_passenger: () => import('./scene/car_passenger.js').then((m) => m.createCarPassengerScene),
-  downtown_udine: () => import('./scene/downtown_udine.js').then((m) => m.createDowntownUdineScene),
+  bus_stop: () => import('./scene/downtown_udine.js').then((m) => m.createDowntownUdineScene),
   computer: () => import('./scene/computer.js').then((m) => m.createComputerScene),
 };
 

@@ -979,15 +979,15 @@ assert.deepEqual(rpDecoded.settings, rpPreset.settings);
 
 const drNightQs = encodeCustomProfileParams(getPersonaById('diabetic_retinopathy').settings, {
   personaId: 'diabetic_retinopathy',
-  sceneId: 'downtown_udine',
+  sceneId: 'bus_stop',
   timeOfDay: 'night',
   lightsOn: false,
   glassesOn: false,
 });
-assert.equal(drNightQs, 'preset=diabetic_retinopathy&scene=downtown_udine&tod=night&lights=0');
+assert.equal(drNightQs, 'preset=diabetic_retinopathy&scene=bus_stop&tod=night&lights=0');
 const drNightDecoded = decodeCustomProfileParams(`?${drNightQs}`);
 assert.equal(drNightDecoded.personaId, 'diabetic_retinopathy');
-assert.equal(drNightDecoded.sceneId, 'downtown_udine');
+assert.equal(drNightDecoded.sceneId, 'bus_stop');
 assert.equal(drNightDecoded.timeOfDay, 'night');
 assert.equal(drNightDecoded.lightsOn, false);
 
@@ -1281,31 +1281,31 @@ assert.deepEqual(filterPointerLockDelta(230, 230), { dx: 0, dy: 0, rejected: tru
 assert.deepEqual(filterPointerLockDelta(NaN, Infinity), { dx: 0, dy: 0, rejected: false });
 
 // 8. Validate P3/P4/P8/P9 Scene Registry & Exam Room Clinical Calibration Math
-assert.equal(SCENES.length, 5, 'must register 5 scenes (classroom, car_passenger, downtown_udine, computer, exam_room)');
+assert.equal(SCENES.length, 5, 'must register 5 scenes (classroom, car_passenger, bus_stop, computer, exam_room)');
 assert.deepEqual(
   SCENES.map((s) => s.id),
-  ['classroom', 'car_passenger', 'downtown_udine', 'computer', 'exam_room'],
+  ['classroom', 'car_passenger', 'bus_stop', 'computer', 'exam_room'],
   'real-world scenes first, clinical exam room last'
 );
 assert.equal(cycleSceneId('classroom'), 'car_passenger');
-assert.equal(cycleSceneId('car_passenger'), 'downtown_udine');
-assert.equal(cycleSceneId('downtown_udine'), 'computer');
+assert.equal(cycleSceneId('car_passenger'), 'bus_stop');
+assert.equal(cycleSceneId('bus_stop'), 'computer');
 assert.equal(cycleSceneId('computer'), 'exam_room');
 assert.equal(cycleSceneId('exam_room'), 'classroom');
 assert.equal(cyclePersonaId(PERSONAS[0].id, 1), PERSONAS[1].id);
 assert.equal(cyclePersonaId(PERSONAS[0].id, -1), PERSONAS[PERSONAS.length - 1].id);
 assert.equal(cyclePersonaId(PERSONAS[PERSONAS.length - 1].id, 1), PERSONAS[0].id);
 assert.equal(cyclePersonaId('custom', 1), PERSONAS[0].id);
-assert.equal(t('en', 'scene.downtown_udine.label'), 'Bus Stop');
-assert.equal(t('it', 'scene.downtown_udine.label'), 'Fermata Bus');
-assert.equal(t('nl', 'scene.downtown_udine.label'), 'Bushalte');
+assert.equal(t('en', 'scene.bus_stop.label'), 'Bus Stop');
+assert.equal(t('it', 'scene.bus_stop.label'), 'Fermata Bus');
+assert.equal(t('nl', 'scene.bus_stop.label'), 'Bushalte');
 assert.equal(getSceneById('classroom')?.defaultMode, 'seated');
 assert.equal(getSceneById('classroom')?.seatedOnly, true);
 assert.equal(getSceneById('exam_room')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
-assert.equal(getSceneById('downtown_udine')?.defaultMode, 'standing');
-assert.equal(getSceneById('downtown_udine')?.seatedOnly, false);
+assert.equal(getSceneById('bus_stop')?.defaultMode, 'standing');
+assert.equal(getSceneById('bus_stop')?.seatedOnly, false);
 assert.equal(getSceneById('computer')?.defaultMode, 'seated');
 assert.equal(getSceneById('computer')?.seatedOnly, true);
 assert.equal(getSceneById('nonexistent_scene'), undefined);
@@ -1643,9 +1643,9 @@ assert.equal(isOnCrosswalk(3.5, (CROSSWALK_Z_MIN + CROSSWALK_Z_MAX) * 0.5), true
 assert.equal(isOnCrosswalk(-1.5, 0.0), false);
 
 // Ambient light outdoor urban scaling (streetlights stay ON at night; L toggles shops/porticoes/shelter)
-assert.ok(computeAmbientLight('sunny', true, 'downtown_udine') >= 0.99);
-const udNightOn = computeAmbientLight('night', true, 'downtown_udine');
-const udNightOff = computeAmbientLight('night', false, 'downtown_udine');
+assert.ok(computeAmbientLight('sunny', true, 'bus_stop') >= 0.99);
+const udNightOn = computeAmbientLight('night', true, 'bus_stop');
+const udNightOff = computeAmbientLight('night', false, 'bus_stop');
 assert.ok(udNightOn > udNightOff + 0.04 && udNightOff >= 0.10, 'downtown shops/shelter toggle must dim ambient lux while municipal streetlights remain ON');
 
 // Traffic signal cycle: full 36 s sweep must never allow simultaneous road green & pedestrian green
@@ -1744,8 +1744,8 @@ assert.ok(Math.abs(stBench.yaw - (-0.62 - computeMaxYaw('seated', 0))) < 1e-6, '
 
 // Downtown UI labels must stay universal (no city name in scene dropdown/HUD)
 for (const lang of LANGUAGES) {
-  assert.equal(/udine/i.test(t(lang, 'scene.downtown_udine.label')), false, `${lang} scene label must omit city name`);
-  assert.equal(/udine/i.test(t(lang, 'scene.downtown_udine.short')), false, `${lang} scene short name must omit city name`);
+  assert.equal(/udine/i.test(t(lang, 'scene.bus_stop.label')), false, `${lang} scene label must omit city name`);
+  assert.equal(/udine/i.test(t(lang, 'scene.bus_stop.short')), false, `${lang} scene short name must omit city name`);
 }
 
 // Downtown lighting table monotonicity & RP night unlit switch

@@ -1897,7 +1897,7 @@ export function createDowntownUdineScene(renderer) {
   }
 
   return {
-    id: 'downtown_udine',
+    id: 'bus_stop',
     defaultMode: 'standing',
     canStand: true,
     farClip: DOWNTOWN_FAR_CLIP,

@@ -597,7 +597,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       lightsRow.classList.toggle('is-hidden', sceneId === 'car_passenger');
       lightsLbl.textContent = t(
         lang,
-        sceneId === 'downtown_udine'
+        sceneId === 'bus_stop'
           ? 'settings.label.streetLights'
           : sceneId === 'computer'
             ? 'settings.label.deskLamp'

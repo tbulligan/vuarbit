@@ -520,7 +520,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
         showToast(t(lang, `opt.tod.${todNow}`));
       } else if (lightsNow !== prevLightsOn && sceneId !== 'car_passenger') {
         const key =
-          sceneId === 'downtown_udine'
+          sceneId === 'bus_stop'
             ? lightsNow
               ? 'toast.streetLightsOn'
               : 'toast.streetLightsOff'
