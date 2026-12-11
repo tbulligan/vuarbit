@@ -504,6 +504,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   listen(condGrid, 'click', onPresetClick);
   listen(refGrid, 'click', onPresetClick);
 
+  listen(drawer, 'touchstart', (e) => e.stopPropagation(), { passive: true });
+  listen(drawer, 'touchend', (e) => e.stopPropagation(), { passive: true });
+  listen(drawer, 'pointerdown', (e) => e.stopPropagation());
   listen(drawer, 'mousedown', (e) => e.stopPropagation());
   listen(drawer, 'click', (e) => e.stopPropagation());
   listen(drawer, 'wheel', (e) => e.stopPropagation(), { passive: true });

@@ -959,6 +959,91 @@ assert.equal(stCustom.glassesOn, true);
 assert.equal(stCustom.settings.myopiaD, 4.5);
 assert.equal(stCustom.settings.frameColor, 'gold');
 
+// Built-in preset URL sharing: compact ?preset=<id> + non-default scene/tod/lights/glasses/slot overrides
+const rpPreset = getPersonaById('retinitis_pigmentosa');
+const rpQs = encodeCustomProfileParams(rpPreset.settings, {
+  personaId: 'retinitis_pigmentosa',
+  sceneId: 'classroom',
+  timeOfDay: 'sunny',
+  lightsOn: true,
+  glassesOn: false,
+});
+assert.equal(rpQs, 'preset=retinitis_pigmentosa', 'default built-in preset must encode as single ?preset=<id> param');
+const rpDecoded = decodeCustomProfileParams(`?${rpQs}`);
+assert.ok(rpDecoded);
+assert.equal(rpDecoded.personaId, 'retinitis_pigmentosa');
+assert.equal(rpDecoded.sceneId, null);
+assert.equal(rpDecoded.timeOfDay, null);
+assert.equal(rpDecoded.lightsOn, null);
+assert.deepEqual(rpDecoded.settings, rpPreset.settings);
+
+const drNightQs = encodeCustomProfileParams(getPersonaById('diabetic_retinopathy').settings, {
+  personaId: 'diabetic_retinopathy',
+  sceneId: 'downtown_udine',
+  timeOfDay: 'night',
+  lightsOn: false,
+  glassesOn: false,
+});
+assert.equal(drNightQs, 'preset=diabetic_retinopathy&scene=downtown_udine&tod=night&lights=0');
+const drNightDecoded = decodeCustomProfileParams(`?${drNightQs}`);
+assert.equal(drNightDecoded.personaId, 'diabetic_retinopathy');
+assert.equal(drNightDecoded.sceneId, 'downtown_udine');
+assert.equal(drNightDecoded.timeOfDay, 'night');
+assert.equal(drNightDecoded.lightsOn, false);
+
+const grantNearQs = encodeCustomProfileParams(getPersonaById('vuarbit_grant').settings, {
+  personaId: 'vuarbit_grant',
+  sceneId: 'computer',
+  timeOfDay: 'dusk',
+  lightsOn: true,
+  glassesOn: true,
+  glassesSlot: 'near',
+});
+assert.equal(grantNearQs, 'preset=vuarbit_grant&scene=computer&tod=dusk&slot=near');
+const grantNearDecoded = decodeCustomProfileParams(`?${grantNearQs}`);
+assert.equal(grantNearDecoded.personaId, 'vuarbit_grant');
+assert.equal(grantNearDecoded.glassesOn, true);
+assert.equal(grantNearDecoded.glassesSlot, 'near');
+assert.equal(grantNearDecoded.sceneId, 'computer');
+assert.equal(grantNearDecoded.timeOfDay, 'dusk');
+
+const myopiaOnQs = encodeCustomProfileParams(getPersonaById('myopia').settings, {
+  personaId: 'myopia',
+  glassesOn: true,
+});
+assert.equal(myopiaOnQs, 'preset=myopia&glasses=1', 'non-default glasses toggle on built-in preset must encode glasses=1');
+assert.equal(decodeCustomProfileParams(`?${myopiaOnQs}`).glassesOn, true);
+
+// Tweaked preset falls back to diff-only custom encoding (never lies about preset id)
+const tweakedRp = sanitizeVisualSettings({ ...rpPreset.settings, retinitisPigmentosa: 0.95 });
+const tweakedRpQs = encodeCustomProfileParams(tweakedRp, {
+  personaId: 'retinitis_pigmentosa',
+  sceneId: 'classroom',
+  timeOfDay: 'night',
+  lightsOn: false,
+});
+assert.ok(!tweakedRpQs.includes('preset=') && tweakedRpQs.includes('retinitisPigmentosa=0.95') && tweakedRpQs.includes('tod=night') && tweakedRpQs.includes('lights=0'));
+const tweakedDecoded = decodeCustomProfileParams(`?${tweakedRpQs}`);
+assert.equal(tweakedDecoded.personaId, 'custom');
+assert.equal(tweakedDecoded.settings.retinitisPigmentosa, 0.95);
+assert.equal(tweakedDecoded.timeOfDay, 'night');
+assert.equal(tweakedDecoded.lightsOn, false);
+
+// Unknown/malicious preset & lighting params must be rejected/ignored safely
+assert.equal(decodeCustomProfileParams('?preset=evil_xss&tod=midnight&lights=maybe&slot=admin'), null);
+const badOverride = decodeCustomProfileParams('?preset=glaucoma&tod=hack&lights=maybe&slot=admin');
+assert.equal(badOverride.personaId, 'glaucoma');
+assert.equal(badOverride.timeOfDay, null);
+assert.equal(badOverride.lightsOn, null);
+
+// Custom IOL profile preserves glassesSlot through encode -> decode -> applyCustomProfile
+const customIol = sanitizeVisualSettings({ ...getPersonaById('vuarbit_grant').settings, vodAcuity: 0.85 });
+const customIolQs = encodeCustomProfileParams(customIol, { glassesOn: true, glassesSlot: 'intermediate' });
+const customIolDecoded = decodeCustomProfileParams(`?${customIolQs}`);
+const stCustomIol = createSimState();
+assert.equal(applyCustomProfile(stCustomIol, customIolDecoded), true);
+assert.equal(stCustomIol.glassesSlot, 'intermediate');
+
 // applyPersona resets glassesSlide, glassesPinned, squint & restores Focused on Vuarbit 1994
 stNearBinoc.glassesSlide = 0.8;
 stNearBinoc.glassesPinned = true;
@@ -1862,16 +1947,32 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
       getAttribute(k) { return this.attrs[k]; },
       appendChild(c) { this.children.push(c); return c; },
       replaceChildren(...cs) { this.children = cs; },
-      addEventListener() {},
-      removeEventListener() {},
+      listeners: {},
+      addEventListener(type, fn) {
+        (this.listeners[type] ||= []).push(fn);
+      },
+      removeEventListener(type, fn) {
+        if (!this.listeners[type]) return;
+        this.listeners[type] = this.listeners[type].filter((f) => f !== fn);
+      },
+      click() {
+        for (const fn of this.listeners.click || []) fn({ stopPropagation() {} });
+      },
     };
     el.classList = makeClassList(el);
     return el;
   };
   globalThis.document = {
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    documentElement: { requestFullscreen: () => Promise.resolve() },
+    exitFullscreen: () => Promise.resolve(),
     createElement: makeNode,
+    createElementNS: (_ns, tag) => makeNode(tag),
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
     getElementById: () => null,
+    addEventListener() {},
+    removeEventListener() {},
   };
   try {
     const { createHud } = await import('../src/hud.js');
@@ -1880,7 +1981,12 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     applyPersona(stHud, 'vuarbit_frut');
     stHud.pointerLocked = true;
     stHud.fatigue = 0.2;
-    const hud = createHud(root, stHud, {});
+    let restToggleCount = 0;
+    const hud = createHud(root, stHud, {
+      onRestToggle: () => {
+        restToggleCount += 1;
+      },
+    });
     const findByClass = (node, cls) => {
       if (node.classList?.contains(cls)) return node;
       for (const ch of node.children || []) {
@@ -1894,7 +2000,9 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     const fatiguePct = findByClass(root, 'hud-fatigue-pct');
     const cue = findByClass(root, 'hud-diegetic-cue');
     const toast = findByClass(root, 'hud-toast');
-    const mobileFocus = findByClass(root, 'hud-mobile-focus');
+    const mobileRest = findByClass(root, 'hud-mobile-rest');
+    const fsBtn = findByClass(root, 'hud-fs-btn');
+    const rotateTitle = findByClass(root, 'rotate-title');
 
     hud.update(stHud);
     assert.ok(focusPill.classList.contains('is-on') && !focusPill.classList.contains('is-strained'));
@@ -1915,6 +2023,8 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     assert.ok(focusPill.classList.contains('is-critical') && !focusPill.classList.contains('is-strained'));
     assert.ok(fatigueChip.classList.contains('is-high') && fatiguePct.textContent === '75%');
     assert.ok(cue.classList.contains('is-critical') && !cue.classList.contains('is-urgent'));
+    assert.ok(!fsBtn.classList.contains('is-hidden'), 'fullscreen button must show when browser supports fullscreen');
+    assert.equal(rotateTitle.textContent, 'Rotate your device');
 
     stHud.focusing = false;
     hud.update(stHud);
@@ -1938,15 +2048,226 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     stHud.isTouchDevice = true;
     stHud.fatigue = 0.75;
     hud.update(stHud);
-    assert.ok(!mobileFocus.classList.contains('is-hidden') && mobileFocus.classList.contains('is-active') && mobileFocus.classList.contains('is-critical'));
+    assert.ok(!mobileRest.classList.contains('is-hidden') && !mobileRest.classList.contains('is-active') && mobileRest.classList.contains('is-critical'));
+    mobileRest.click();
+    assert.equal(restToggleCount, 1, 'mobile Rest button must invoke onRestToggle');
+
+    // Touch devices disable passive glasses slide & suppress diegetic cue overlay
+    stHud.glassesSlide = 0.5;
+    stHud.pitch = -0.5;
+    stHud.lean = 0.8;
+    updateSimState(stHud, 0.1);
+    assert.equal(stHud.glassesSlide, 0, 'touch devices must reset/disable passive glasses slide');
+    hud.update(stHud);
+    assert.ok(cue.classList.contains('is-hidden'), 'diegetic cue must remain hidden on touch devices');
+
+    // Fullscreen button hides while settings drawer is open
+    stHud.settingsOpen = true;
+    hud.update(stHud);
+    assert.ok(fsBtn.classList.contains('is-hidden'), 'fullscreen button must hide when Settings drawer is open');
+    stHud.settingsOpen = false;
 
     applyPersona(stHud, 'normal');
+    stHud.fatigue = 0;
     hud.update(stHud);
-    assert.ok(mobileFocus.classList.contains('is-hidden'), 'mobile Focus button must hide when persona lacks suppression mechanics');
+    assert.ok(mobileRest.classList.contains('is-hidden'), 'mobile Rest button must hide when persona lacks suppression & fatigue');
+
+    // Mobile contextual Grab / Put Back button transitions cleanly on aimingPickable & holding
+    const mobileBarEl = findByClass(root, 'mobile-action-bar');
+    const mobileGrab = mobileBarEl?.children?.[mobileBarEl.children.length - 1];
+    assert.ok(mobileGrab && mobileGrab.classList.contains('is-hidden'), 'mobile Grab button must hide when idle');
+    stHud.aimingPickable = true;
+    hud.update(stHud);
+    assert.ok(!mobileGrab.classList.contains('is-hidden') && mobileGrab.textContent === 'Grab' && !mobileGrab.classList.contains('is-active'));
+    stHud.aimingPickable = false;
+    stHud.holding = 'jaeger_card';
+    hud.update(stHud);
+    assert.ok(!mobileGrab.classList.contains('is-hidden') && mobileGrab.textContent === 'Put Back' && mobileGrab.classList.contains('is-active'));
+    stHud.holding = null;
+    hud.update(stHud);
+    assert.ok(mobileGrab.classList.contains('is-hidden'), 'mobile Grab button must hide again after putting object back');
 
     hud.dispose();
   } finally {
     globalThis.document = prevDoc;
+  }
+}
+
+// 18. Validate mobile touch tap-to-grab, 1-finger move, 2-finger pinch/rotate, touchcancel safety, and Put Back
+{
+  const THREE = await import('three');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const domListeners = new Map();
+  const noop = () => {};
+  const fakeCanvas = {
+    clientWidth: 400,
+    clientHeight: 800,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 800 }),
+    addEventListener: (type, fn) => domListeners.set(type, fn),
+    removeEventListener: (type) => domListeners.delete(type),
+  };
+  globalThis.document = {
+    pointerLockElement: null,
+    addEventListener: noop,
+    removeEventListener: noop,
+  };
+  globalThis.window = {
+    innerHeight: 800,
+    addEventListener: noop,
+    removeEventListener: noop,
+  };
+  try {
+    const { createControls } = await import('../src/controls.js');
+    const stTouch = createSimState();
+    stTouch.isTouchDevice = true;
+    const cardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.01));
+    cardMesh.position.set(0, 1.15, -0.45);
+    cardMesh.updateMatrixWorld(true);
+    let grabbedId = null;
+    let worldClicks = 0;
+    const fakeSceneApi = {
+      defaultMode: 'seated',
+      deskPos: new THREE.Vector3(0, 0.74, -0.45),
+      seatPose: { position: new THREE.Vector3(0, 1.15, 0), yaw: 0, pitch: 0 },
+      standPose: { position: new THREE.Vector3(0, 1.4, 0), yaw: 0, pitch: 0 },
+      pickables: [
+        {
+          id: 'jaeger_card',
+          mesh: cardMesh,
+          restPosition: cardMesh.position.clone(),
+          restQuaternion: cardMesh.quaternion.clone(),
+          halfDepth: 0.02,
+          defaultHoldZ: 0.30,
+        },
+      ],
+      colliders: [],
+      onWorldClick: () => {
+        worldClicks += 1;
+      },
+    };
+    const cam = new THREE.PerspectiveCamera(62, 0.5, 0.02, 30);
+    const controls = createControls(fakeCanvas, stTouch, fakeSceneApi, {
+      onTouchGrab: (item) => {
+        grabbedId = item.id;
+      },
+    });
+    controls.update(0.016, cam);
+    assert.equal(stTouch.aimingPickable, true, 'aiming directly at card must set aimingPickable');
+
+    // touchcancel must NEVER trigger tap-to-grab or world click
+    const onStart = domListeners.get('touchstart');
+    const onMove = domListeners.get('touchmove');
+    const onEnd = domListeners.get('touchend');
+    const onCancel = domListeners.get('touchcancel');
+    onStart({ touches: [{ identifier: 1, clientX: 200, clientY: 400 }] });
+    onCancel({ type: 'touchcancel', touches: [], changedTouches: [{ identifier: 1, clientX: 200, clientY: 400 }] });
+    assert.equal(stTouch.holding, null, 'touchcancel must not grab object');
+    assert.equal(worldClicks, 0, 'touchcancel must not trigger world click');
+
+    // Direct tap on card grabs it and notifies touch hint callback
+    onStart({ touches: [{ identifier: 2, clientX: 200, clientY: 400 }] });
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 2, clientX: 200, clientY: 400 }] });
+    assert.equal(stTouch.holding, 'jaeger_card', 'direct tap on pickable must grab it');
+    assert.equal(grabbedId, 'jaeger_card');
+
+    // Move card mesh to held position & verify 1-finger drag on held item moves heldOffset.x/y (not camera yaw)
+    cardMesh.position.set(stTouch.heldOffset.x, 1.15 + stTouch.heldOffset.y, -stTouch.heldOffset.z);
+    cardMesh.updateMatrixWorld(true);
+    const startX = stTouch.heldOffset.x;
+    const startYaw = stTouch.yaw;
+    onStart({ touches: [{ identifier: 3, clientX: 200, clientY: 400 }] });
+    onMove({
+      preventDefault: noop,
+      touches: [{ identifier: 3, clientX: 250, clientY: 360 }],
+    });
+    assert.ok(stTouch.heldOffset.x > startX + 0.01, '1-finger drag on held card must move heldOffset.x right');
+    assert.equal(stTouch.yaw, startYaw, '1-finger drag on held card must not pan camera yaw');
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 3, clientX: 250, clientY: 360 }] });
+
+    // Asymmetric 2-finger pinch (one thumb anchored) adjusts heldOffset.z without accidental rotation
+    const startZ = stTouch.heldOffset.z;
+    onStart({
+      touches: [
+        { identifier: 4, clientX: 150, clientY: 400 },
+        { identifier: 5, clientX: 250, clientY: 400 },
+      ],
+    });
+    onMove({
+      preventDefault: noop,
+      touches: [
+        { identifier: 4, clientX: 150, clientY: 400 },
+        { identifier: 5, clientX: 330, clientY: 400 },
+      ],
+    });
+    assert.ok(stTouch.heldOffset.z < startZ - 0.01, 'spreading 2 fingers must pull held object closer');
+    assert.equal(stTouch.heldRot.yaw, 0, 'asymmetric pinch must not accidentally rotate reading card');
+
+    // Parallel 2-finger drag tilts/rotates held object
+    onMove({
+      preventDefault: noop,
+      touches: [
+        { identifier: 4, clientX: 190, clientY: 400 },
+        { identifier: 5, clientX: 370, clientY: 400 },
+      ],
+    });
+    assert.notEqual(stTouch.heldRot.yaw, 0, 'parallel 2-finger drag must rotate held object');
+    onEnd({ type: 'touchend', touches: [{ identifier: 4, clientX: 190, clientY: 400 }], changedTouches: [] });
+
+    // Mobile Put Back button calls toggleGrab() and clears holding cleanly
+    controls.toggleGrab();
+    assert.equal(stTouch.holding, null, 'toggleGrab while holding must put object back');
+
+    // 2-finger pinch when NOT holding leans forward/back (blocked when eyes closed)
+    stTouch.lean = 0;
+    onStart({
+      touches: [
+        { identifier: 6, clientX: 150, clientY: 400 },
+        { identifier: 7, clientX: 250, clientY: 400 },
+      ],
+    });
+    onMove({
+      preventDefault: noop,
+      touches: [
+        { identifier: 6, clientX: 100, clientY: 400 },
+        { identifier: 7, clientX: 300, clientY: 400 },
+      ],
+    });
+    assert.ok(stTouch.lean > 0.2, '2-finger spread while not holding must lean forward');
+    const leanedVal = stTouch.lean;
+    stTouch.eyesClosed = true;
+    onMove({
+      preventDefault: noop,
+      touches: [
+        { identifier: 6, clientX: 140, clientY: 400 },
+        { identifier: 7, clientX: 260, clientY: 400 },
+      ],
+    });
+    assert.equal(stTouch.lean, leanedVal, '2-finger pinch-to-lean must be ignored while resting');
+    stTouch.eyesClosed = false;
+    onEnd({ type: 'touchend', touches: [], changedTouches: [] });
+
+    // Tapping outside Settings closes drawer; dragging does not
+    stTouch.settingsOpen = true;
+    onStart({ touches: [{ identifier: 8, clientX: 50, clientY: 50 }] });
+    onMove({ preventDefault: noop, touches: [{ identifier: 8, clientX: 90, clientY: 50 }] });
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 8, clientX: 90, clientY: 50 }] });
+    assert.equal(stTouch.settingsOpen, true, 'dragging outside Settings must not dismiss drawer');
+    onStart({ touches: [{ identifier: 9, clientX: 50, clientY: 50 }] });
+    controls.update(0.016, cam);
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 9, clientX: 50, clientY: 50 }] });
+    assert.equal(stTouch.settingsOpen, false, 'quick tap outside Settings must dismiss drawer');
+
+    // Desktop click outside Settings also closes drawer without locking pointer
+    stTouch.isTouchDevice = false;
+    stTouch.settingsOpen = true;
+    domListeners.get('click')();
+    assert.equal(stTouch.settingsOpen, false, 'desktop canvas click outside Settings must dismiss drawer');
+
+    controls.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
   }
 }
 

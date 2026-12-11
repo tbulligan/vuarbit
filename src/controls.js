@@ -96,6 +96,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     keys.clear();
     rmbDown = false;
     activeTouchId = null;
+    touchMode = 'look';
     wheelDeltaAccum = 0;
     dxAccum = 0;
     dyAccum = 0;
@@ -106,6 +107,29 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const PICKUP_NYSTAGMUS_MARGIN_RAD = 0.095; // ~5.4 deg margin around object silhouette (forgiving for MLN & bifocal jump, blocks ~20 deg off-axis)
   const MAX_PICKUP_CONE_RAD = 0.18; // ~10.3 deg cap
   const eyeOrigin = new THREE.Vector3();
+  const projVec = new THREE.Vector3();
+
+  function findPickableFromObject(obj) {
+    return (
+      activeSceneApi.pickables.find((item) => {
+        let cur = obj;
+        while (cur) {
+          if (cur === item.mesh) return true;
+          cur = cur.parent;
+        }
+        return false;
+      }) || null
+    );
+  }
+
+  function isWithinPickupRange() {
+    if (state.mode === 'seated') return true;
+    const horizDistToDesk = Math.hypot(
+      standPos.x - activeSceneApi.deskPos.x,
+      standPos.z - activeSceneApi.deskPos.z
+    );
+    return horizDistToDesk <= 1.65;
+  }
 
   function setDominantEyeRay(camera, near, far) {
     camera.getWorldDirection(forward);
@@ -120,11 +144,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   function findAimedPickable(camera) {
     if (!camera || activeSceneApi.pickables.length === 0) return null;
     if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
-    const horizDistToDesk = Math.hypot(
-      standPos.x - activeSceneApi.deskPos.x,
-      standPos.z - activeSceneApi.deskPos.z
-    );
-    if (state.mode !== 'seated' && horizDistToDesk > 1.65) {
+    if (!isWithinPickupRange()) {
       return null;
     }
 
@@ -132,15 +152,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     setDominantEyeRay(camera, 0.02, MAX_PICKUP_DIST);
     const hits = raycaster.intersectObjects(pickableMeshes, true);
     if (hits.length > 0) {
-      const hitObj = hits[0].object;
-      const direct = activeSceneApi.pickables.find((item) => {
-        let cur = hitObj;
-        while (cur) {
-          if (cur === item.mesh) return true;
-          cur = cur.parent;
-        }
-        return false;
-      });
+      const direct = findPickableFromObject(hits[0].object);
       if (direct) return direct;
     }
 
@@ -165,6 +177,67 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     return chosen;
   }
 
+  function findTappedPickable(camera, ndc) {
+    if (!camera || activeSceneApi.pickables.length === 0) return null;
+    if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
+    if (!isWithinPickupRange()) return null;
+
+    raycaster.setFromCamera(ndc, camera);
+    raycaster.near = 0.02;
+    raycaster.far = MAX_PICKUP_DIST;
+    const hits = raycaster.intersectObjects(pickableMeshes, true);
+    if (hits.length > 0) {
+      const direct = findPickableFromObject(hits[0].object);
+      if (direct) return direct;
+    }
+
+    // Forgiving screen-space proximity fallback for small desk props & reading cards on touchscreens
+    let chosen = null;
+    let bestScore = Infinity;
+    for (const item of activeSceneApi.pickables) {
+      const dist = item.mesh.position.distanceTo(camera.position);
+      if (dist > MAX_PICKUP_DIST || dist < 1e-4) continue;
+      projVec.copy(item.mesh.position).project(camera);
+      if (projVec.z < -1 || projVec.z > 1) continue;
+      const ndcDist = Math.hypot(projVec.x - ndc.x, projVec.y - ndc.y);
+      if (ndcDist > 0.16) continue;
+      const score = ndcDist + dist * 0.03;
+      if (score < bestScore) {
+        bestScore = score;
+        chosen = item;
+      }
+    }
+    return chosen;
+  }
+
+  function getHeldZBounds(heldItem) {
+    const halfDepth = heldItem?.halfDepth || 0.048;
+    const minZ = (state.glassesOn ? 0.048 : 0.042) + halfDepth;
+    const maxZ = Number.isFinite(heldItem?.maxHoldZ) ? heldItem.maxHoldZ : 0.65;
+    return { minZ, maxZ };
+  }
+
+  function setTouchNdc(clientX, clientY) {
+    const rect = domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    touchNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -(((clientY - rect.top) / rect.height) * 2 - 1)
+    );
+    return true;
+  }
+
+  function isTouchOnHeldItem(touch, heldItem, camera) {
+    if (!heldItem?.mesh || !camera || !setTouchNdc(touch.clientX, touch.clientY)) return false;
+    raycaster.setFromCamera(touchNdc, camera);
+    raycaster.near = 0.02;
+    raycaster.far = 1.4;
+    if (raycaster.intersectObject(heldItem.mesh, true).length > 0) return true;
+    projVec.copy(heldItem.mesh.position).project(camera);
+    if (projVec.z < -1 || projVec.z > 1) return false;
+    return Math.hypot(projVec.x - touchNdc.x, projVec.y - touchNdc.y) <= 0.38;
+  }
+
   function raycastHeldMesh(camera, item) {
     if (!camera || !item?.mesh) return null;
     setDominantEyeRay(camera, 0.02, 1.2);
@@ -172,7 +245,36 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     return hits.length > 0 ? hits[0] : null;
   }
 
-  function tryTogglePickup(camera) {
+  function grabPickable(chosen, fromTouch = false) {
+    if (!chosen) return false;
+    state.holding = chosen.id;
+    const isAphakic = (state.settings?.aphakia || 0) > 0.5 && state.settings?.lensProfile === 'aphakic_bifocal';
+    if (chosen.anchorToHead === false) {
+      const initZ =
+        isAphakic && Number.isFinite(chosen.aphakicHoldZ)
+          ? chosen.aphakicHoldZ
+          : Number.isFinite(chosen.defaultHoldZ)
+            ? chosen.defaultHoldZ
+            : 0.26;
+      state.heldOffset = {
+        x: Number.isFinite(chosen.defaultHoldX) ? chosen.defaultHoldX : 0,
+        y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.10,
+        z: initZ,
+      };
+    } else {
+      const initZ = !isAphakic && Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.22;
+      // Start centered in dominant eye's lower bifocal reading sweet spot (~22cm for +17 D, or clinical distance for exam cards)
+      state.heldOffset = computeHeldRestOffset(initZ, state.glassesOn, state.settings?.dominantEye, state.glassesSlide);
+    }
+    state.heldRot.yaw = 0;
+    state.heldRot.pitch = 0;
+    if (fromTouch || state.isTouchDevice) {
+      callbacks.onTouchGrab?.(chosen);
+    }
+    return true;
+  }
+
+  function tryTogglePickup(camera, fromTouch = false) {
     if (state.holding) {
       placeBackHeldObject();
       return;
@@ -180,28 +282,12 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
 
     const chosen = findAimedPickable(camera);
     if (chosen) {
-      state.holding = chosen.id;
-      const isAphakic = (state.settings?.aphakia || 0) > 0.5 && state.settings?.lensProfile === 'aphakic_bifocal';
-      if (chosen.anchorToHead === false) {
-        const initZ =
-          isAphakic && Number.isFinite(chosen.aphakicHoldZ)
-            ? chosen.aphakicHoldZ
-            : Number.isFinite(chosen.defaultHoldZ)
-              ? chosen.defaultHoldZ
-              : 0.26;
-        state.heldOffset = {
-          x: Number.isFinite(chosen.defaultHoldX) ? chosen.defaultHoldX : 0,
-          y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.10,
-          z: initZ,
-        };
-      } else {
-        const initZ = !isAphakic && Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.22;
-        // Start centered in dominant eye's lower bifocal reading sweet spot (~22cm for +17 D, or clinical distance for exam cards)
-        state.heldOffset = computeHeldRestOffset(initZ, state.glassesOn, state.settings?.dominantEye, state.glassesSlide);
-      }
-      state.heldRot.yaw = 0;
-      state.heldRot.pitch = 0;
+      grabPickable(chosen, fromTouch);
     }
+  }
+
+  function toggleGrab() {
+    tryTogglePickup(latestCamera, true);
   }
 
   function toggleSeatMode() {
@@ -278,6 +364,10 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   let lockIgnoreMoves = 0;
   let lockAcquiredAt = 0;
   let activeTouchId = null;
+  let touchMode = 'look'; // 'look' | 'move_held' | 'pinch_held' | 'pinch_lean' | 'dismiss_settings'
+  let pinchDist = 0;
+  let pinchMidX = 0;
+  let pinchMidY = 0;
   let lastTouchX = 0;
   let lastTouchY = 0;
   let touchStartX = 0;
@@ -287,7 +377,11 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const touchNdc = new THREE.Vector2();
 
   const onCanvasClick = () => {
-    if (state.settingsOpen || state.isTouchDevice) return;
+    if (state.isTouchDevice) return;
+    if (state.settingsOpen) {
+      state.settingsOpen = false;
+      return;
+    }
     if (document.pointerLockElement !== domElement && domElement.requestPointerLock) {
       try {
         const res = domElement.requestPointerLock({ unadjustedMovement: true });
@@ -306,8 +400,35 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
 
   const onTouchStart = (e) => {
     state.isTouchDevice = true;
-    if (state.settingsOpen || e.touches.length !== 1) {
+    if (state.settingsOpen) {
+      if (e.touches.length === 1) {
+        const t0 = e.touches[0];
+        activeTouchId = t0.identifier;
+        touchStartX = t0.clientX;
+        touchStartY = t0.clientY;
+        touchStartAt = performance.now();
+        touchMoved = false;
+        touchMode = 'dismiss_settings';
+      } else {
+        activeTouchId = null;
+        touchMode = 'look';
+      }
+      return;
+    }
+    if (e.touches.length === 2) {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
       activeTouchId = null;
+      touchMode = state.holding ? 'pinch_held' : 'pinch_lean';
+      touchMoved = true;
+      pinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      pinchMidX = (t0.clientX + t1.clientX) * 0.5;
+      pinchMidY = (t0.clientY + t1.clientY) * 0.5;
+      return;
+    }
+    if (e.touches.length !== 1) {
+      activeTouchId = null;
+      touchMode = 'look';
       return;
     }
     const touch = e.touches[0];
@@ -318,12 +439,82 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     touchStartY = touch.clientY;
     touchStartAt = performance.now();
     touchMoved = false;
+    touchMode = 'look';
+    if (state.holding && latestCamera) {
+      const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+      if (heldItem && heldItem.anchorToHead !== false && isTouchOnHeldItem(touch, heldItem, latestCamera)) {
+        touchMode = 'move_held';
+      }
+    }
   };
 
   const onTouchMove = (e) => {
-    if (state.settingsOpen || activeTouchId === null) return;
+    if (touchMode === 'dismiss_settings') {
+      if (e.touches.length === 1 && e.touches[0].identifier === activeTouchId) {
+        const t0 = e.touches[0];
+        if (!touchMoved && Math.hypot(t0.clientX - touchStartX, t0.clientY - touchStartY) > 10) {
+          touchMoved = true;
+        }
+      }
+      return;
+    }
+    if (state.settingsOpen) return;
+    if (touchMode === 'pinch_lean') {
+      if (e.touches.length !== 2 || state.holding || state.eyesClosed || (state.eyelidClose || 0) > 0.15) {
+        touchMode = 'look';
+        activeTouchId = null;
+        return;
+      }
+      e.preventDefault();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const currDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const dDist = currDist - pinchDist;
+      pinchDist = currDist;
+      const vh = Math.max(300, domElement.clientHeight || window.innerHeight || 600);
+      if (Math.abs(dDist) > 0.25) {
+        state.lean = clamp((state.lean || 0) + (dDist / vh) * 2.2, -0.25, 1.0);
+      }
+      return;
+    }
+    if (touchMode === 'pinch_held') {
+      if (e.touches.length !== 2 || !state.holding) {
+        touchMode = 'look';
+        activeTouchId = null;
+        return;
+      }
+      e.preventDefault();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const currDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const currMidX = (t0.clientX + t1.clientX) * 0.5;
+      const currMidY = (t0.clientY + t1.clientY) * 0.5;
+      const dDist = currDist - pinchDist;
+      const dmx = currMidX - pinchMidX;
+      const dmy = currMidY - pinchMidY;
+      pinchDist = currDist;
+      pinchMidX = currMidX;
+      pinchMidY = currMidY;
+
+      const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+      const { minZ, maxZ } = getHeldZBounds(heldItem);
+      const zDist = clamp(state.heldOffset.z, 0.07, 0.50);
+      const vh = Math.max(300, domElement.clientHeight || window.innerHeight || 600);
+      if (Math.abs(dDist) > 0.25) {
+        const zStep = (dDist / vh) * (0.28 + 0.90 * zDist);
+        state.heldOffset.z = clamp(state.heldOffset.z - zStep, minZ, maxZ);
+      }
+      // Require clear parallel 2-finger drag so asymmetric 1-thumb pinches never tilt reading cards
+      const midMove = Math.hypot(dmx, dmy);
+      if (midMove > 1.0 && midMove > Math.abs(dDist) * 1.25) {
+        updateHeldRotation(state.heldRot, dmx * 1.35, dmy * 1.35);
+      }
+      return;
+    }
+    if (activeTouchId === null) return;
     if (e.touches.length !== 1) {
       activeTouchId = null;
+      touchMode = 'look';
       return;
     }
     let touch = null;
@@ -342,6 +533,14 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     if (!touchMoved && Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
       touchMoved = true;
     }
+    if (touchMode === 'move_held' && state.holding) {
+      const vh = Math.max(300, domElement.clientHeight || window.innerHeight || 600);
+      const zDist = clamp(state.heldOffset.z, 0.07, 0.65);
+      const metersPerPx = (zDist * 0.60) / (vh * 0.5);
+      state.heldOffset.x = clamp(state.heldOffset.x + dx * metersPerPx, -0.22, 0.22);
+      state.heldOffset.y = clamp(state.heldOffset.y - dy * metersPerPx, -0.18, 0.16);
+      return;
+    }
     const touchSens = 0.0042;
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
@@ -352,29 +551,67 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   };
 
   const onTouchEnd = (e) => {
+    if (e.type === 'touchcancel') {
+      activeTouchId = null;
+      touchMode = 'look';
+      return;
+    }
+    if (touchMode === 'dismiss_settings') {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === activeTouchId) {
+          activeTouchId = null;
+          touchMode = 'look';
+          if (!touchMoved && performance.now() - touchStartAt < 260 && state.settingsOpen) {
+            state.settingsOpen = false;
+          }
+          break;
+        }
+      }
+      return;
+    }
+    if (touchMode === 'pinch_held' || touchMode === 'pinch_lean') {
+      if (e.touches.length < 2) {
+        touchMode = 'look';
+        activeTouchId = null;
+      }
+      return;
+    }
     if (activeTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const changed = e.changedTouches[i];
       if (changed.identifier === activeTouchId) {
         activeTouchId = null;
+        touchMode = 'look';
         if (
           !touchMoved &&
           performance.now() - touchStartAt < 260 &&
           !state.settingsOpen &&
-          !state.holding &&
           !state.eyesClosed &&
           (state.eyelidClose || 0) <= 0.15 &&
           latestCamera &&
-          activeSceneApi.onWorldClick
+          setTouchNdc(changed.clientX, changed.clientY)
         ) {
-          const rect = domElement.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            touchNdc.set(
-              ((changed.clientX - rect.left) / rect.width) * 2 - 1,
-              -(((changed.clientY - rect.top) / rect.height) * 2 - 1)
-            );
-            raycaster.setFromCamera(touchNdc, latestCamera);
-            activeSceneApi.onWorldClick(raycaster, state);
+          if (state.holding) {
+            const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+            if (heldItem?.onPrimaryClick) {
+              raycaster.setFromCamera(touchNdc, latestCamera);
+              raycaster.near = 0.02;
+              raycaster.far = 1.4;
+              const hits = raycaster.intersectObject(heldItem.mesh, true);
+              if (hits.length > 0) {
+                heldItem.onPrimaryClick(hits[0], state);
+              }
+            }
+          } else {
+            const tapped = findTappedPickable(latestCamera, touchNdc);
+            if (tapped) {
+              grabPickable(tapped, true);
+            } else if (activeSceneApi.onWorldClick) {
+              raycaster.setFromCamera(touchNdc, latestCamera);
+              raycaster.near = 0.02;
+              raycaster.far = 2.2;
+              activeSceneApi.onWorldClick(raycaster, state);
+            }
           }
         }
         break;
@@ -413,6 +650,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     if (e.pointerType === 'mouse' && state.isTouchDevice) {
       state.isTouchDevice = false;
       activeTouchId = null;
+      touchMode = 'look';
     }
   };
 
@@ -610,6 +848,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     keys.clear();
     rmbDown = false;
     activeTouchId = null;
+    touchMode = 'look';
     state.glassesPinned = false;
     state.glassesSlidingDown = false;
     state.squinting = false;
@@ -664,8 +903,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       state.glassesSlide = clamp((state.glassesSlide || 0) + 1.15 * step, 0, maxSlide);
     }
 
-    if (state.settingsOpen) {
+    if (state.settingsOpen && touchMode !== 'dismiss_settings') {
       activeTouchId = null;
+      touchMode = 'look';
     }
     const suppressed = Boolean(state.settingsOpen);
     state.squinting = !suppressed && !state.eyesClosed && keys.has('KeyC');
@@ -691,8 +931,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     if (state.holding) {
       // Keep nearest rotated corner outside glasses (~4.8cm) or bare cornea (~4.2cm, clear of 2cm near clip)
       const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
-      const halfDepth = heldItem?.halfDepth || 0.048;
-      const minZ = (state.glassesOn ? 0.048 : 0.042) + halfDepth;
+      const { minZ, maxZ } = getHeldZBounds(heldItem);
 
       // Distance-scaled precision speed: keeps constant gentle angular speed up close (10-15 cm) while staying brisk at arm's length
       const zDist = clamp(state.heldOffset.z, 0.07, 0.50);
@@ -708,7 +947,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       }
 
       // Scroll down (wheelStep < 0) pulls held object closer; scroll up (wheelStep > 0) pushes it further away
-      const maxZ = Number.isFinite(heldItem?.maxHoldZ) ? heldItem.maxHoldZ : 0.65;
       const zDelta = (leanIn - leanOut) * zSpeed * step - wheelStep * (0.014 + 0.045 * zDist);
       state.heldOffset.z = clamp(state.heldOffset.z - zDelta, minZ, maxZ);
     } else {
@@ -838,5 +1076,5 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     window.removeEventListener('blur', onBlur);
   }
 
-  return { update, setScene, toggleSeatMode, dispose };
+  return { update, setScene, toggleSeatMode, toggleGrab, dispose };
 }

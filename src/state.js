@@ -511,7 +511,8 @@ export function updateSimState(state, dt) {
 
   // Glasses nose-slip dynamics (0..14 mm): creeps down when upright/pitched down/leaning;
   // slips back toward nose bridge when tilting head up or flicking upward sharply; Space pins, Shift slides down.
-  if (!state.glassesOn || s.lensProfile === 'none') {
+  // Disabled on touch devices (no manual Space/Shift slide controls).
+  if (!state.glassesOn || s.lensProfile === 'none' || state.isTouchDevice) {
     state.glassesSlide = 0;
     state.glassesPinned = false;
     state.glassesSlidingDown = false;

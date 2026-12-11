@@ -10,6 +10,7 @@ import {
 } from './state.js';
 import { CONTACT_EMAIL } from './i18n.js';
 import {
+  IOL_GLASSES_SLOTS,
   TIME_OF_DAY_PRESETS,
   applyCustomProfile,
   applyPersona,
@@ -18,6 +19,7 @@ import {
   decodeCustomProfileParams,
   encodeCustomProfileParams,
   getSceneById,
+  hasSuppressionMechanics,
   sanitizeCustomName,
   sanitizeVisualSettings,
   updateVisualSetting,
@@ -49,10 +51,16 @@ function loadSavedCustomProfile() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !parsed.settings) return null;
+    const rawSlot = parsed.glassesSlot;
+    const glassesSlot =
+      rawSlot === 'off' || (typeof rawSlot === 'string' && IOL_GLASSES_SLOTS.includes(rawSlot))
+        ? rawSlot
+        : undefined;
     return {
       name: sanitizeCustomName(parsed.name),
       settings: sanitizeVisualSettings(parsed.settings),
       glassesOn: typeof parsed.glassesOn === 'boolean' ? parsed.glassesOn : true,
+      glassesSlot,
     };
   } catch {
     return null;
@@ -140,21 +148,33 @@ async function init() {
   if (savedLang) {
     state.language = savedLang;
   }
-  const urlCustom = decodeCustomProfileParams(window.location.search);
-  if (urlCustom) {
-    state.customProfile = {
-      name: urlCustom.name,
-      settings: urlCustom.settings,
-      glassesOn: urlCustom.glassesOn,
-    };
-    applyCustomProfile(state, state.customProfile);
-    if (urlCustom.sceneId) {
-      state.sceneId = urlCustom.sceneId;
+  const savedCustom = loadSavedCustomProfile();
+  if (savedCustom) {
+    state.customProfile = savedCustom;
+  }
+  const urlProfile = decodeCustomProfileParams(window.location.search);
+  if (urlProfile) {
+    if (urlProfile.personaId && urlProfile.personaId !== 'custom') {
+      applyPersona(state, urlProfile.personaId);
+      state.glassesOn = urlProfile.glassesOn;
+      state.glassesSlot = urlProfile.glassesSlot;
+    } else {
+      state.customProfile = {
+        name: urlProfile.name,
+        settings: urlProfile.settings,
+        glassesOn: urlProfile.glassesOn,
+        glassesSlot: urlProfile.glassesSlot,
+      };
+      applyCustomProfile(state, state.customProfile);
     }
-  } else {
-    const savedCustom = loadSavedCustomProfile();
-    if (savedCustom) {
-      state.customProfile = savedCustom;
+    if (urlProfile.sceneId) {
+      state.sceneId = urlProfile.sceneId;
+    }
+    if (urlProfile.timeOfDay) {
+      state.timeOfDay = urlProfile.timeOfDay;
+    }
+    if (typeof urlProfile.lightsOn === 'boolean') {
+      state.lightsOn = urlProfile.lightsOn;
     }
   }
 
@@ -213,12 +233,23 @@ async function init() {
     onSitToggle() {
       controls?.toggleSeatMode();
     },
+    onGrabToggle() {
+      controls?.toggleGrab();
+    },
     onMuteToggle() {
       state.muted = !state.muted;
     },
     onFocusToggle() {
       if (state.eyesClosed) return;
       state.focusing = !state.focusing;
+    },
+    onRestToggle() {
+      state.eyesClosed = !state.eyesClosed;
+      if (state.eyesClosed) {
+        state.focusing = false;
+      } else {
+        state.focusing = hasSuppressionMechanics(state.settings);
+      }
     },
   });
 
@@ -309,6 +340,9 @@ async function init() {
         applyPersona(state, cyclePersonaId(state.personaId, dir));
         clearUrlQuery();
       },
+      onTouchGrab(item) {
+        hud.notify(t(state.language, item?.onPrimaryClick ? 'toast.touchHoldComic' : 'toast.touchHoldObject'));
+      },
     });
     audio = createTinnitusAudio();
     // Warm-compile shaders and render initial 3D frame behind welcome card before enabling start click
@@ -392,6 +426,7 @@ async function init() {
         name: 'Custom',
         settings: sanitizeVisualSettings(state.settings),
         glassesOn: state.settings.lensProfile !== 'none' && Boolean(state.glassesOn),
+        glassesSlot: state.glassesSlot,
       };
       state.customProfile = profile;
       state.personaId = 'custom';
@@ -401,8 +436,12 @@ async function init() {
     },
     onShareCustom() {
       const qs = encodeCustomProfileParams(state.settings, {
+        personaId: state.personaId,
         sceneId: state.sceneId,
         glassesOn: Boolean(state.glassesOn),
+        glassesSlot: state.glassesSlot,
+        timeOfDay: state.timeOfDay,
+        lightsOn: state.lightsOn !== false,
       });
       const shareUrl = `${window.location.origin}${window.location.pathname}?${qs}`;
       const fallbackUrlBar = () => {

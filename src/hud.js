@@ -124,6 +124,95 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   diegeticCue.setAttribute('role', 'status');
   diegeticCue.setAttribute('aria-live', 'polite');
 
+  // Top-right fullscreen toggle pill (shown only when browser supports Fullscreen API, e.g. Android/desktop)
+  const canFullscreen = Boolean(
+    typeof document !== 'undefined' &&
+      (document.fullscreenEnabled || document.webkitFullscreenEnabled)
+  );
+  const fullscreenBtn = makeEl('button', 'hud-fs-btn is-hidden', '⛶');
+  fullscreenBtn.type = 'button';
+  fullscreenBtn.setAttribute('aria-pressed', 'false');
+
+  const isDocFullscreen = () =>
+    Boolean(typeof document !== 'undefined' && (document.fullscreenElement || document.webkitFullscreenElement));
+
+  function requestFullscreenWithLandscape(lockLandscape = false) {
+    try {
+      const elem = document.documentElement;
+      const reqFs = elem?.requestFullscreen || elem?.webkitRequestFullscreen;
+      if (!reqFs) return;
+      const p = reqFs.call(elem);
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (lockLandscape) {
+            screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+          }
+        }).catch(() => {});
+      } else if (lockLandscape) {
+        screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+      }
+    } catch {
+      // Ignore fullscreen/orientation blocks
+    }
+  }
+
+  function exitFullscreenCleanly() {
+    try {
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFs) {
+        Promise.resolve(exitFs.call(document)).catch(() => {});
+      }
+      screen?.orientation?.unlock?.();
+    } catch {
+      // Ignore fullscreen exit errors
+    }
+  }
+
+  function syncFullscreenBtn(lang) {
+    const active = isDocFullscreen();
+    fullscreenBtn.textContent = active ? '✕' : '⛶';
+    fullscreenBtn.classList.toggle('is-active', active);
+    fullscreenBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const label = t(lang, active ? 'hud.fullscreen.exit' : 'hud.fullscreen.enter');
+    fullscreenBtn.setAttribute('aria-label', label);
+    fullscreenBtn.title = label;
+  }
+
+  // Mobile portrait orientation guard (ScubaFlow dynamic — CSS-shown on coarse portrait phones, effortless on rotate)
+  const rotateOverlay = makeEl('div', 'rotate-device-overlay');
+  rotateOverlay.setAttribute('role', 'dialog');
+  const rotateCard = makeEl('div', 'rotate-card');
+  const rotateIconWrap = makeEl('div', 'rotate-icon-wrapper');
+  if (typeof document.createElementNS === 'function') {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'rotate-phone-icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const rect = document.createElementNS(svgNS, 'rect');
+    rect.setAttribute('x', '5');
+    rect.setAttribute('y', '2');
+    rect.setAttribute('width', '14');
+    rect.setAttribute('height', '20');
+    rect.setAttribute('rx', '3');
+    const line = document.createElementNS(svgNS, 'line');
+    line.setAttribute('x1', '11');
+    line.setAttribute('y1', '18');
+    line.setAttribute('x2', '13');
+    line.setAttribute('y2', '18');
+    svg.appendChild(rect);
+    svg.appendChild(line);
+    rotateIconWrap.appendChild(svg);
+  }
+  const rotateTitle = makeEl('h3', 'rotate-title', '');
+  const rotateDesc = makeEl('p', 'rotate-desc', '');
+  rotateCard.replaceChildren(rotateIconWrap, rotateTitle, rotateDesc);
+  rotateOverlay.replaceChildren(rotateCard);
+
   // Transient action toast (Z / V / T / L / M)
   const toast = makeEl('div', 'hud-toast', '');
   toast.setAttribute('role', 'status');
@@ -159,18 +248,39 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   };
   const mobileSettingsBtn = makeActionBtn();
   const mobileCompareBtn = makeActionBtn();
-  const mobileFocusBtn = makeActionBtn();
-  mobileFocusBtn.classList.add('hud-mobile-focus');
+  const mobileRestBtn = makeActionBtn();
+  mobileRestBtn.classList.add('hud-mobile-rest');
   const mobileGlassesBtn = makeActionBtn();
   const mobileSitBtn = makeActionBtn();
-  mobileBar.replaceChildren(mobileSettingsBtn, mobileCompareBtn, mobileFocusBtn, mobileGlassesBtn, mobileSitBtn);
+  const mobileGrabBtn = makeActionBtn();
+  mobileGrabBtn.classList.add('is-hidden');
+  mobileBar.replaceChildren(
+    mobileSettingsBtn,
+    mobileCompareBtn,
+    mobileRestBtn,
+    mobileGlassesBtn,
+    mobileSitBtn,
+    mobileGrabBtn
+  );
 
   const stopBarEvent = (e) => e.stopPropagation();
   const onMobileSettings = () => callbacks.onSettingsToggle?.();
   const onMobileCompare = () => callbacks.onCompareToggle?.();
-  const onMobileFocus = () => callbacks.onFocusToggle?.();
+  const onMobileRest = () => callbacks.onRestToggle?.();
   const onMobileGlasses = () => callbacks.onGlassesToggle?.();
   const onMobileSit = () => callbacks.onSitToggle?.();
+  const onMobileGrab = () => callbacks.onGrabToggle?.();
+  const onFullscreenClick = (e) => {
+    e.stopPropagation();
+    if (isDocFullscreen()) {
+      exitFullscreenCleanly();
+    } else {
+      requestFullscreenWithLandscape(isTouch);
+    }
+  };
+  const onFullscreenChange = () => {
+    syncFullscreenBtn(lastLang || 'en');
+  };
   const onFocusClick = (e) => {
     e.stopPropagation();
     callbacks.onFocusToggle?.();
@@ -187,15 +297,24 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   mutePill.addEventListener('pointerdown', stopBarEvent);
   mutePill.addEventListener('mousedown', stopBarEvent);
   mutePill.addEventListener('click', onMuteClick);
+  fullscreenBtn.addEventListener('touchstart', stopBarEvent, { passive: true });
+  fullscreenBtn.addEventListener('pointerdown', stopBarEvent);
+  fullscreenBtn.addEventListener('mousedown', stopBarEvent);
+  fullscreenBtn.addEventListener('click', onFullscreenClick);
   mobileBar.addEventListener('touchstart', stopBarEvent, { passive: true });
   mobileBar.addEventListener('pointerdown', stopBarEvent);
   mobileBar.addEventListener('mousedown', stopBarEvent);
   mobileBar.addEventListener('click', stopBarEvent);
   mobileSettingsBtn.addEventListener('click', onMobileSettings);
   mobileCompareBtn.addEventListener('click', onMobileCompare);
-  mobileFocusBtn.addEventListener('click', onMobileFocus);
+  mobileRestBtn.addEventListener('click', onMobileRest);
   mobileGlassesBtn.addEventListener('click', onMobileGlasses);
   mobileSitBtn.addEventListener('click', onMobileSit);
+  mobileGrabBtn.addEventListener('click', onMobileGrab);
+  if (canFullscreen) {
+    document.addEventListener?.('fullscreenchange', onFullscreenChange);
+    document.addEventListener?.('webkitfullscreenchange', onFullscreenChange);
+  }
 
   const reticle = makeEl('div', 'hud-reticle');
   const reticleTag = makeEl('div', 'hud-reticle-tag is-hidden', '');
@@ -256,7 +375,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     if (overlayBlocked) return;
     entered = true;
     overlay.classList.add('is-hidden');
-    if (isTouch) return;
+    if (isTouch) {
+      if (canFullscreen) {
+        requestFullscreenWithLandscape(true);
+      }
+      return;
+    }
     const canvas = document.getElementById('sim-canvas');
     if (canvas && canvas.requestPointerLock) {
       Promise.resolve(canvas.requestPointerLock()).catch(() => {});
@@ -264,7 +388,18 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   };
   overlay.addEventListener('click', onOverlayClick);
 
-  rootElement.replaceChildren(topStack, toast, diegeticCue, controlsLegend, mobileBar, reticle, reticleTag, overlay);
+  rootElement.replaceChildren(
+    topStack,
+    fullscreenBtn,
+    toast,
+    diegeticCue,
+    controlsLegend,
+    mobileBar,
+    reticle,
+    reticleTag,
+    overlay,
+    rotateOverlay
+  );
 
   function updateStaticCopy(lang, touchMode) {
     fatigueLabel.textContent = t(lang, 'hud.row.fatigue');
@@ -287,7 +422,11 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     copyContactBtn.textContent = t(lang, 'action.copy');
     mobileSettingsBtn.textContent = t(lang, 'hud.mobile.settings');
     mobileCompareBtn.textContent = t(lang, 'hud.mobile.compare');
-    mobileFocusBtn.textContent = t(lang, 'hud.focus.label');
+    mobileRestBtn.textContent = t(lang, 'hud.mobile.rest');
+    rotateTitle.textContent = t(lang, 'hud.rotate.title');
+    rotateDesc.textContent = t(lang, 'hud.rotate.desc');
+    rotateOverlay.setAttribute('aria-label', t(lang, 'hud.rotate.title'));
+    syncFullscreenBtn(lang);
   }
 
   function update(state) {
@@ -412,6 +551,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     // H toggles bottom-left keymap legend only; top-left status HUD stays visible
     controlsLegend.classList.toggle('is-hidden', !state.hudVisible || isTouch);
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
+    fullscreenBtn.classList.toggle('is-hidden', !canFullscreen || !entered || Boolean(state.settingsOpen));
     const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
     const aimingGrab = !resting && !state.holding && Boolean(state.aimingPickable);
     const flipSide = !resting ? state.reticleFlipSide || null : null;
@@ -441,19 +581,23 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       const settingsOpen = Boolean(state.settingsOpen);
       const glassesActive = hasLens && Boolean(state.glassesOn);
       const seatedOnly = Boolean(sc?.seatedOnly);
-      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${hasSuppression}|${focusActive}|${focusStrained}|${focusCritical}|${isClosed}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${seatedOnly}|${state.mode}`;
+      const holdingNow = Boolean(state.holding);
+      const showGrabBtn = holdingNow || (!resting && !settingsOpen && Boolean(state.aimingPickable));
+      const showRestBtn = !compareNow && (hasSuppression || fatiguePct >= 12 || resting);
+      const restCritical = !resting && fatiguePct >= 70;
+      const restStrained = !resting && fatiguePct >= 60 && !restCritical;
+      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${showRestBtn}|${resting}|${restStrained}|${restCritical}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${seatedOnly}|${state.mode}|${holdingNow}|${showGrabBtn}`;
       if (mobileBarSig !== lastMobileBarSig) {
         lastMobileBarSig = mobileBarSig;
         mobileSettingsBtn.classList.toggle('is-active', settingsOpen);
         mobileSettingsBtn.setAttribute('aria-pressed', settingsOpen ? 'true' : 'false');
         mobileCompareBtn.classList.toggle('is-active', compareNow);
         mobileCompareBtn.setAttribute('aria-pressed', compareNow ? 'true' : 'false');
-        mobileFocusBtn.classList.toggle('is-hidden', !hasSuppression);
-        mobileFocusBtn.disabled = !hasSuppression || compareNow || isClosed;
-        mobileFocusBtn.classList.toggle('is-active', showSuppression && focusActive);
-        mobileFocusBtn.classList.toggle('is-strained', showSuppression && focusStrained);
-        mobileFocusBtn.classList.toggle('is-critical', showSuppression && focusCritical);
-        mobileFocusBtn.setAttribute('aria-pressed', showSuppression && focusActive ? 'true' : 'false');
+        mobileRestBtn.classList.toggle('is-hidden', !showRestBtn);
+        mobileRestBtn.classList.toggle('is-active', resting);
+        mobileRestBtn.classList.toggle('is-strained', restStrained);
+        mobileRestBtn.classList.toggle('is-critical', restCritical);
+        mobileRestBtn.setAttribute('aria-pressed', resting ? 'true' : 'false');
         mobileGlassesBtn.disabled = !hasLens;
         mobileGlassesBtn.classList.toggle('is-active', glassesActive);
         mobileGlassesBtn.setAttribute('aria-pressed', glassesActive ? 'true' : 'false');
@@ -471,6 +615,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
           mobileSitBtn.textContent = t(lang, isSeated ? 'hud.mobile.stand' : 'hud.mobile.sit');
           mobileSitBtn.classList.toggle('is-active', isSeated);
           mobileSitBtn.setAttribute('aria-pressed', isSeated ? 'true' : 'false');
+        }
+        mobileGrabBtn.classList.toggle('is-hidden', !showGrabBtn);
+        if (showGrabBtn) {
+          mobileGrabBtn.textContent = t(lang, holdingNow ? 'hud.mobile.putBack' : 'hud.mobile.grab');
+          mobileGrabBtn.classList.toggle('is-active', holdingNow);
+          mobileGrabBtn.setAttribute('aria-pressed', holdingNow ? 'true' : 'false');
         }
       }
     }
@@ -592,15 +742,24 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mutePill.removeEventListener('pointerdown', stopBarEvent);
     mutePill.removeEventListener('mousedown', stopBarEvent);
     mutePill.removeEventListener('click', onMuteClick);
+    fullscreenBtn.removeEventListener('touchstart', stopBarEvent);
+    fullscreenBtn.removeEventListener('pointerdown', stopBarEvent);
+    fullscreenBtn.removeEventListener('mousedown', stopBarEvent);
+    fullscreenBtn.removeEventListener('click', onFullscreenClick);
+    if (canFullscreen) {
+      document.removeEventListener?.('fullscreenchange', onFullscreenChange);
+      document.removeEventListener?.('webkitfullscreenchange', onFullscreenChange);
+    }
     mobileBar.removeEventListener('touchstart', stopBarEvent);
     mobileBar.removeEventListener('pointerdown', stopBarEvent);
     mobileBar.removeEventListener('mousedown', stopBarEvent);
     mobileBar.removeEventListener('click', stopBarEvent);
     mobileSettingsBtn.removeEventListener('click', onMobileSettings);
     mobileCompareBtn.removeEventListener('click', onMobileCompare);
-    mobileFocusBtn.removeEventListener('click', onMobileFocus);
+    mobileRestBtn.removeEventListener('click', onMobileRest);
     mobileGlassesBtn.removeEventListener('click', onMobileGlasses);
     mobileSitBtn.removeEventListener('click', onMobileSit);
+    mobileGrabBtn.removeEventListener('click', onMobileGrab);
     rootElement.classList.remove('is-touch');
     rootElement.replaceChildren();
   }

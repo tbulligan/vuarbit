@@ -13,6 +13,7 @@ dist/
 *.jpeg
 *.webp
 !public/assets/comic/*.webp
+!public/og-preview.jpg
 
 # OS / Editor
 .DS_Store

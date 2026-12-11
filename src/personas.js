@@ -600,19 +600,78 @@ export function sanitizeCustomName(raw) {
   return cleaned || 'Custom';
 }
 
+function isValidGlassesSlot(val) {
+  return typeof val === 'string' && (val === 'off' || IOL_GLASSES_SLOTS.includes(val));
+}
+
+function settingsEqual(a, b) {
+  for (const [key, spec] of Object.entries(SETTING_SPECS)) {
+    const va = a[key];
+    const vb = b[key];
+    if (spec.type === 'number') {
+      if (Math.abs((va ?? spec.default) - (vb ?? spec.default)) > 1e-4) return false;
+    } else if (va !== vb) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Encode custom visual settings as a compact diff-only URL query string relative to Normal Vision.
+ * Encode active preset or custom visual settings + scene/lighting into a compact shareable URL query string.
+ * Built-in presets emit `?preset=<id>` plus only non-default scene/lighting/glasses overrides;
+ * custom configs emit compact diff-only parameter overrides relative to Normal Vision.
  */
 export function encodeCustomProfileParams(settings, opts = {}) {
   const clean = sanitizeVisualSettings(settings);
   const params = new URLSearchParams();
-  const name = sanitizeCustomName(opts.name);
-  if (name !== 'Custom') {
-    params.set('name', name);
+  const preset =
+    typeof opts.personaId === 'string' && opts.personaId !== 'custom'
+      ? getPersonaById(opts.personaId)
+      : null;
+  const matchesPreset = Boolean(preset && settingsEqual(clean, preset.settings));
+
+  if (matchesPreset) {
+    params.set('preset', preset.id);
+  } else {
+    const name = sanitizeCustomName(opts.name);
+    if (name !== 'Custom') {
+      params.set('name', name);
+    }
   }
+
   if (typeof opts.sceneId === 'string' && getSceneById(opts.sceneId) && opts.sceneId !== 'classroom') {
     params.set('scene', opts.sceneId);
   }
+  if (typeof opts.timeOfDay === 'string' && Object.hasOwn(TIME_OF_DAY_PRESETS, opts.timeOfDay) && opts.timeOfDay !== 'sunny') {
+    params.set('tod', opts.timeOfDay);
+  }
+  if (opts.lightsOn === false) {
+    params.set('lights', '0');
+  }
+
+  if (matchesPreset) {
+    if (clean.lensProfile === 'pseudophakic_iol') {
+      const defOn = typeof preset.defaultGlassesOn === 'boolean' ? preset.defaultGlassesOn : true;
+      const defSlot = preset.defaultGlassesSlot || (defOn ? 'distance' : 'off');
+      const effSlot =
+        opts.glassesOn === false
+          ? 'off'
+          : isValidGlassesSlot(opts.glassesSlot)
+            ? opts.glassesSlot
+            : defSlot;
+      if (effSlot !== defSlot) {
+        params.set('slot', effSlot);
+      }
+    } else if (clean.lensProfile !== 'none' && typeof opts.glassesOn === 'boolean') {
+      const defOn = typeof preset.defaultGlassesOn === 'boolean' ? preset.defaultGlassesOn : true;
+      if (opts.glassesOn !== defOn) {
+        params.set('glasses', opts.glassesOn ? '1' : '0');
+      }
+    }
+    return params.toString();
+  }
+
   let wroteSetting = false;
   for (const [key, spec] of Object.entries(SETTING_SPECS)) {
     const val = clean[key];
@@ -633,12 +692,21 @@ export function encodeCustomProfileParams(settings, opts = {}) {
   if (clean.lensProfile !== 'none' && typeof opts.glassesOn === 'boolean') {
     params.set('glasses', opts.glassesOn ? '1' : '0');
   }
+  if (
+    clean.lensProfile === 'pseudophakic_iol' &&
+    opts.glassesOn !== false &&
+    typeof opts.glassesSlot === 'string' &&
+    IOL_GLASSES_SLOTS.includes(opts.glassesSlot) &&
+    opts.glassesSlot !== 'distance'
+  ) {
+    params.set('slot', opts.glassesSlot);
+  }
   return params.toString();
 }
 
 /**
- * Parse and strictly sanitize a custom profile from URL query parameters (?myopiaD=4&...).
- * Returns null if no allow-listed visual setting parameter is present.
+ * Parse and strictly sanitize a preset or custom profile from URL query parameters (?preset=... or ?myopiaD=4&...).
+ * Returns null if neither an allow-listed preset nor any allow-listed visual setting parameter is present.
  */
 export function decodeCustomProfileParams(searchOrParams) {
   if (!searchOrParams) return null;
@@ -646,7 +714,9 @@ export function decodeCustomProfileParams(searchOrParams) {
     searchOrParams instanceof URLSearchParams
       ? searchOrParams
       : new URLSearchParams(String(searchOrParams));
-  const rawPartial = { ...EMMETROPIC_BASE };
+  const rawPreset = params.get('preset');
+  const preset = rawPreset ? getPersonaById(rawPreset) : null;
+  const rawPartial = preset ? { ...preset.settings } : { ...EMMETROPIC_BASE };
   let foundSetting = false;
   for (const key of Object.keys(SETTING_SPECS)) {
     if (params.has(key)) {
@@ -654,21 +724,49 @@ export function decodeCustomProfileParams(searchOrParams) {
       foundSetting = true;
     }
   }
-  if (!foundSetting) return null;
+  if (!preset && !foundSetting) return null;
   const settings = sanitizeVisualSettings(rawPartial);
+  const personaId = preset && !foundSetting ? preset.id : 'custom';
   const name = sanitizeCustomName(params.get('name'));
   const rawScene = params.get('scene');
   const sceneId = rawScene && getSceneById(rawScene) ? rawScene : null;
+  const rawTod = params.get('tod');
+  const timeOfDay = rawTod && Object.hasOwn(TIME_OF_DAY_PRESETS, rawTod) ? rawTod : null;
+  const rawLights = params.get('lights');
+  const lightsOn =
+    rawLights === '0' || rawLights === 'false'
+      ? false
+      : rawLights === '1' || rawLights === 'true'
+        ? true
+        : null;
+  const rawSlot = params.get('slot');
+  const validSlot = isValidGlassesSlot(rawSlot) ? rawSlot : null;
   const rawGlasses = params.get('glasses');
-  const glassesOn =
+  const defaultGlassesOn =
     settings.lensProfile === 'none'
       ? false
-      : rawGlasses === '0' || rawGlasses === 'false'
-        ? false
-        : rawGlasses === '1' || rawGlasses === 'true'
-          ? true
-          : true;
-  return { name, settings, sceneId, glassesOn };
+      : preset && typeof preset.defaultGlassesOn === 'boolean'
+        ? preset.defaultGlassesOn
+        : true;
+  let glassesOn;
+  if (settings.lensProfile === 'none') {
+    glassesOn = false;
+  } else if (settings.lensProfile === 'pseudophakic_iol' && validSlot) {
+    glassesOn = validSlot !== 'off';
+  } else if (rawGlasses === '0' || rawGlasses === 'false') {
+    glassesOn = false;
+  } else if (rawGlasses === '1' || rawGlasses === 'true') {
+    glassesOn = true;
+  } else {
+    glassesOn = defaultGlassesOn;
+  }
+  const glassesSlot =
+    settings.lensProfile === 'pseudophakic_iol'
+      ? validSlot || (glassesOn ? preset?.defaultGlassesSlot || 'distance' : 'off')
+      : glassesOn
+        ? 'distance'
+        : 'off';
+  return { personaId, name, settings, sceneId, glassesOn, glassesSlot, timeOfDay, lightsOn };
 }
 
 /**
@@ -700,7 +798,11 @@ export function applyCustomProfile(state, profile) {
       : typeof profile.glassesOn === 'boolean'
         ? profile.glassesOn
         : true;
-  state.glassesSlot = state.glassesOn ? 'distance' : 'off';
+  if (state.settings.lensProfile === 'pseudophakic_iol' && isValidGlassesSlot(profile.glassesSlot)) {
+    state.glassesSlot = state.glassesOn ? (profile.glassesSlot === 'off' ? 'distance' : profile.glassesSlot) : 'off';
+  } else {
+    state.glassesSlot = state.glassesOn ? 'distance' : 'off';
+  }
   return true;
 }
 

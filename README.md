@@ -61,6 +61,12 @@ micromamba run -n vuarbit npm install
 micromamba run -n vuarbit npm run dev
 ```
 
+To test from a phone on your local Wi-Fi (keeps default `127.0.0.1` loopback config intact; serves both desktop `localhost:5173` and phone `<lan-ip>:5173`):
+
+```bash
+micromamba run -n vuarbit npm run dev -- --host --port 5173
+```
+
 Run checks and production build:
 
 ```bash

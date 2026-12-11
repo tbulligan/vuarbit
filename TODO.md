@@ -55,5 +55,6 @@
 ## Next Up
 
 ### P10 — Polish & Future Platforms
-- [ ] Optional touch tap-to-grab button in Mobile Observer Mode when aiming at a pickable.
+- [x] Mobile touch UX: tap-to-grab, direct drag/pinch/rotate inspection, comic tap-flip, 2-finger pinch-to-lean, contextual `Grab`/`Posa` & `Rest` bar actions, outside-tap Settings dismiss, auto-fullscreen + toggle, portrait rotate guard, and zero passive glasses slip on touch.
+- [x] Shareable preset & custom URLs (`?preset=<id>`, `scene`, `tod`, `lights`, `glasses`/`slot`) + Open Graph / Twitter Card metadata & `1200×630` preview.
 - [ ] WebXR / stereo VR headset dual-eye rendering mode.

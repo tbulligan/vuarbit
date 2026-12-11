@@ -142,8 +142,7 @@ body {
   border-color: rgba(255, 255, 255, 0.36);
 }
 
-.hud-focus-btn.is-on,
-.mobile-action-btn.hud-mobile-focus.is-active {
+.hud-focus-btn.is-on {
   background: rgba(94, 206, 240, 0.22);
   border-color: rgba(114, 218, 248, 0.78);
   color: #dcf7ff;
@@ -151,7 +150,7 @@ body {
 }
 
 .hud-focus-btn.is-on.is-strained,
-.mobile-action-btn.hud-mobile-focus.is-active.is-strained {
+.mobile-action-btn.hud-mobile-rest.is-strained {
   background: rgba(235, 182, 73, 0.26);
   border-color: rgba(235, 182, 73, 0.85);
   color: #f9df9d;
@@ -159,7 +158,7 @@ body {
 }
 
 .hud-focus-btn.is-on.is-critical,
-.mobile-action-btn.hud-mobile-focus.is-active.is-critical {
+.mobile-action-btn.hud-mobile-rest.is-critical {
   background: rgba(235, 94, 82, 0.28);
   border-color: rgba(235, 94, 82, 0.88);
   color: #ffc8c2;
@@ -309,6 +308,130 @@ body {
   white-space: nowrap;
   pointer-events: none;
   z-index: 20;
+}
+
+.hud-fs-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  min-width: 34px;
+  min-height: 32px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(14, 16, 20, 0.56);
+  backdrop-filter: blur(6px);
+  color: #e6e9ef;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  z-index: 12;
+}
+
+.hud-fs-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.hud-fs-btn.is-active {
+  background: rgba(245, 211, 140, 0.22);
+  border-color: rgba(245, 211, 140, 0.68);
+  color: #f7deb0;
+}
+
+/* Mobile Portrait Orientation Guard (ScubaFlow dynamic) */
+.rotate-device-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: rgba(10, 12, 16, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  z-index: 100;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: auto;
+}
+
+@media (orientation: portrait) and (max-width: 900px) and (hover: none) and (pointer: coarse) {
+  .rotate-device-overlay {
+    display: flex;
+  }
+}
+
+.rotate-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 320px;
+}
+
+.rotate-icon-wrapper {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 18px;
+  color: #f5d38c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: rotate-prompt-pulse 2.5s ease-in-out infinite;
+}
+
+.rotate-phone-icon {
+  width: 48px;
+  height: 48px;
+  animation: rotate-phone-anim 2.5s ease-in-out infinite;
+}
+
+.rotate-title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f5d38c;
+}
+
+.rotate-desc {
+  margin: 0;
+  font-size: 13.5px;
+  color: #c8cfd9;
+  line-height: 1.5;
+}
+
+@keyframes rotate-phone-anim {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  50%,
+  70% {
+    transform: rotate(90deg);
+  }
+  90%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes rotate-prompt-pulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(245, 211, 140, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 18px rgba(245, 211, 140, 0.8));
+  }
 }
 
 .hud-diegetic-cue.is-urgent {
@@ -934,6 +1057,10 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+
+#hud-root.is-touch .settings-drawer {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 58px);
 }
 
 .is-hidden {
