@@ -60,6 +60,7 @@ uniform float uCvdSeverity;
 uniform float uOsExtraMyopiaD;
 uniform float uOsResidualCylD;
 uniform float uIolHalo;
+uniform float uDazzle;
 
 varying vec2 vUv;
 
@@ -488,7 +489,6 @@ vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useN
     linCol = mix(linCol, vec3(scatterLuma), uCataract * 0.30);
     linCol += wideScatter * (0.28 * uCataract + 0.42 * glareBoost) + polyGhost;
     linCol *= exp(-uCataract * vec3(0.06, 0.24, 0.78));
-    retinalVis *= (1.0 - smoothstep(0.35, 0.95, uCataract) * 0.85);
   }
 
   // 2. Albinism: iris/RPE transillumination straylight — smooth 2-ring 8-tap wide scatter & contrast washout (relieved by tinted sunglasses)
@@ -1161,6 +1161,12 @@ void main() {
     // Genuine mesopic sensitivity attenuation in linear light for Glaucoma / Wet AMD / DR (strongest on dim unlit targets)
     float mesopicPath = dimness * mix(0.35, 1.0, pixelDarkMask) * max(max(uGlaucoma, uAmd), uDiabeticRetinopathy * 0.85);
     linOD *= (1.0 - mesopicPath * 0.48);
+    // Transient photostress veiling bloom on sudden dark->bright transitions (gated by intact retina & tinted by sunglasses)
+    if (uDazzle > 0.005) {
+      vec3 dazTint = mix(vec3(1.0), vec3(0.34, 0.27, 0.14), sunFilter);
+      vec3 dazBlur = sampleBlurEye(uvOD, false);
+      linOD += (dazBlur * 0.85 + vec3(0.22, 0.21, 0.19) * min(uDazzle, 1.0)) * dazTint * (uDazzle * retinalVisOD);
+    }
     vec3 colOD = linearToDisplay(linOD);
     // Low-acuity contrast compression (pivot anchored to local brightness so dark scenes never brighten!) + luminance-gated scotopic rod shift
     float colLuma = dot(colOD, vec3(0.299, 0.587, 0.114));
@@ -1216,6 +1222,11 @@ void main() {
       vec3 linOS = sampleOS(uvOS, isoBlurOS, uMlnVelUV, astDirOS, hoaOS, iolHaloOS, veil, noiseAngle + 1.57);
       linOS = applyLinearPathologies(linOS, uvOS, p, pFovea, uHasNonDomRT > 0.5, sunFilter, specMult, specAdd, retinalVisOS);
       linOS *= (1.0 - mesopicPath * 0.48);
+      if (uDazzle > 0.005) {
+        vec3 dazTintOS = mix(vec3(1.0), vec3(0.34, 0.27, 0.14), sunFilter);
+        vec3 dazBlurOS = sampleBlurEye(uvOS, uHasNonDomRT > 0.5);
+        linOS += (dazBlurOS * 0.85 + vec3(0.22, 0.21, 0.19) * min(uDazzle, 1.0)) * dazTintOS * (uDazzle * retinalVisOS);
+      }
       vec3 colOS = linearToDisplay(linOS);
 
       float lumaOS = dot(colOS, vec3(0.299, 0.587, 0.114));
@@ -1355,7 +1366,8 @@ void main() {
     float bgLumaF = dot(col, vec3(0.299, 0.587, 0.114));
     // Gentle on neutral indoor walls (~0.55 luma), full prominence on bright sky/white charts (>0.85 luma)
     float lumaGate = mix(smoothstep(0.18, 0.88, bgLumaF), 0.12 * clamp(uEyelidLight * 1.4, 0.0, 1.0), uEyelidClose);
-    float floaterVis = lumaGate * clamp(retinalVis, 0.0, 1.0) * opticVis;
+    float cataractClear = 1.0 - smoothstep(0.35, 0.95, uCataract) * 0.85;
+    float floaterVis = lumaGate * clamp(retinalVis, 0.0, 1.0) * opticVis * cataractClear;
     if (floaterVis > 0.005) {
       float speckShadow = 0.0;
       float fringeBright = 0.0;

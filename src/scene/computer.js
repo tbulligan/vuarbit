@@ -819,8 +819,8 @@ export function createComputerScene(renderer) {
   deskLampLight.shadow.normalBias = 0.015;
   scene.add(deskLampLight, deskLampLight.target);
 
-  // Warm reflected wood bounce centered inside desk light pool (rich falloff into dark corners at night)
-  const deskLampBounce = new THREE.PointLight('#ffca88', 0.42, 4.5, 1.8);
+  // Room-bounded warm reflected tungsten bounce centered inside study (never spills onto outdoor buildings at x=-14 m!)
+  const deskLampBounce = new THREE.PointLight('#ffca88', 0.52, 4.4, 1.8);
   deskLampBounce.position.set(-0.24, deskTopY + 0.07, -0.08);
   scene.add(deskLampBounce);
 
@@ -1217,6 +1217,17 @@ export function createComputerScene(renderer) {
   campanileGroup.position.set(-29.5, STREET_Y, -6.2);
   campanileGroup.rotation.y = Math.PI * 0.5;
   exteriorGroup.add(campanileGroup);
+  // Subtle cool urban night skyglow aimed strictly -X onto opposite borgo palazzi & campanile (64.8 deg cone clears study floor at 75.4 deg -> zero indoor leak)
+  const nightSkyglow = new THREE.SpotLight('#5c7db0', 0.0, 46.0, Math.PI * 0.36, 0.55, 0.85);
+  nightSkyglow.name = 'computer_night_skyglow';
+  nightSkyglow.position.set(-6.8, 9.8, -2.5);
+  nightSkyglow.target.position.set(-16.5, 1.0, -3.5);
+  // Warm borgo street-level lamp glow washing lower facades & cobblestones far below 2nd-floor study (Y = -1.2 -> -7.2)
+  const nightStreetLamp = new THREE.SpotLight('#ffba68', 0.0, 16.0, Math.PI * 0.38, 0.65, 1.15);
+  nightStreetLamp.name = 'computer_night_streetlamp';
+  nightStreetLamp.position.set(-9.0, -1.2, -2.5);
+  nightStreetLamp.target.position.set(-14.5, -7.2, -3.5);
+  exteriorGroup.add(nightSkyglow, nightSkyglow.target, nightStreetLamp, nightStreetLamp.target);
   scene.add(addFocusMesh(exteriorGroup));
 
   // Full closed HDR Sky Sphere + crisp pinpoint night starfield oriented out the LEFT (-X) window
@@ -1454,7 +1465,7 @@ export function createComputerScene(renderer) {
     windowLight.intensity = activeLighting.winInt;
 
     deskLampLight.intensity = activeLighting.lampInt * 0.42;
-    deskLampBounce.intensity = activeLighting.lampOn ? (activeLighting.tod === 'night' ? 0.42 : 0.24) : 0.0;
+    deskLampBounce.intensity = activeLighting.lampOn ? (activeLighting.tod === 'night' ? 0.56 : 0.34) : 0.0;
     lampBulbMat.emissiveIntensity = activeLighting.lampEmissive * 0.72;
     lampInnerMat.emissiveIntensity = activeLighting.lampOn ? 1.4 : 0.0;
 
@@ -1477,6 +1488,8 @@ export function createComputerScene(renderer) {
             ? 0.014
             : 0.006;
     starField.visible = isNight;
+    nightSkyglow.intensity = isNight ? 11.5 : 0.0;
+    nightStreetLamp.intensity = activeLighting.streetlightsOn ? (isNight ? 18.0 : 8.0) : 0.0;
     const showBirds = !isNight;
     for (const b of birds) {
       b.group.visible = showBirds;
@@ -1486,7 +1499,7 @@ export function createComputerScene(renderer) {
     }
 
     if (scene.environment) {
-      scene.environmentIntensity = activeLighting.tod === 'night' ? (activeLighting.lampOn ? 0.05 : 0.012) : 0.26;
+      scene.environmentIntensity = activeLighting.tod === 'night' ? 0.012 : 0.26;
     }
   }
 

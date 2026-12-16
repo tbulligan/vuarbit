@@ -164,11 +164,103 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
 }
 
 /**
- * Physiological eye/retinal light adaptation multiplier for tone mapping exposure.
+ * Blend indoor ambient light toward outdoor window luminance as the user walks to a window
+ * and looks out, driving realistic cone light adaptation vs slow rod dark adaptation.
+ */
+const WINDOW_OUTDOOR_LUX = Object.freeze({
+  sunny: 1.0,
+  overcast: 0.62,
+  dusk: 0.22,
+  night: 0.04,
+});
+
+export function computeWindowAmbientLight(baseAmbient, timeOfDay, winProx = 0, winLook = 0) {
+  const base = clamp(Number.isFinite(baseAmbient) ? baseAmbient : 0.5, 0.03, 1.0);
+  const prox = clamp(Number.isFinite(winProx) ? winProx : 0, 0, 1);
+  const look = clamp(Number.isFinite(winLook) ? winLook : 0, 0, 1);
+  const outdoorLux = WINDOW_OUTDOOR_LUX[timeOfDay] ?? 1.0;
+  const weight = prox * (0.35 + 0.65 * look);
+  return clamp(base + (outdoorLux - base) * weight, 0.03, 1.0);
+}
+
+/**
+ * Physiological eye/retinal light adaptation multiplier for steady-state tone mapping exposure.
  */
 export function computeAdaptedExposure(ambientLight) {
   const a = clamp(Number.isFinite(ambientLight) ? ambientLight : 1.0, 0.03, 1.0);
   return 1.34 - 0.48 * Math.pow(a, 0.7);
+}
+
+/**
+ * Logarithmic (Weber-Fechner) retinal adaptation step between current adaptation state and live luminance.
+ * Accepts either a numeric Retinitis Pigmentosa severity (0..1) or a clinical condition descriptor:
+ * - Dark adaptation slowed by rod/RPE/inner-retinal disease: RP (3.5x), Wet AMD (1.85x), DR (1.6x), Glaucoma (1.4x).
+ * - Light adaptation (photostress recovery) slowed by macular/retinal/photophobia load: Wet AMD (2.05x), DR (1.55x),
+ *   RP (1.5x), and unshaded ocular albinism (1.45x, relieved by sunglasses).
+ */
+export function stepRetinalAdaptation(adaptedAmbient, liveAmbient, dt, conditions = 0, sunglassesOn = false) {
+  const cur = clamp(Number.isFinite(liveAmbient) ? liveAmbient : 1.0, 0.03, 1.0);
+  const ad = clamp(Number.isFinite(adaptedAmbient) ? adaptedAmbient : cur, 0.03, 1.0);
+  const stepDt = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+  if (stepDt <= 0) return ad;
+
+  let rp = 0;
+  let amd = 0;
+  let dr = 0;
+  let glaucoma = 0;
+  let albinism = 0;
+  let shaded = Boolean(sunglassesOn);
+  if (typeof conditions === 'number') {
+    rp = clamp(Number.isFinite(conditions) ? conditions : 0, 0, 1);
+  } else if (conditions && typeof conditions === 'object') {
+    rp = clamp(Number.isFinite(conditions.retinitisPigmentosa) ? conditions.retinitisPigmentosa : 0, 0, 1);
+    amd = clamp(Number.isFinite(conditions.amd) ? conditions.amd : 0, 0, 1);
+    dr = clamp(Number.isFinite(conditions.diabeticRetinopathy) ? conditions.diabeticRetinopathy : 0, 0, 1);
+    glaucoma = clamp(Number.isFinite(conditions.glaucoma) ? conditions.glaucoma : 0, 0, 1);
+    albinism = clamp(Number.isFinite(conditions.albinism) ? conditions.albinism : 0, 0, 1);
+    if (conditions.sunglassesOn !== undefined) shaded = Boolean(conditions.sunglassesOn);
+  }
+
+  const isDarkening = cur < ad;
+  const effAlb = albinism * (shaded ? 0.25 : 1.0);
+  const adaptRate = isDarkening
+    ? 0.36 / (1.0 + rp * 2.5 + amd * 0.85 + dr * 0.60 + glaucoma * 0.40)
+    : 0.72 / (1.0 + amd * 1.05 + dr * 0.55 + rp * 0.50 + effAlb * 0.45);
+  const alpha = 1 - Math.exp(-adaptRate * stepDt);
+  return clamp(Math.exp(Math.log(ad) + (Math.log(cur) - Math.log(ad)) * alpha), 0.03, 1.0);
+}
+
+/**
+ * Condition-modulated photostress veiling dazzle drive (0..1.55) from transient adaptation gain.
+ * Amplified by forward-scatter/photophobia conditions (unshaded albinism, cataracts, aphakia).
+ */
+export function computeDazzleFactor(transientGain, settings = null, sunglassesOn = false) {
+  const gain = Number.isFinite(transientGain) ? transientGain : 1.0;
+  const base = clamp((gain - 1.0) / 0.95, 0.0, 1.0);
+  if (base <= 0) return 0;
+  const alb = clamp(Number.isFinite(settings?.albinism) ? settings.albinism : 0, 0, 1);
+  const cat = clamp(Number.isFinite(settings?.cataract) ? settings.cataract : 0, 0, 1);
+  const aphakic = (settings?.aphakia || 0) > 0.5 ? 1 : 0;
+  const effAlb = alb * (sunglassesOn ? 0.22 : 1.0);
+  const glareMult = 1.0 + effAlb * 0.75 + cat * 0.65 + aphakic * 0.25;
+  return clamp(base * glareMult, 0.0, 1.55);
+}
+
+/**
+ * Transient retinal bleach / dark-adaptation sensitivity multiplier between live scene luminance
+ * and current retinal adaptation state:
+ * - Bright -> Dark (current < adapted): photopigment still bleached -> briefly darker (~0.24x), recovering slowly via rods.
+ * - Dark -> Bright (current > adapted): dark-adapted retina dazzled -> brief glare (~1.95x), recovering quickly via cones.
+ * - Steady state (current === adapted): exactly 1.0 (zero steady-state exposure shift).
+ */
+export function computeTransientAdaptationGain(currentAmbient, adaptedAmbient) {
+  const cur = clamp(Number.isFinite(currentAmbient) ? currentAmbient : 1.0, 0.03, 1.0);
+  const ad = clamp(Number.isFinite(adaptedAmbient) ? adaptedAmbient : cur, 0.03, 1.0);
+  const ratio = cur / ad;
+  if (ratio < 1.0) {
+    return clamp(Math.pow(ratio, 0.36), 0.24, 1.0);
+  }
+  return clamp(Math.pow(ratio, 0.34), 1.0, 1.95);
 }
 
 export const LENS_PROFILES = Object.freeze([

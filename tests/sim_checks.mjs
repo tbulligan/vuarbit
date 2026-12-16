@@ -26,6 +26,9 @@ import {
   hasSuppressionMechanics,
   computeAmbientLight,
   computeAdaptedExposure,
+  stepRetinalAdaptation,
+  computeTransientAdaptationGain,
+  computeDazzleFactor,
   cycleTimeOfDay,
   createSimState,
   detectTouchDevice,
@@ -744,6 +747,54 @@ const expNightOn = computeAdaptedExposure(luxNightOn);
 const expNightOff = computeAdaptedExposure(luxNightOff);
 assert.ok(expSunny < expNightOn && expNightOn < expNightOff, `adapted exposure must rise as light drops (${expSunny}, ${expNightOn}, ${expNightOff})`);
 assert.equal(computeAdaptedExposure(NaN), expSunny, 'non-finite ambient light must fall back cleanly');
+// Transient retinal light/dark adaptation: steady state = 1.0, bright->dark dips sharply, dark->bright briefly dazzles
+assert.equal(computeTransientAdaptationGain(0.04, 0.04), 1.0, 'steady-state dark adaptation gain must equal 1.0');
+assert.equal(computeTransientAdaptationGain(1.0, 1.0), 1.0, 'steady-state bright adaptation gain must equal 1.0');
+assert.ok(computeTransientAdaptationGain(0.04, 1.0) < 0.40, 'bright->dark transition must visibly dim while rods adapt');
+assert.ok(computeTransientAdaptationGain(1.0, 0.04) > 1.50, 'dark->bright transition must briefly dazzle before cones adapt');
+assert.equal(computeTransientAdaptationGain(NaN, NaN), 1.0, 'non-finite adaptation inputs must fall back cleanly');
+// Logarithmic dark adaptation: 2.5 s in darkness reliably sensitizes retina so flipping lights ON triggers dazzle; RP adapts much slower
+{
+  let adNorm = 1.0;
+  let adRp = 1.0;
+  for (let i = 0; i < 50; i += 1) {
+    adNorm = stepRetinalAdaptation(adNorm, 0.04, 0.05, 0.0);
+    adRp = stepRetinalAdaptation(adRp, 0.04, 0.05, 1.0);
+  }
+  assert.ok(adNorm < 0.18, `2.5 s dark adaptation must reach <=0.18 in log space, got ${adNorm}`);
+  assert.ok(computeTransientAdaptationGain(0.38, adNorm) > 1.30, 'flipping computer lamp ON after 2.5 s dark must reliably trigger dazzle');
+  assert.ok(adRp > adNorm * 2.5, `RP dark adaptation must lag far behind normal (${adRp} vs ${adNorm})`);
+  assert.equal(stepRetinalAdaptation(NaN, 0.5, 0.05, NaN), 0.5, 'non-finite stepRetinalAdaptation inputs must fall back cleanly');
+
+  // Condition-specific clinical dark adaptation & photostress recovery (PSRT): Wet AMD, DR, Glaucoma, Albinism, Cataracts, Aphakia
+  let adAmdDark = 1.0;
+  let adDrDark = 1.0;
+  let adGlaucDark = 1.0;
+  let adNormBright = 0.04;
+  let adAmdBright = 0.04;
+  let adAlbRawBright = 0.04;
+  let adAlbShadedBright = 0.04;
+  for (let i = 0; i < 40; i += 1) {
+    adAmdDark = stepRetinalAdaptation(adAmdDark, 0.04, 0.05, { amd: 0.75 });
+    adDrDark = stepRetinalAdaptation(adDrDark, 0.04, 0.05, { diabeticRetinopathy: 0.75 });
+    adGlaucDark = stepRetinalAdaptation(adGlaucDark, 0.04, 0.05, { glaucoma: 0.75 });
+    adNormBright = stepRetinalAdaptation(adNormBright, 1.0, 0.05, {});
+    adAmdBright = stepRetinalAdaptation(adAmdBright, 1.0, 0.05, { amd: 0.75 });
+    adAlbRawBright = stepRetinalAdaptation(adAlbRawBright, 1.0, 0.05, { albinism: 0.75 }, false);
+    adAlbShadedBright = stepRetinalAdaptation(adAlbShadedBright, 1.0, 0.05, { albinism: 0.75 }, true);
+  }
+  assert.ok(adAmdDark > adDrDark && adDrDark > adGlaucDark && adGlaucDark > adNorm, 'dark adaptation delay ordering must be Wet AMD > DR > Glaucoma > Normal');
+  assert.ok(adAmdBright < adNormBright * 0.75, 'Wet AMD photostress recovery (PSRT) must lag normal eye');
+  assert.ok(adAlbRawBright < adAlbShadedBright, 'Sunglasses must speed albinism photostress recovery');
+  assert.equal(computeDazzleFactor(1.0, { cataract: 1.0 }, false), 0, 'steady-state gain must produce 0 dazzle');
+  assert.equal(computeDazzleFactor(NaN, null, false), 0, 'non-finite dazzle gain must fall back to 0');
+  const dazNorm = computeDazzleFactor(1.6, {}, false);
+  const dazCat = computeDazzleFactor(1.6, { cataract: 0.8 }, false);
+  const dazAph = computeDazzleFactor(1.6, { aphakia: 1.0 }, false);
+  const dazAlbRaw = computeDazzleFactor(1.6, { albinism: 0.75 }, false);
+  const dazAlbSun = computeDazzleFactor(1.6, { albinism: 0.75 }, true);
+  assert.ok(dazCat > dazNorm && dazAph > dazNorm && dazAlbRaw > dazAlbSun, 'Cataract, Aphakia & unshaded Albinism must amplify photostress dazzle');
+}
 
 // Every Time-of-Day preset defines HDR sky & window portal fields
 for (const [id, p] of Object.entries(TIME_OF_DAY_PRESETS)) {
@@ -1884,6 +1935,7 @@ for (const lang of LANGUAGES) {
       createLinearGradient: () => fakeGrad,
       createRadialGradient: () => fakeGrad,
       createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
       measureText: (s) => ({ width: String(s || '').length * 8 }),
     },
     { get(target, key) { return key in target ? target[key] : noop; } }
@@ -2026,8 +2078,33 @@ for (const lang of LANGUAGES) {
     for (let i = 0; i < 20; i += 1) updateSimState(stCompareSq, 0.05);
     assert.ok(stCompareSq.squint > 0.95, `Squint (C) must work in Compare (V) mode, got ${stCompareSq.squint}`);
     assert.ok(fragSrc.includes('float sqNorm = clamp(uSquint, 0.0, 1.0);'), 'vision.frag.glsl must apply squint slit in Compare mode');
+assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, uCataract) * 0.85;'), 'vision.frag.glsl must decouple cataract floater cloudiness from retinalVis dazzle gating');
     const clNightDark = computeComputerLighting('night', false);
+    const clNightLit = computeComputerLighting('night', true);
     assert.ok(clNightDark.hemiInt <= 0.02 && clNightDark.winInt <= 0.025 && clNightDark.sunInt <= 0.03, 'Night+OFF computer study must stay genuinely dark');
+    assert.equal(clNightLit.hemiInt, clNightDark.hemiInt, 'Computer indoor L toggle must not alter global outdoor hemiInt');
+
+    // Verify subtle outdoor night skyglow & borgo streetlamp in Computer study stay strictly OFF by day and aimed -X away from indoor room
+    let compSkyglow = null;
+    let compStreetLamp = null;
+    compApi.scene.traverse((o) => {
+      if (o.name === 'computer_night_skyglow') compSkyglow = o;
+      if (o.name === 'computer_night_streetlamp') compStreetLamp = o;
+    });
+    assert.ok(compSkyglow?.isSpotLight, 'Computer exterior must expose computer_night_skyglow SpotLight');
+    assert.ok(compSkyglow.target.position.x < compSkyglow.position.x && compSkyglow.position.x < -2.5, 'computer_night_skyglow must aim strictly -X outside study wall');
+    assert.ok(compStreetLamp?.isSpotLight && compStreetLamp.target.position.x < compStreetLamp.position.x && compStreetLamp.target.position.y < compStreetLamp.position.y, 'computer_night_streetlamp must aim downward -X below study');
+    const stCompSky = createSimState();
+    stCompSky.sceneId = 'computer';
+    const compSkyCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, compApi.farClip);
+    compSkyCam.position.copy(compApi.seatPose.position);
+    stCompSky.timeOfDay = 'sunny';
+    compApi.updateScene(0.05, stCompSky, compSkyCam);
+    assert.equal(compSkyglow.intensity, 0, 'computer_night_skyglow must be 0 in daylight');
+    assert.equal(compStreetLamp.intensity, 0, 'computer_night_streetlamp must be 0 in daylight');
+    stCompSky.timeOfDay = 'night';
+    compApi.updateScene(0.05, stCompSky, compSkyCam);
+    assert.ok(compSkyglow.intensity > 0 && compStreetLamp.intensity > 0, 'computer exterior night lights must illuminate facades at night');
 
     // Regression: Car Passenger hidden route signs must never hijack focusDistM to ~0.18 m after scene matrix update
     const { createCarPassengerScene } = await import('../src/scene/car_passenger.js');
@@ -2043,6 +2120,63 @@ for (const lang of LANGUAGES) {
     carApi.updateScene(0.05, stCar, carCam);
     assert.ok(stCar.focusDistM >= 15.0, `Car Passenger road gaze must focus at distance (>=15 m), got ${stCar.focusDistM}`);
     carApi.dispose();
+
+    // Verify 1st-floor Classroom exterior courtyard/street, farClip, outdoor init, and window light adaptation
+    const { createClassroomScene } = await import('../src/scene.js');
+    const classApi = createClassroomScene(null);
+    assert.ok(classApi.farClip >= 150, `Classroom farClip must cover exterior vista (>=150), got ${classApi.farClip}`);
+    let classSwiftCount = 0;
+    let classCarObj = null;
+    let classSkyglow = null;
+    classApi.scene.traverse((o) => {
+      if (o.name === 'classroom_swift') {
+        classSwiftCount += 1;
+        assert.ok(o.position.x < -12, `classroom swift must initialize outdoors (-X), got x=${o.position.x}`);
+      }
+      if (o.name === 'classroom_street_car') classCarObj = o;
+      if (o.name === 'classroom_night_skyglow') classSkyglow = o;
+    });
+    assert.equal(classSwiftCount, 2, 'Classroom exterior must initialize 2 swifts outdoors');
+    assert.ok(classCarObj && classCarObj.position.x < -12, 'Classroom street car must initialize outdoors on residential street');
+    assert.ok(classSkyglow?.isSpotLight && classSkyglow.target.position.x < classSkyglow.position.x && classSkyglow.position.x < -5.0, 'classroom_night_skyglow must aim strictly -X outside classroom wall');
+    const stClass = createSimState();
+    stClass.sceneId = 'classroom';
+    const classCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, classApi.farClip);
+    classCam.position.set(-3.2, 1.40, 0.0);
+    classCam.rotation.set(0, Math.PI * 0.5, 0, 'YXZ');
+    classCam.updateMatrixWorld(true);
+    stClass.timeOfDay = 'sunny';
+    stClass.lightsOn = false;
+    classApi.updateScene(0.05, stClass, classCam);
+    assert.equal(classSkyglow.intensity, 0, 'classroom_night_skyglow must be 0 in daylight');
+    assert.ok(stClass.ambientLightOverride > 0.90, `standing at sunlit classroom window must raise ambient override, got ${stClass.ambientLightOverride}`);
+    stClass.timeOfDay = 'night';
+    stClass.lightsOn = false;
+    classApi.updateScene(0.05, stClass, classCam);
+    assert.ok(classSkyglow.intensity > 0, 'classroom_night_skyglow must illuminate exterior palazzine at night');
+    const snapClassOutdoor = () => {
+      const vals = [];
+      classApi.scene.traverse((o) => { if (o.isHemisphereLight || o.isDirectionalLight) vals.push(o.intensity); });
+      return vals.join(',');
+    };
+    const classOutdoorOff = snapClassOutdoor();
+    stClass.lightsOn = true;
+    classApi.updateScene(0.05, stClass, classCam);
+    assert.equal(snapClassOutdoor(), classOutdoorOff, 'Classroom indoor L toggle must not alter global outdoor lights');
+    assert.ok(stClass.ambientLightOverride < 0.14, `standing at night classroom window must drop ambient override, got ${stClass.ambientLightOverride}`);
+    // Verify cruising street car cycles paint color on wrap
+    const initCarColor = classCarObj.children[0].material.color.getHex();
+    for (let step = 0; step < 150; step += 1) classApi.updateScene(0.1, stClass, classCam);
+    assert.notEqual(classCarObj.children[0].material.color.getHex(), initCarColor, 'Classroom cruising car must cycle color after wrapping');
+    classApi.dispose();
+
+    // Verify Exam Room windowLight is an inward-facing SpotLight (zero glare hotspot on closed venetian blinds)
+    const { createExamRoomScene } = await import('../src/scene/exam_room.js');
+    const examApi = createExamRoomScene(null);
+    let examWinLight = null;
+    examApi.scene.traverse((o) => { if (o.name === 'exam_window_light') examWinLight = o; });
+    assert.ok(examWinLight?.isSpotLight && examWinLight.target.position.x > examWinLight.position.x, 'Exam Room windowLight must be an inward-facing SpotLight aimed +X away from blinds');
+    examApi.dispose();
 
     compApi.dispose();
   } finally {

@@ -1,5 +1,16 @@
 import * as THREE from 'three';
 
+/** Authentic 1990s Italian street car body colors for cycling traffic on offscreen wrap. */
+export const ITALIAN_CAR_PALETTE = Object.freeze([
+  '#9c362e',
+  '#d6d4cc',
+  '#2c4a6b',
+  '#4d5258',
+  '#2d5a42',
+  '#b8bec4',
+  '#7d3038',
+]);
+
 /**
  * Shared 1990s Italian car geometry & materials reused across Car Passenger (P4) and Bus Stop (P8).
  * Single source of truth for sculpted cabin greenhouses, flush A/C-pillars, wing mirrors,
@@ -153,5 +164,5 @@ export function buildItalianCarBody({
     }
   }
 
-  return { group, length, width, halfL, lampY: isVan ? 0.78 : 0.58 };
+  return { group, bodyMat, length, width, halfL, lampY: isVan ? 0.78 : 0.58 };
 }

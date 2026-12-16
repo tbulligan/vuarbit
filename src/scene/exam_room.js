@@ -362,11 +362,14 @@ export function createExamRoomScene(renderer = null) {
   ceilLight.shadow.normalBias = 0.015;
   scene.add(ceilLight);
 
-  const windowLight = new THREE.PointLight('#d4e6ff', 2.0, 8.0, 1.6);
-  windowLight.position.set(-1.95, 1.75, 0.35);
-  scene.add(windowLight);
-
   const bounds = { minX: -2.20, maxX: 2.20, minZ: -2.30, maxZ: 3.30 };
+
+  // Inward-facing SpotLight aimed +X from closed venetian blinds into exam room (zero backward glare hotspot on white slats)
+  const windowLight = new THREE.SpotLight('#d4e6ff', 1.2, 8.0, Math.PI * 0.44, 0.90, 1.4);
+  windowLight.name = 'exam_window_light';
+  windowLight.position.set(bounds.minX + 0.14, 1.82, 0.30);
+  windowLight.target.position.set(1.5, 1.15, 0.30);
+  scene.add(windowLight, windowLight.target);
   const colliders = [];
   const focusTargets = [];
   const addFocusMesh = (mesh) => {
@@ -504,24 +507,32 @@ export function createExamRoomScene(renderer = null) {
   skyPlane.rotation.y = Math.PI / 2;
   scene.add(skyPlane);
 
-  // Window aluminum frame + translucent clinical blinds (softens daylight so ETDRS stays readable)
+  // Window aluminum frame + closed clinical venetian blinds (veneziane chiuse: blocks outdoor distractions while letting subtle ToD perimeter light bleed through)
   const frameMat = new THREE.MeshStandardMaterial({ color: '#aeb7c2', metalness: 0.55, roughness: 0.36 });
   const winGlassMat = new THREE.MeshStandardMaterial({
     color: '#dce9f5',
     transparent: true,
-    opacity: 0.24,
-    roughness: 0.35,
+    opacity: 0.52,
+    roughness: 0.72,
   });
   const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.10, 1.40), winGlassMat);
   winGlass.position.set(bounds.minX + 0.01, 1.72, 0.30);
   winGlass.rotation.y = Math.PI / 2;
   scene.add(addFocusMesh(winGlass));
 
+  // Top headrail + 24 overlapping closed clinical venetian slats tilted ~78 deg + bottom weight bar
+  const headrail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.048, 2.08), frameMat);
+  headrail.position.set(bounds.minX + 0.036, 2.40, 0.30);
+  const bottomBar = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 2.06), frameMat);
+  bottomBar.position.set(bounds.minX + 0.036, 1.045, 0.30);
+  scene.add(headrail, bottomBar);
+
   const slatMat = new THREE.MeshStandardMaterial({ color: '#e6eaee', roughness: 0.72 });
-  for (let i = 0; i < 14; i += 1) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.012, 2.06), slatMat);
-    slat.position.set(bounds.minX + 0.03, 1.09 + i * 0.095, 0.30);
-    slat.rotation.z = 0.24;
+  const slatGeo = new THREE.BoxGeometry(0.064, 0.006, 2.04);
+  for (let i = 0; i < 24; i += 1) {
+    const slat = new THREE.Mesh(slatGeo, slatMat);
+    slat.position.set(bounds.minX + 0.036, 1.075 + i * 0.055, 0.30);
+    slat.rotation.z = 1.36;
     scene.add(slat);
   }
   const winSill = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 2.18), frameMat);
@@ -934,11 +945,11 @@ export function createExamRoomScene(renderer = null) {
       hemiLight.intensity = totalHemi;
 
       sunLight.color.set(todPreset.sunColor);
-      sunLight.intensity = todPreset.sunInt * 0.45;
+      sunLight.intensity = todPreset.sunInt * 0.22;
       sunLight.position.set(todPreset.sunPos[0] * 0.75, todPreset.sunPos[1], todPreset.sunPos[2]);
 
       windowLight.color.set(todPreset.winColor);
-      windowLight.intensity = todPreset.winInt * 0.55;
+      windowLight.intensity = todPreset.winInt * 0.35;
 
       ceilLight.intensity = lightsOn ? 1.05 : 0.0;
       for (const pl of ledLights) {

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { TIME_OF_DAY_PRESETS } from './state.js';
+import { TIME_OF_DAY_PRESETS, computeAmbientLight, computeWindowAmbientLight } from './personas.js';
 import { createPersonAssets, createStylizedPerson, populateClassmates } from './scene/classmates.js';
+import { CLASSROOM_FAR_CLIP, createClassroomExterior } from './scene/classroom_exterior.js';
 import { createUpgradedPickables, populateClassroomProps } from './scene/props.js';
 import { createPlayerShadowCaster } from './scene/player_shadow.js';
-import { createEyeOcclusionTracker, disposeScene, makeCanvasTexture } from './scene/scene_utils.js';
+import { NO_RAYCAST, createEyeOcclusionTracker, disposeScene, makeCanvasTexture } from './scene/scene_utils.js';
 
 // shortcut: procedural geometry + canvas textures only (no external glTF models), upgrade if custom rigged/scanned meshes are ever added
 
@@ -637,7 +638,8 @@ function buildDeskRowGroup(seats, frameMat, sharedMats, sharedGeos, addFocusMesh
  */
 export function createClassroomScene(renderer = null) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#b8d8f4');
+  scene.background = new THREE.Color('#96c2ec');
+  scene.fog = new THREE.Fog('#c9dff3', 34, 158);
 
   // Lightweight one-time room IBL for realistic metal/glass reflections across all lighting states
   let envRT = null;
@@ -670,21 +672,23 @@ export function createClassroomScene(renderer = null) {
   sunLight.shadow.normalBias = 0.015;
   scene.add(sunLight);
 
-  // Overhead fluorescent primary flux sitting inside the room (angled gently from front fixture so leaning doesn't black out workbook)
-  // shortcut: one orthographic overhead caster + 6 unshadowed fixture pools instead of 6 shadow maps, upgrade if per-tube dual shadows are needed
-  const ceilLight = new THREE.DirectionalLight('#f4f7ff', 0.95);
-  ceilLight.position.set(0.05, 3.10, -0.35);
+  // Room-bounded overhead fluorescent SpotLight (replaces infinite DirectionalLight so indoor lights NEVER shine onto outdoor street!)
+  // shortcut: one overhead SpotLight shadow caster + 6 room-bounded tube pools instead of 6 shadow maps
+  const ceilLight = new THREE.SpotLight('#f4f7ff', 8.5, 8.8, Math.PI * 0.46, 0.72, 1.15);
+  ceilLight.position.set(0.05, 3.12, -0.35);
+  ceilLight.target.position.set(0.05, 0.0, -0.35);
   ceilLight.castShadow = true;
   ceilLight.shadow.mapSize.set(1024, 1024);
-  ceilLight.shadow.camera.near = 0.05;
-  ceilLight.shadow.camera.far = 4.5;
-  ceilLight.shadow.camera.left = -5.0;
-  ceilLight.shadow.camera.right = 5.0;
-  ceilLight.shadow.camera.top = 5.0;
-  ceilLight.shadow.camera.bottom = -5.0;
+  ceilLight.shadow.camera.near = 0.2;
+  ceilLight.shadow.camera.far = 7.5;
   ceilLight.shadow.bias = -0.0005;
   ceilLight.shadow.normalBias = 0.015;
-  scene.add(ceilLight);
+  scene.add(ceilLight, ceilLight.target);
+
+  // Room-bounded diffuse wall/floor bounce fill (max -X reach -6.0 stops well before outdoor trees at -8.6 & street at -14.6)
+  const roomBounceLight = new THREE.PointLight('#f3f6fc', 2.8, 6.2, 1.3);
+  roomBounceLight.position.set(0.2, 1.55, 0.0);
+  scene.add(roomBounceLight);
 
   // Diffuse skylight portal fill pouring from the left window bays (creates natural bright-left -> softer-right gradient)
   const windowLights = [-1.45, 1.45].map((wz) => {
@@ -777,41 +781,16 @@ export function createClassroomScene(renderer = null) {
     scene.add(addFocusMesh(pil));
   }
 
-  // Exterior HDR sky gradient outside left windows (NOT in focusTargets so raycast hits blinds/room)
-  const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 4;
-  skyCanvas.height = 128;
-  const skyCtx = skyCanvas.getContext('2d');
-  const skyTex = new THREE.CanvasTexture(skyCanvas);
-  skyTex.colorSpace = THREE.SRGBColorSpace;
-  const paintSkyGradient = (topHex, horizonHex) => {
-    const grad = skyCtx.createLinearGradient(0, 0, 0, skyCanvas.height);
-    grad.addColorStop(0.0, topHex);
-    grad.addColorStop(0.68, horizonHex);
-    grad.addColorStop(1.0, horizonHex);
-    skyCtx.fillStyle = grad;
-    skyCtx.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
-    skyTex.needsUpdate = true;
-  };
-  paintSkyGradient('#5ca0e6', '#e8f3ff');
+  // 1st-floor school courtyard, tree-lined residential street, neighborhood buildings, passing car, Prealps & HDR sky dome
+  const exterior = createClassroomExterior(scene, addFocusMesh);
 
-  const skyPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(12, 6),
-    new THREE.MeshBasicMaterial({ map: skyTex, color: new THREE.Color(2.5, 2.5, 2.5) })
-  );
-  skyPlane.position.set(-5.6, 2.2, 0);
-  skyPlane.rotation.y = Math.PI / 2;
-  scene.add(skyPlane);
-
-  // 3 aluminum windows with shadow-casting mullions/blinds & subtle reflective glass panes
+  // 3 aluminum windows with shadow-casting mullions/blinds & clean MeshBasicMaterial glass (zero PointLight dots or night milkiness)
   const aluMat = new THREE.MeshStandardMaterial({ color: '#b5bcc4', metalness: 0.55, roughness: 0.35 });
   const blindMat = new THREE.MeshStandardMaterial({ color: '#ded9cc', roughness: 0.65 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: '#d8e8f2',
-    roughness: 0.08,
-    metalness: 0.12,
+  const glassMat = new THREE.MeshBasicMaterial({
+    color: '#dce8f6',
     transparent: true,
-    opacity: 0.06,
+    opacity: 0.032,
     depthWrite: false,
   });
   const winCentersZ = [-2.42, 0.0, 2.45];
@@ -823,6 +802,7 @@ export function createClassroomScene(renderer = null) {
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(wWidth, 1.8), glassMat);
     glass.position.set(0.01, 0, 0);
     glass.rotation.y = Math.PI / 2;
+    glass.raycast = NO_RAYCAST;
     frameGroup.add(glass);
 
     const sill = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, wWidth + 0.14), aluMat);
@@ -873,7 +853,7 @@ export function createClassroomScene(renderer = null) {
       body.position.set(lx, 3.16, lz);
       const tubes = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 1.18), lampTubeMat);
       tubes.position.set(lx, 3.12, lz);
-      const pool = new THREE.PointLight('#f3f7ff', 1.15, 7.5, 2);
+      const pool = new THREE.PointLight('#f3f7ff', 3.6, 5.6, 1.45);
       pool.position.set(lx, 2.74, lz);
       scene.add(body, tubes, pool);
       tubeLights.push(pool);
@@ -1154,9 +1134,6 @@ export function createClassroomScene(renderer = null) {
   let simTime = 0;
   let lastTimeOfDay = null;
   let lastLightsOn = null;
-  let lastSkyTod = 'sunny';
-  const artHemiSky = new THREE.Color('#eef3fa');
-  const artHemiGround = new THREE.Color('#8f806b');
   const forward = new THREE.Vector3();
   const windowLightDir = new THREE.Vector3(-1, 0.25, 0).normalize();
   const heldTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0.45, -0.55));
@@ -1171,6 +1148,7 @@ export function createClassroomScene(renderer = null) {
     heldFocusMaxZ: 0.45,
     heldFocusMaxY: 0.06,
     defaultFocusDistM: 3.8,
+    rayFar: 85.0,
   });
 
   function updateScene(dt, state, camera) {
@@ -1185,6 +1163,7 @@ export function createClassroomScene(renderer = null) {
 
     updateClassmates(simTime);
     updateProps(simTime);
+    exterior.update(dt, state);
 
     // Subtle analog clock minute hand drift
     minHandPivot.rotation.z = -simTime * 0.02;
@@ -1201,20 +1180,12 @@ export function createClassroomScene(renderer = null) {
     if (todId !== lastTimeOfDay || lightsOn !== lastLightsOn) {
       lastTimeOfDay = todId;
       lastLightsOn = lightsOn;
-      scene.background.set(todPreset.skyBg);
-      if (todId !== lastSkyTod) {
-        lastSkyTod = todId;
-        paintSkyGradient(todPreset.skyTop, todPreset.skyPlane);
-      }
-      skyPlane.material.color.setScalar(todPreset.skyGain);
+      exterior.applyTimeOfDay(todId, glassMat);
 
-      // Blend outdoor sky/ground bounce with warm-neutral fluorescent room bounce so Night+ON is never midnight-blue
-      const artHemiInt = lightsOn ? 0.48 : 0.0;
-      const totalHemiInt = todPreset.hemiInt + artHemiInt;
-      const artFrac = totalHemiInt > 0 ? artHemiInt / totalHemiInt : 0.0;
-      hemiLight.color.set(todPreset.hemiSky).lerp(artHemiSky, artFrac);
-      hemiLight.groundColor.set(todPreset.hemiGround).lerp(artHemiGround, artFrac);
-      hemiLight.intensity = totalHemiInt;
+      // Keep global hemiLight & environment strictly outdoor-driven so toggling indoor L lights NEVER alters exterior brightness
+      hemiLight.color.set(todPreset.hemiSky);
+      hemiLight.groundColor.set(todPreset.hemiGround);
+      hemiLight.intensity = todPreset.hemiInt;
 
       sunLight.color.set(todPreset.sunColor);
       sunLight.intensity = todPreset.sunInt;
@@ -1225,17 +1196,25 @@ export function createClassroomScene(renderer = null) {
         wl.intensity = todPreset.winInt;
       }
 
-      ceilLight.intensity = lightsOn ? 0.95 : 0.0;
+      // Room-bounded indoor fluorescent lighting (SpotLight + 5.6 m tube pools + 6.2 m room bounce stay strictly indoors)
+      ceilLight.intensity = lightsOn ? 8.5 : 0.0;
+      roomBounceLight.intensity = lightsOn ? 2.8 : 0.0;
       for (const tl of tubeLights) {
-        tl.intensity = lightsOn ? 1.05 : 0.0;
+        tl.intensity = lightsOn ? 3.6 : 0.0;
       }
       lampTubeMat.emissiveIntensity = lightsOn ? 2.6 : 0.0;
-      glassMat.opacity = lightsOn ? 0.06 + (1.0 - todPreset.outdoorLux) * 0.14 : 0.05;
-      scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24 + (lightsOn ? 0.18 : 0.0);
+      scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24;
     }
 
-    // Gaze-dependent light reaching closed eyelids (scaled by actual outdoor & ceiling flux)
+    // Dynamic indoor <-> 1st-floor window light adaptation when walking close to the 3 left classroom windows
     const winAlign = Math.max(0, forward.dot(windowLightDir));
+    const distToWinWall = Math.max(0, camera.position.x - -3.8);
+    const winProxRaw = Math.max(0, Math.min(1, (2.2 - distToWinWall) / 1.65));
+    const winProx = winProxRaw * winProxRaw * (3 - 2 * winProxRaw);
+    const baseAmbient = computeAmbientLight(todId, lightsOn, 'classroom');
+    state.ambientLightOverride = computeWindowAmbientLight(baseAmbient, todId, winProx, winAlign);
+
+    // Gaze-dependent light reaching closed eyelids (scaled by actual outdoor & ceiling flux)
     const ceilAlign = Math.max(0, forward.y);
     const ceilFlux = lightsOn ? 0.52 : 0.0;
     state.eyelidLight = Math.min(
@@ -1247,13 +1226,15 @@ export function createClassroomScene(renderer = null) {
   }
 
   function dispose() {
-    disposeScene(scene, [skyTex], envRT);
+    exterior.disposeExtras();
+    disposeScene(scene, [], envRT);
   }
 
   return {
     id: 'classroom',
     defaultMode: 'seated',
     canStand: true,
+    farClip: CLASSROOM_FAR_CLIP,
     bounds: { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 },
     scene,
     deskPos,

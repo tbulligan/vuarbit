@@ -32,7 +32,11 @@ import {
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
+  computeWindowAmbientLight,
   computeAdaptedExposure,
+  stepRetinalAdaptation,
+  computeTransientAdaptationGain,
+  computeDazzleFactor,
   cycleTimeOfDay,
 } from './personas.js';
 
@@ -78,7 +82,11 @@ export {
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
+  computeWindowAmbientLight,
   computeAdaptedExposure,
+  stepRetinalAdaptation,
+  computeTransientAdaptationGain,
+  computeDazzleFactor,
   cycleTimeOfDay,
 };
 

@@ -2,6 +2,10 @@ import { t } from '../i18n.js';
 
 // shortcut: procedural 2.5D DDA raycaster + Canvas2D CRT phosphor/scanline overlay (no external video/WAD assets)
 
+import { computeWindowAmbientLight } from '../personas.js';
+
+export { computeWindowAmbientLight };
+
 export const COMPUTER_FAR_CLIP = 180.0;
 export const CRT_EYE_DISTANCE_M = 0.65;
 export const CRT_WIDTH = 512;
@@ -19,26 +23,6 @@ export function stepCrtMode(currentMode, direction = 1) {
 export function getCrtClickDirection(uvX) {
   const u = Number.isFinite(uvX) ? uvX : 0.5;
   return u >= 0.5 ? 'next' : 'prev';
-}
-
-const WINDOW_OUTDOOR_LUX = Object.freeze({
-  sunny: 1.0,
-  overcast: 0.62,
-  dusk: 0.22,
-  night: 0.04,
-});
-
-/**
- * Blend indoor study ambient light toward outdoor window luminance as the user walks to the
- * 2nd-floor window and looks out, driving realistic cone light adaptation vs slow rod dark adaptation.
- */
-export function computeWindowAmbientLight(baseAmbient, timeOfDay, winProx = 0, winLook = 0) {
-  const base = Math.max(0.03, Math.min(1.0, Number.isFinite(baseAmbient) ? baseAmbient : 0.5));
-  const prox = Math.max(0, Math.min(1, Number.isFinite(winProx) ? winProx : 0));
-  const look = Math.max(0, Math.min(1, Number.isFinite(winLook) ? winLook : 0));
-  const outdoorLux = WINDOW_OUTDOOR_LUX[timeOfDay] ?? 1.0;
-  const weight = prox * (0.35 + 0.65 * look);
-  return Math.max(0.03, Math.min(1.0, base + (outdoorLux - base) * weight));
 }
 
 /**
@@ -71,7 +55,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       winInt: 2.65,
       hemiSky: '#c7ddf6',
       hemiGround: '#8c775c',
-      hemiInt: lampOn ? 0.62 : 0.50,
+      hemiInt: 0.50,
       lampInt: lampOn ? 2.6 : 0.0,
       lampEmissive: lampOn ? 3.2 : 0.0,
       streetlightsOn: false,
@@ -101,7 +85,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       winInt: 1.65,
       hemiSky: '#a8b7c6',
       hemiGround: '#665d52',
-      hemiInt: lampOn ? 0.46 : 0.34,
+      hemiInt: 0.34,
       lampInt: lampOn ? 3.0 : 0.0,
       lampEmissive: lampOn ? 3.6 : 0.0,
       streetlightsOn: false,
@@ -131,7 +115,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       winInt: 0.58,
       hemiSky: '#68556e',
       hemiGround: '#382a23',
-      hemiInt: lampOn ? 0.30 : 0.13,
+      hemiInt: 0.13,
       lampInt: lampOn ? 3.4 : 0.0,
       lampEmissive: lampOn ? 4.2 : 0.0,
       streetlightsOn: true,
@@ -158,9 +142,9 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
     sunPos: [-22, 18, -26],
     winColor: '#233b6b',
     winInt: 0.02,
-    hemiSky: lampOn ? '#564b3e' : '#131d32',
-    hemiGround: lampOn ? '#30251a' : '#080c14',
-    hemiInt: lampOn ? 0.11 : 0.014,
+    hemiSky: '#131d32',
+    hemiGround: '#080c14',
+    hemiInt: 0.014,
     lampInt: lampOn ? 3.6 : 0.0,
     lampEmissive: lampOn ? 4.4 : 0.0,
     streetlightsOn: true,

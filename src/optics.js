@@ -10,6 +10,9 @@ import {
   createDefaultVisualSettings,
   computeAcuityBlurUV,
   computeAdaptedExposure,
+  stepRetinalAdaptation,
+  computeTransientAdaptationGain,
+  computeDazzleFactor,
   resolveIolGlassesOptics,
 } from './personas.js';
 import visionFrag from './shaders/vision.frag.glsl?raw';
@@ -203,6 +206,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uOsExtraMyopiaD: { value: 0.0 },
     uOsResidualCylD: { value: 0.0 },
     uIolHalo: { value: 0.0 },
+    uDazzle: { value: 0.0 },
   };
 
   const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -239,10 +243,10 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   let elapsed = 0;
   let mlnElapsed = 0;
   let shadowFrame = 0;
-  let adaptedExposure = computeAdaptedExposure(1.0);
+  let adaptedAmbient = 1.0;
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
   let smoothAccomVerg = 1.0 / 3.8; // Physiological crystalline-lens accommodation vergence (~0.3 s smooth pull)
-  let snapAccom = true;
+  let snapScene = true;
   let floaterLagX = 0;
   let floaterLagY = 0;
   let floaterVelX = 0;
@@ -376,11 +380,12 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     const targetVerg = 1.0 / THREE.MathUtils.clamp(state.focusDistM || 3.8, 0.06, 20.0);
     smoothConvVergence += (targetVerg - smoothConvVergence) * (1 - Math.exp(-8.5 * stepDtConv));
     // Natural human accommodation tracks gaze distance (~0.25-0.35 s smooth pull, clamped to physiological [0..8 D])
+    const snapNow = snapScene;
+    snapScene = false;
     const targetAccom = THREE.MathUtils.clamp(1.0 / THREE.MathUtils.clamp(state.focusDistM || 3.8, 0.12, 30.0), 0.0, 8.0);
-    if (snapAccom) {
+    if (snapNow) {
       smoothAccomVerg = targetAccom;
       smoothConvVergence = targetVerg;
-      snapAccom = false;
     } else {
       smoothAccomVerg += (targetAccom - smoothAccomVerg) * (1 - Math.exp(-5.5 * stepDtConv));
     }
@@ -443,17 +448,21 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uniforms.uFocusEffort.value = state.focusStrength || 0.0;
     uniforms.uCompareNormal.value = isNormal ? 1.0 : 0.0;
 
-    // Asymmetric retinal adaptation: fast cone light adaptation (~1.2s) vs slow rod dark adaptation (~13s, slower in RP)
-    const targetExposure = computeAdaptedExposure(state.ambientLight ?? 1.0);
-    if (isNormal) {
-      adaptedExposure = targetExposure;
+    // Single-state logarithmic (Weber-Fechner) retinal adaptation modulated by clinical pathology:
+    // dark adaptation slowed by RP / Wet AMD / DR / Glaucoma; photostress recovery slowed by Wet AMD / DR / RP / unshaded Albinism.
+    // Closed eyelids (R) and tinted sunglasses also modulate retinal illuminance; Compare (V) and scene switches snap cleanly.
+    const sunglassesOn = !isNormal && Boolean(state.glassesOn) && lensProfile === 'sunglasses';
+    const sceneAmbient = THREE.MathUtils.clamp((state.ambientLight ?? 1.0) * (sunglassesOn ? 0.55 : 1.0), 0.03, 1.0);
+    const liveAmbient = THREE.MathUtils.lerp(sceneAmbient, 0.04, THREE.MathUtils.clamp(state.eyelidClose || 0, 0, 1));
+    if (isNormal || snapNow) {
+      adaptedAmbient = liveAmbient;
     } else {
-      const stepDt = Math.min(dt || 0, 0.1);
-      const isDarkening = targetExposure > adaptedExposure;
-      const adaptRate = isDarkening ? 0.075 / (1.0 + retinitisPigmentosa * 1.8) : 0.85;
-      adaptedExposure += (targetExposure - adaptedExposure) * (1 - Math.exp(-adaptRate * stepDt));
+      adaptedAmbient = stepRetinalAdaptation(adaptedAmbient, liveAmbient, Math.min(dt || 0, 0.1), s, sunglassesOn);
     }
-    uniforms.uExposure.value = (renderer.toneMappingExposure || 1.0) * adaptedExposure;
+    const adaptedExposure = computeAdaptedExposure(adaptedAmbient);
+    const transientGain = isNormal ? 1.0 : computeTransientAdaptationGain(liveAmbient, adaptedAmbient);
+    uniforms.uExposure.value = (renderer.toneMappingExposure || 1.0) * adaptedExposure * transientGain;
+    uniforms.uDazzle.value = isNormal ? 0.0 : computeDazzleFactor(transientGain, s, sunglassesOn);
     uniforms.uMlnOffsetUV.value.set(mln.dxDeg / 62.0, mln.dyDeg / 62.0);
     uniforms.uMlnVelUV.value = THREE.MathUtils.clamp(Math.abs(effVelDegS) / 1350.0, 0.0, 0.011);
     uniforms.uEyeOffset.value.set(
@@ -547,7 +556,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uFar.value = nextFar;
     }
     shadowFrame = 0;
-    snapAccom = true;
+    snapScene = true;
     renderer.shadowMap.needsUpdate = true;
   }
 

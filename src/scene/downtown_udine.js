@@ -11,7 +11,7 @@ import {
   createWetStreakTexture,
   disposeScene,
 } from './scene_utils.js';
-import { buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
+import { ITALIAN_CAR_PALETTE, buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
 import {
   BULB_Z_MAX,
   BULB_Z_MIN,
@@ -73,7 +73,7 @@ function buildParkedOrTrafficCar({
   wetTailMat,
   dynamic = false,
 }) {
-  const { group, length, width, halfL } = buildItalianCarBody({
+  const { group, bodyMat, length, width, halfL } = buildItalianCarBody({
     bodyColor,
     kind,
     facingSign,
@@ -139,7 +139,7 @@ function buildParkedOrTrafficCar({
     }
   }
 
-  return { group, brakeMeshes, halos, wetMeshes };
+  return { group, bodyMat, brakeMeshes, halos, wetMeshes };
 }
 
 function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMat, wetTailMat }) {
@@ -642,9 +642,11 @@ export function createDowntownUdineScene(renderer) {
 
   const shelterPool = new THREE.PointLight('#ffbf6a', 0, 26, 1.5);
   shelterPool.position.set(-0.2, 5.4, 0.2);
-  const crosswalkPool = new THREE.PointLight('#ffbf6a', 0, 26, 1.5);
-  crosswalkPool.position.set(3.5, 5.4, -10.8);
-  scene.add(shelterPool, crosswalkPool);
+  // Downward hooded streetlamp SpotLight focuses sodium-vapor pool onto zebra crosswalk & asphalt instead of upper walls
+  const crosswalkPool = new THREE.SpotLight('#ffbf6a', 0, 24, Math.PI * 0.44, 0.80, 1.4);
+  crosswalkPool.position.set(3.5, 5.6, -10.8);
+  crosswalkPool.target.position.set(3.5, 0.0, -10.8);
+  scene.add(shelterPool, crosswalkPool, crosswalkPool.target);
 
   // Procedural textures (repeat counts scaled cleanly to 196 m road/sidewalk length)
   const sidewalkTex = createPiasentinaSidewalkTexture();
@@ -1488,7 +1490,7 @@ export function createDowntownUdineScene(renderer) {
     { x: FAR_LANE_X, z: -24.0, dir: -1, cruiseSpeed: 9.4, color: '#334d6e', kind: 'sedan' },
     { x: FAR_LANE_X, z: 24.0, dir: -1, cruiseSpeed: 8.8, color: '#8f3932', kind: 'hatch' },
   ];
-  const trafficCars = trafficCarSpecs.map((spec) => {
+  const trafficCars = trafficCarSpecs.map((spec, idx) => {
     const brakeMat = taillightMat.clone();
     const rig = buildParkedOrTrafficCar({
       bodyColor: spec.color,
@@ -1512,6 +1514,7 @@ export function createDowntownUdineScene(renderer) {
       speed: spec.cruiseSpeed * 0.7,
       cruiseSpeed: spec.cruiseSpeed,
       brakeLightOn: false,
+      colorIdx: idx * 2,
       brakeMat,
       rig,
     };
@@ -1680,7 +1683,7 @@ export function createDowntownUdineScene(renderer) {
     shelterPool.intensity = currentLight.shopsOn
       ? currentLight.streetlightPoolIntensity
       : currentLight.streetlightPoolIntensity * 0.42;
-    crosswalkPool.intensity = currentLight.streetlightPoolIntensity;
+    crosswalkPool.intensity = currentLight.streetlightPoolIntensity * 2.4;
 
     roadMat.roughness = currentLight.roadRoughness;
     roadMat.metalness = currentLight.roadMetalness;
@@ -1806,7 +1809,12 @@ export function createDowntownUdineScene(renderer) {
             blockerDist = Math.min(blockerDist, distToPlayer + 0.65);
           }
         }
+        const prevCarZ = car.z;
         stepTrafficCar(car, step, signalState, blockerDist, playerOnCw, respawnClearZ);
+        if (Math.abs(car.z - prevCarZ) > 30) {
+          car.colorIdx = (car.colorIdx + 1) % ITALIAN_CAR_PALETTE.length;
+          car.rig.bodyMat.color.set(ITALIAN_CAR_PALETTE[car.colorIdx]);
+        }
         car.rig.group.position.z = car.z;
         car.brakeMat.emissiveIntensity = car.brakeLightOn
           ? currentLight.brakeEmissive

@@ -9,7 +9,7 @@ import {
   createWetStreakTexture,
   disposeScene,
 } from './scene_utils.js';
-import { buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
+import { ITALIAN_CAR_PALETTE, buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
 import {
   CAR_CRUISE_SPEED_MPS,
   CAR_FAR_CLIP,
@@ -110,7 +110,7 @@ function buildTrafficVehicle({
   shared,
   scene,
 }) {
-  const { group, width, halfL, lampY } = buildItalianCarBody({
+  const { group, bodyMat, width, halfL, lampY } = buildItalianCarBody({
     bodyColor,
     kind,
     facingSign: facingViewer ? 1 : -1,
@@ -151,7 +151,7 @@ function buildTrafficVehicle({
     }
   }
 
-  return { group, wetRibbons, halos };
+  return { group, bodyMat, wetRibbons, halos };
 }
 
 function buildFriulianHouse(plasterColor, windowMat) {
@@ -878,7 +878,7 @@ export function createCarPassengerScene(renderer = null) {
       scene,
     });
     scene.add(addFocusMesh(car.group));
-    return { ...car, relZ: -25 - idx * (160 / oncomingSpecs.length) };
+    return { ...car, kind: spec.kind, colorIdx: idx, relZ: -25 - idx * (160 / oncomingSpecs.length) };
   });
 
   // P7 pickable 1990s Bonelli-format comic book ("Dilan Cjan — Aganis!") anchored to rolling passenger dash
@@ -979,7 +979,12 @@ export function createCarPassengerScene(renderer = null) {
 
       const oncomingDz = ONCOMING_CLOSING_SPEED_MPS * step;
       for (const oc of oncomingCars) {
-        oc.relZ = wrapLoopZ(oc.relZ + oncomingDz, -142.0, 160.0);
+        const prevZ = oc.relZ;
+        oc.relZ = wrapLoopZ(prevZ + oncomingDz, -142.0, 160.0);
+        if (oc.relZ < prevZ && oc.kind !== 'van') {
+          oc.colorIdx = (oc.colorIdx + 2) % ITALIAN_CAR_PALETTE.length;
+          oc.bodyMat.color.set(ITALIAN_CAR_PALETTE[oc.colorIdx]);
+        }
       }
       worldDirty = true;
     }
