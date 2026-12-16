@@ -46,9 +46,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   let seatPanZ = 0;
 
   function applySceneInitialPose(targetApi) {
-    // Touch devices start seated in walk-capable scenes (Classroom) so users immediately explore blackboard + desk without thumbsticks
+    // Touch devices always stay seated (no virtual joystick for walking)
     const rawStartMode = targetApi.defaultMode || 'standing';
-    const startMode = state.isTouchDevice && rawStartMode === 'standing' ? 'seated' : rawStartMode;
+    const startMode = state.isTouchDevice ? 'seated' : rawStartMode;
     state.mode = startMode;
     state.lean = 0;
     seatPanX = 0;
@@ -291,7 +291,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   }
 
   function toggleSeatMode() {
-    if (activeSceneApi.canStand === false) return;
     if (state.mode === 'standing') {
       state.mode = 'seated';
       state.lean = 0;
@@ -304,6 +303,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       state.eyeYaw = 0;
       state.eyePitch = 0;
     } else {
+      if (activeSceneApi.canStand === false || state.isTouchDevice) return;
       placeBackHeldObject(true);
       state.mode = 'standing';
       state.lean = 0;
@@ -329,7 +329,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       .addScaledVector(right, strafeInput);
     if (moveDir.lengthSq() <= 1e-6) return;
     const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-    const leanScale = activeSceneApi.leanScale?.fwd ?? (activeSceneApi.canStand === false ? 0.18 : 0.28);
+    const leanScale = activeSceneApi.canStand === false ? 0.18 : 0.28;
     const panSpeed = 0.34 - 0.14 * clamp(state.lean, 0, 1);
     moveDir.normalize().multiplyScalar(panSpeed * step);
     const fwdLean = state.lean * leanScale;
@@ -400,6 +400,14 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
 
   const onTouchStart = (e) => {
     state.isTouchDevice = true;
+    if (state.mode === 'standing') {
+      toggleSeatMode();
+      if (!state.settingsOpen) {
+        activeTouchId = null;
+        touchMode = 'look';
+        return;
+      }
+    }
     if (state.settingsOpen) {
       if (e.touches.length === 1) {
         const t0 = e.touches[0];
@@ -1014,11 +1022,11 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       if (state.mode === 'seated') {
         // Yaw-aligned slouch (E/Q/Scroll) + desk-aligned torso pan (WASD); keep seatPan clamped to live bounds (no windup)
         const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-        const fwdScale = activeSceneApi.leanScale?.fwd ?? (activeSceneApi.canStand === false ? 0.18 : 0.28);
-        const dropFwd = activeSceneApi.leanScale?.drop ?? (activeSceneApi.canStand === false ? 0.08 : 0.24);
-        const dropBack = activeSceneApi.leanScale?.back ?? (activeSceneApi.canStand === false ? 0.03 : 0.05);
-        const fwdLean = state.lean * fwdScale;
-        const dropLean = Math.max(0, state.lean) * dropFwd - Math.min(0, state.lean) * dropBack;
+        const fwdLean = state.lean * (activeSceneApi.canStand === false ? 0.18 : 0.28);
+        const dropLean =
+          activeSceneApi.canStand === false
+            ? Math.max(0, state.lean) * 0.08 - Math.min(0, state.lean) * 0.03
+            : Math.max(0, state.lean) * 0.24 - Math.min(0, state.lean) * 0.05;
         const fwdX = -Math.sin(state.yaw) * fwdLean;
         const fwdZ = -Math.cos(state.yaw) * fwdLean;
         seatPanX = clamp(seatPanX, panBounds.minX - fwdX, panBounds.maxX - fwdX);

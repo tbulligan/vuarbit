@@ -230,9 +230,6 @@ async function init() {
     onGlassesToggle() {
       toggleGlasses(state);
     },
-    onSitToggle() {
-      controls?.toggleSeatMode();
-    },
     onGrabToggle() {
       controls?.toggleGrab();
     },

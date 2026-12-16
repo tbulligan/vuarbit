@@ -1300,7 +1300,7 @@ assert.equal(t('en', 'scene.bus_stop.label'), 'Bus Stop');
 assert.equal(t('it', 'scene.bus_stop.label'), 'Fermata Bus');
 assert.equal(t('nl', 'scene.bus_stop.label'), 'Bushalte');
 assert.equal(getSceneById('classroom')?.defaultMode, 'seated');
-assert.equal(getSceneById('classroom')?.seatedOnly, true);
+assert.equal(getSceneById('classroom')?.seatedOnly, false);
 assert.equal(getSceneById('exam_room')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.defaultMode, 'seated');
 assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
@@ -2072,8 +2072,9 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     hud.update(stHud);
     assert.ok(mobileRest.classList.contains('is-hidden'), 'mobile Rest button must hide when persona lacks suppression & fatigue');
 
-    // Mobile contextual Grab / Put Back button transitions cleanly on aimingPickable & holding
+    // Mobile contextual Grab / Put Back button transitions cleanly on aimingPickable & holding (and no Stand/Sit button exists)
     const mobileBarEl = findByClass(root, 'mobile-action-bar');
+    assert.equal(mobileBarEl?.children?.length, 5, 'mobile bar must omit Stand/Sit button in all scenes');
     const mobileGrab = mobileBarEl?.children?.[mobileBarEl.children.length - 1];
     assert.ok(mobileGrab && mobileGrab.classList.contains('is-hidden'), 'mobile Grab button must hide when idle');
     stHud.aimingPickable = true;
@@ -2258,7 +2259,24 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 9, clientX: 50, clientY: 50 }] });
     assert.equal(stTouch.settingsOpen, false, 'quick tap outside Settings must dismiss drawer');
 
-    // Desktop click outside Settings also closes drawer without locking pointer
+    // Mobile devices must never stand up (no virtual joystick) even in walkable scenes
+    stTouch.isTouchDevice = true;
+    controls.toggleSeatMode();
+    assert.equal(stTouch.mode, 'seated', 'touch device must stay seated on toggleSeatMode');
+    controls.setScene({ ...fakeSceneApi, defaultMode: 'standing', canStand: true });
+    assert.equal(stTouch.mode, 'seated', 'touch device must start seated even when scene defaultMode is standing');
+
+    // Desktop click outside Settings also closes drawer without locking pointer, and desktop can stand; touching screen sits back down without phantom click/grab
+    stTouch.isTouchDevice = false;
+    controls.toggleSeatMode();
+    assert.equal(stTouch.mode, 'standing', 'desktop must be able to stand in walkable scenes');
+    const clicksBeforeTouchSit = worldClicks;
+    onStart({ touches: [{ identifier: 10, clientX: 200, clientY: 400 }] });
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 10, clientX: 200, clientY: 400 }] });
+    assert.equal(stTouch.isTouchDevice, true);
+    assert.equal(stTouch.mode, 'seated', 'touching screen while standing must return to seated mode');
+    assert.equal(stTouch.holding, null, 'standing->seated transition touch must not grab pickable');
+    assert.equal(worldClicks, clicksBeforeTouchSit, 'standing->seated transition touch must not trigger world click');
     stTouch.isTouchDevice = false;
     stTouch.settingsOpen = true;
     domListeners.get('click')();

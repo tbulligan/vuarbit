@@ -251,7 +251,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const mobileRestBtn = makeActionBtn();
   mobileRestBtn.classList.add('hud-mobile-rest');
   const mobileGlassesBtn = makeActionBtn();
-  const mobileSitBtn = makeActionBtn();
   const mobileGrabBtn = makeActionBtn();
   mobileGrabBtn.classList.add('is-hidden');
   mobileBar.replaceChildren(
@@ -259,7 +258,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mobileCompareBtn,
     mobileRestBtn,
     mobileGlassesBtn,
-    mobileSitBtn,
     mobileGrabBtn
   );
 
@@ -268,7 +266,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const onMobileCompare = () => callbacks.onCompareToggle?.();
   const onMobileRest = () => callbacks.onRestToggle?.();
   const onMobileGlasses = () => callbacks.onGlassesToggle?.();
-  const onMobileSit = () => callbacks.onSitToggle?.();
   const onMobileGrab = () => callbacks.onGrabToggle?.();
   const onFullscreenClick = (e) => {
     e.stopPropagation();
@@ -309,7 +306,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   mobileCompareBtn.addEventListener('click', onMobileCompare);
   mobileRestBtn.addEventListener('click', onMobileRest);
   mobileGlassesBtn.addEventListener('click', onMobileGlasses);
-  mobileSitBtn.addEventListener('click', onMobileSit);
   mobileGrabBtn.addEventListener('click', onMobileGrab);
   if (canFullscreen) {
     document.addEventListener?.('fullscreenchange', onFullscreenChange);
@@ -580,13 +576,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     if (isTouch && entered) {
       const settingsOpen = Boolean(state.settingsOpen);
       const glassesActive = hasLens && Boolean(state.glassesOn);
-      const seatedOnly = Boolean(sc?.seatedOnly);
       const holdingNow = Boolean(state.holding);
       const showGrabBtn = holdingNow || (!resting && !settingsOpen && Boolean(state.aimingPickable));
       const showRestBtn = !compareNow && (hasSuppression || fatiguePct >= 12 || resting);
       const restCritical = !resting && fatiguePct >= 70;
       const restStrained = !resting && fatiguePct >= 60 && !restCritical;
-      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${showRestBtn}|${resting}|${restStrained}|${restCritical}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${seatedOnly}|${state.mode}|${holdingNow}|${showGrabBtn}`;
+      const mobileBarSig = `${lang}|${settingsOpen}|${compareNow}|${showRestBtn}|${resting}|${restStrained}|${restCritical}|${hasLens}|${glassesActive}|${s.lensProfile}|${state.glassesSlot}|${holdingNow}|${showGrabBtn}`;
       if (mobileBarSig !== lastMobileBarSig) {
         lastMobileBarSig = mobileBarSig;
         mobileSettingsBtn.classList.toggle('is-active', settingsOpen);
@@ -609,13 +604,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
         } else {
           mobileGlassesBtn.textContent = t(lang, 'hud.mobile.glasses');
         }
-        mobileSitBtn.classList.toggle('is-hidden', seatedOnly);
-        if (!seatedOnly) {
-          const isSeated = state.mode === 'seated';
-          mobileSitBtn.textContent = t(lang, isSeated ? 'hud.mobile.stand' : 'hud.mobile.sit');
-          mobileSitBtn.classList.toggle('is-active', isSeated);
-          mobileSitBtn.setAttribute('aria-pressed', isSeated ? 'true' : 'false');
-        }
         mobileGrabBtn.classList.toggle('is-hidden', !showGrabBtn);
         if (showGrabBtn) {
           mobileGrabBtn.textContent = t(lang, holdingNow ? 'hud.mobile.putBack' : 'hud.mobile.grab');
@@ -629,11 +617,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       const moveKey =
         sceneId === 'computer'
           ? 'hud.help.moveDesk'
-          : sceneId === 'classroom'
-            ? 'hud.help.moveClass'
-            : sc?.seatedOnly
-              ? 'hud.help.moveSeated'
-              : 'hud.help.moveFull';
+          : sc?.seatedOnly
+            ? 'hud.help.moveSeated'
+            : 'hud.help.moveFull';
       const envKey = sceneId === 'car_passenger' ? 'hud.help.envNoLights' : 'hud.help.env';
       const legendSig = `${moveKey}|${envKey}`;
       if (legendSig !== lastLegendKey) {
@@ -758,7 +744,6 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mobileCompareBtn.removeEventListener('click', onMobileCompare);
     mobileRestBtn.removeEventListener('click', onMobileRest);
     mobileGlassesBtn.removeEventListener('click', onMobileGlasses);
-    mobileSitBtn.removeEventListener('click', onMobileSit);
     mobileGrabBtn.removeEventListener('click', onMobileGrab);
     rootElement.classList.remove('is-touch');
     rootElement.replaceChildren();

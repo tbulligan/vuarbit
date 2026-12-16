@@ -12,9 +12,9 @@ export const SCENES = Object.freeze([
     id: 'classroom',
     label: 'Classroom',
     shortName: 'Classroom',
-    description: 'Seated 1990s Italian classroom with 3.8 m blackboard, quadretti math workbook, classmates, and pickable desk props.',
+    description: '1990s Italian classroom with 3.8 m blackboard, quadretti math workbook, classmates, and pickable desk props.',
     defaultMode: 'seated',
-    seatedOnly: true,
+    seatedOnly: false,
   }),
   Object.freeze({
     id: 'car_passenger',
