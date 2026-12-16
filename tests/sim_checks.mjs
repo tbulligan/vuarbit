@@ -1479,11 +1479,29 @@ const mln135 = computeMlnAngleDeg({ dxDeg: 0, dyDeg: 0, vxDegS: 0 }, 0.05, 2.5, 
 const mln200 = computeMlnAngleDeg({ dxDeg: 0, dyDeg: 0, vxDegS: 0 }, 0.05, 2.5, 0.0, 2.0, 0.0, 0.0, 1, 0.0);
 assert.ok(Math.abs(mln200.dxDeg) > Math.abs(mln135.dxDeg) * 1.3, 'mlnScale 200% must exceed 135% (no dead slider range)');
 
-// Verify GLSL photopic-aware scotopic gating, continuous HOA streaks & bilateral OS glare invariants
+// Verify GLSL photopic-aware scotopic gating, continuous HOA streaks, bilateral OS glare & pre-pathology spectacle hardware invariants
 assert.ok(fragSrc.includes('pixelDarkMask'), 'vision.frag.glsl must gate scotopic rod blur/shift on local pixel luminance');
 assert.ok(fragSrc.includes('STREAK_STEPS = 8'), 'vision.frag.glsl must use continuous multi-step HOA streaks (no 3-tap pearls)');
 assert.ok(fragSrc.includes('OS_STREAKS = 8'), 'vision.frag.glsl sampleOS must match 8-step OD streak density');
 assert.ok(fragSrc.includes('osGlareBreak'), 'vision.frag.glsl must allow bright OS glare to break through dark rivalry');
+const applyOdIdx = fragSrc.indexOf('linOD = applyLinearPathologies(');
+assert.ok(applyOdIdx > 0, 'vision.frag.glsl must call applyLinearPathologies for OD');
+assert.ok(
+  fragSrc.includes('linCol = linCol * sunTint * specMult + specAdd;'),
+  'applyLinearPathologies must apply spectacle hardware in linear space before ocular pathologies'
+);
+assert.ok(
+  fragSrc.indexOf('rimEmitLin') > 0 && fragSrc.indexOf('rimEmitLin') < applyOdIdx,
+  'frame rim must composite before applyLinearPathologies so RP/Glaucoma/Cataracts/DR/AMD/CVD occlude it'
+);
+assert.ok(
+  fragSrc.indexOf('uGlassesHand > 0.005') > 0 && fragSrc.indexOf('uGlassesHand > 0.005') < applyOdIdx,
+  'left-hand glasses grip must composite before applyLinearPathologies'
+);
+assert.ok(
+  fragSrc.includes('mix(opticVis, 1.0, step(0.5, uCompareNormal))'),
+  'closed eyelids must gate light bleed on opticVis in total blindness while preserving Compare (V)'
+);
 
 // 10. Validate EN / IT / NL localization key parity and interpolation
 assert.deepEqual(LANGUAGES, ['en', 'it', 'nl']);

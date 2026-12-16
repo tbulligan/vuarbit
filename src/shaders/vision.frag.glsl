@@ -92,6 +92,19 @@ vec3 linearToDisplay(vec3 lin) {
   return mix(lo, hi, step(vec3(0.0031308), mapped));
 }
 
+// Inverse IEC sRGB + Hill ACES so physical spectacle hardware composites in linear space before ocular pathologies
+vec3 displayToLinear(vec3 disp) {
+  vec3 c = clamp(disp, 0.0, 0.98);
+  vec3 lo = c / 12.92;
+  vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+  vec3 y = mix(lo, hi, step(vec3(0.04045), c));
+  vec3 A = 1.0 - 0.983729 * y;
+  vec3 B = 0.0245786 - 0.4329510 * y;
+  vec3 C = -(0.000090537 + 0.238081 * y);
+  vec3 v = (-B + sqrt(max(vec3(0.0), B * B - 4.0 * A * C))) / (2.0 * A);
+  return max(vec3(0.0), v) / max(uExposure * 0.95, 0.25);
+}
+
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -421,11 +434,11 @@ vec3 sampleBlurEye(vec2 uv, bool useNonDom) {
   return useNonDom ? texture2D(tColorNonDom, cUv).rgb : texture2D(tBlurOD, cUv).rgb;
 }
 
-vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, inout float retinalVis) {
+vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, vec3 specMult, vec3 specAdd, inout float retinalVis) {
   vec2 invAspect = vec2(1.0 / uAspect, 1.0);
-  // Absorptive amber-brown sunglasses filter (cuts blue/short-wave glare before intraocular optics & retina)
+  // Absorptive amber-brown sunglasses filter on world light, then physical spectacle frame/ledge/hand, then intraocular & retinal pathologies
   vec3 sunTint = mix(vec3(1.0), vec3(0.34, 0.27, 0.14), sunFilter);
-  linCol *= sunTint;
+  linCol = linCol * sunTint * specMult + specAdd;
 
   // 1. Cataracts: wide forward disability-glare scatter (deterministic 2-ring 8-tap over tBlurOD -> smooth radial halo, zero noise/clover), monocular polyplopia, contrast loss, brunescence
   if (uCataract > 0.005) {
@@ -1033,6 +1046,88 @@ void main() {
     float chromaOD = isAphakic * inLens * clamp(rLens * rLens * 0.0072 * absPowerRatio, 0.0, 0.009);
 
     float sunFilter = inLens * isSunglasses;
+    // Pre-pathology linear spectacle hardware (scotoma band, bifocal ledge, rimless glint, frame rim & left-hand grip):
+    // computed once per pixel as affine (linCol * specMult + specAdd) so RP, Glaucoma, Cataracts, DR, AMD & CVD occlude/filter them naturally
+    vec3 specMult = vec3(1.0);
+    vec3 specAdd = vec3(0.0);
+    if (glassesOn > 0.5) {
+      float frameLight = mix(0.10, 1.0, smoothstep(0.03, 0.72, uAmbientLight));
+      float edgeLight = mix(0.18, 1.0, smoothstep(0.03, 0.65, uAmbientLight));
+      // Dark ring scotoma dead-band transition just outside high-plus aphakic rim
+      specMult *= (1.0 - scotomaBand * 0.44);
+
+      // Soft out-of-focus bifocal ledge reflection (straight executive split or flat-top D-segment edge)
+      float ledgeShade = isAphakic > 0.5
+        ? mix(-0.045, 0.070, smoothstep(-0.012, 0.012, dSplit))
+        : 0.085;
+      if (bifocalLine > 0.002) {
+        if (ledgeShade < 0.0) {
+          specMult *= (1.0 + ledgeShade * 1.6 * edgeLight * bifocalLine);
+        } else {
+          specAdd += vec3(ledgeShade * 0.55 * edgeLight * bifocalLine);
+        }
+      }
+
+      // Delicate blurred glass edge glint along lower half of semi-rimless / rimless lenses
+      specAdd += vec3(0.055, 0.062, 0.075) * edgeLight * glassEdgeGlint;
+
+      // Custom or auto-matched frame finish (blurred translucent out-of-focus silhouette at ~12mm vertex)
+      if (rimMask > 0.01) {
+        vec3 baseTint = vec3(0.11, 0.12, 0.14);
+        float isAcetateTrans = 0.0;
+        float isMetallic = 0.0;
+        if (effColor < 1.5) {
+          baseTint = vec3(0.72, 0.40, 0.11);
+          isAcetateTrans = 1.0;
+        } else if (effColor < 2.5) {
+          baseTint = vec3(0.11, 0.12, 0.14);
+        } else if (effColor < 3.5) {
+          baseTint = mix(vec3(0.30, 0.16, 0.07), vec3(0.56, 0.33, 0.13), 0.5 + 0.5 * sin(pFrame.x * 42.0 + pFrame.y * 36.0));
+        } else if (effColor < 4.5) {
+          baseTint = vec3(0.58, 0.62, 0.68);
+          isMetallic = 1.0;
+        } else if (effColor < 5.5) {
+          baseTint = vec3(0.76, 0.60, 0.26);
+          isMetallic = 1.0;
+        } else if (effColor < 6.5) {
+          baseTint = vec3(0.13, 0.20, 0.36);
+        } else {
+          baseTint = vec3(0.44, 0.11, 0.16);
+        }
+        float rimBevel = smoothstep(0.0, 0.018, abs(dLenses));
+        vec3 bevelDisp = vec3(0.14, 0.13, 0.12) * frameLight * (1.0 - rimBevel) * (isMetallic > 0.5 ? 0.48 : 0.28);
+        vec3 rimEmitDisp = baseTint * frameLight * mix(0.9496, 0.4846, isAcetateTrans) + bevelDisp;
+        vec3 rimEmitLin = displayToLinear(rimEmitDisp);
+        vec3 rimTransmit = isAcetateTrans > 0.5 ? (pow(baseTint, vec3(2.2)) * 0.75) : vec3(0.02);
+        float rimAlpha = clamp(rimMask * mix(0.84, 0.76, isAcetateTrans), 0.0, 1.0);
+        float rimAlphaLin = 1.0 - pow(max(1e-4, 1.0 - rimAlpha), 2.2);
+        vec3 rimKeep = mix(vec3(1.0), rimTransmit, rimAlphaLin);
+        specMult *= rimKeep;
+        specAdd = specAdd * rimKeep + rimEmitLin * rimAlphaLin;
+      }
+
+      // Soft out-of-focus peripheral left-hand silhouette holding outer-left temple/rim (keeps right hand & dominant OD clear)
+      if (uGlassesHand > 0.005) {
+        float gripX = max(cL.x - mix(boxHalf.x, lensR, shapeRound) * 0.96, -uAspect * 0.46);
+        vec2 reachOff = (1.0 - uGlassesHand) * vec2(-0.18, -0.26);
+        vec2 pHand = pFrame - reachOff;
+        float dFinger = sdSegment(pHand, vec2(gripX + 0.015, 0.045), vec2(gripX - 0.16, -0.02)) - 0.044;
+        float dThumb = sdSegment(pHand, vec2(gripX + 0.005, -0.045), vec2(gripX - 0.15, -0.14)) - 0.046;
+        float dPalm = sdSegment(pHand, vec2(gripX - 0.14, -0.07), vec2(gripX - 0.30, -0.44)) - 0.105;
+        float dHand = smin(smin(dFinger, dThumb, 0.075), dPalm, 0.085);
+        float handMask = (1.0 - smoothstep(-0.02, 0.08, dHand)) * uGlassesHand;
+        if (handMask > 0.005) {
+          float handShade = clamp(0.84 + 0.18 * clamp(pHand.y + 0.15, -0.4, 0.4) - 0.14 * clamp((gripX - pHand.x) * 2.2, 0.0, 1.0), 0.54, 1.02);
+          vec3 handLin = displayToLinear(vec3(0.79, 0.60, 0.49) * frameLight * handShade);
+          float handAlpha = clamp(handMask * 0.78, 0.0, 1.0);
+          float handAlphaLin = 1.0 - pow(max(1e-4, 1.0 - handAlpha), 2.2);
+          float handKeep = 1.0 - handAlphaLin * 0.95;
+          specMult *= handKeep;
+          specAdd = specAdd * handKeep + handLin * (handAlphaLin * 0.95);
+        }
+      }
+    }
+
     float retinalVisOD = 1.0;
     vec3 linOD = sampleOD(
       uvOD, depthOD, depthCocShare, isoBlurOD, slitAspect, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
@@ -1044,7 +1139,7 @@ void main() {
       vec3 lashBright = max(vec3(0.0), (lashUp + lashDn) * 0.5 - vec3(0.85));
       linOD += lashBright * (sq - 0.25) * 0.28;
     }
-    linOD = applyLinearPathologies(linOD, uvOD, p, pFovea, false, sunFilter, retinalVisOD);
+    linOD = applyLinearPathologies(linOD, uvOD, p, pFovea, false, sunFilter, specMult, specAdd, retinalVisOD);
     // Genuine mesopic sensitivity attenuation in linear light for Glaucoma / Wet AMD / DR (strongest on dim unlit targets)
     float mesopicPath = dimness * mix(0.35, 1.0, pixelDarkMask) * max(max(uGlaucoma, uAmd), uDiabeticRetinopathy * 0.85);
     linOD *= (1.0 - mesopicPath * 0.48);
@@ -1101,7 +1196,7 @@ void main() {
       float iolHaloOS = iolHaloOD * mix(0.90, 0.72, focusClamped);
       float retinalVisOS = 1.0;
       vec3 linOS = sampleOS(uvOS, isoBlurOS, uMlnVelUV, astDirOS, hoaOS, iolHaloOS, veil, noiseAngle + 1.57);
-      linOS = applyLinearPathologies(linOS, uvOS, p, pFovea, uHasNonDomRT > 0.5, sunFilter, retinalVisOS);
+      linOS = applyLinearPathologies(linOS, uvOS, p, pFovea, uHasNonDomRT > 0.5, sunFilter, specMult, specAdd, retinalVisOS);
       linOS *= (1.0 - mesopicPath * 0.48);
       vec3 colOS = linearToDisplay(linOS);
 
@@ -1179,71 +1274,6 @@ void main() {
       retinalVis = retinalVisOD;
     }
 
-    if (hasLens > 0.5) {
-      float frameLight = mix(0.10, 1.0, smoothstep(0.03, 0.72, uAmbientLight));
-      float edgeLight = mix(0.18, 1.0, smoothstep(0.03, 0.65, uAmbientLight));
-      // Dark ring scotoma dead-band transition just outside high-plus aphakic rim
-      col *= (1.0 - scotomaBand * 0.28);
-
-      // Soft out-of-focus bifocal ledge reflection (straight executive split or flat-top D-segment edge)
-      float ledgeShade = isAphakic > 0.5
-        ? mix(-0.045, 0.070, smoothstep(-0.012, 0.012, dSplit))
-        : 0.085;
-      col += vec3(ledgeShade * edgeLight) * bifocalLine;
-
-      // Delicate blurred glass edge glint along lower half of semi-rimless / rimless lenses
-      col += vec3(0.09, 0.10, 0.12) * edgeLight * glassEdgeGlint;
-
-      // Custom or auto-matched frame finish (blurred translucent out-of-focus silhouette at ~12mm vertex)
-      if (rimMask > 0.01) {
-        vec3 baseTint = vec3(0.11, 0.12, 0.14);
-        float isAcetateTrans = 0.0;
-        float isMetallic = 0.0;
-        if (effColor < 1.5) {
-          baseTint = vec3(0.72, 0.40, 0.11);
-          isAcetateTrans = 1.0;
-        } else if (effColor < 2.5) {
-          baseTint = vec3(0.11, 0.12, 0.14);
-        } else if (effColor < 3.5) {
-          baseTint = mix(vec3(0.30, 0.16, 0.07), vec3(0.56, 0.33, 0.13), 0.5 + 0.5 * sin(pFrame.x * 42.0 + pFrame.y * 36.0));
-        } else if (effColor < 4.5) {
-          baseTint = vec3(0.58, 0.62, 0.68);
-          isMetallic = 1.0;
-        } else if (effColor < 5.5) {
-          baseTint = vec3(0.76, 0.60, 0.26);
-          isMetallic = 1.0;
-        } else if (effColor < 6.5) {
-          baseTint = vec3(0.13, 0.20, 0.36);
-        } else {
-          baseTint = vec3(0.44, 0.11, 0.16);
-        }
-        vec3 frameTint = baseTint * frameLight;
-        float rimBevel = smoothstep(0.0, 0.018, abs(dLenses));
-        vec3 rimCol = isAcetateTrans > 0.5
-          ? mix(col * frameTint * 1.15 + frameTint * 0.22, frameTint * 0.85, 0.42)
-          : mix(col * 0.18 + frameTint * 0.82, frameTint, 0.72);
-        rimCol += vec3(0.14, 0.13, 0.12) * frameLight * (1.0 - rimBevel) * (isMetallic > 0.5 ? 0.48 : 0.28);
-        col = mix(col, rimCol, rimMask * mix(0.84, 0.76, isAcetateTrans));
-      }
-
-      // Soft out-of-focus peripheral left-hand silhouette holding outer-left temple/rim (keeps right hand & dominant OD clear)
-      if (uGlassesHand > 0.005 && glassesOn > 0.5) {
-        float gripX = max(cL.x - mix(boxHalf.x, lensR, shapeRound) * 0.96, -uAspect * 0.46);
-        vec2 reachOff = (1.0 - uGlassesHand) * vec2(-0.18, -0.26);
-        vec2 pHand = pFrame - reachOff;
-        float dFinger = sdSegment(pHand, vec2(gripX + 0.015, 0.045), vec2(gripX - 0.16, -0.02)) - 0.044;
-        float dThumb = sdSegment(pHand, vec2(gripX + 0.005, -0.045), vec2(gripX - 0.15, -0.14)) - 0.046;
-        float dPalm = sdSegment(pHand, vec2(gripX - 0.14, -0.07), vec2(gripX - 0.30, -0.44)) - 0.105;
-        float dHand = smin(smin(dFinger, dThumb, 0.075), dPalm, 0.085);
-        float handMask = (1.0 - smoothstep(-0.02, 0.08, dHand)) * uGlassesHand;
-        if (handMask > 0.005) {
-          float handShade = clamp(0.84 + 0.18 * clamp(pHand.y + 0.15, -0.4, 0.4) - 0.14 * clamp((gripX - pHand.x) * 2.2, 0.0, 1.0), 0.54, 1.02);
-          vec3 handCol = vec3(0.79, 0.60, 0.49) * frameLight * handShade;
-          col = mix(col, mix(col * 0.24 + handCol * 0.76, handCol, 0.68), handMask * 0.78);
-        }
-      }
-    }
-
     // Stenopeic squint eyelid narrowing + pinhole light-loss trade-off (~14% display dimming):
     // subtle reflex at <17 cm, narrow horizontal viewing slit under heavy Hold-C squint
     if (sq > 0.01) {
@@ -1267,13 +1297,16 @@ void main() {
   }
   } // end !uCompareNormal
 
+  // Optic-nerve / total-retina blindness gate (NLP in end-stage Glaucoma & Retinitis Pigmentosa)
+  float opticVis = 1.0 - max(smoothstep(0.92, 1.0, uGlaucoma), smoothstep(0.93, 1.0, uRetinitisPigmentosa));
+
   // Eyelid closure (R): works in both clinical modes and Normal Compare (V)
   if (uEyelidClose > 0.005) {
     float lidEdge = smoothstep(uEyelidClose * 1.15 - 0.15, uEyelidClose * 1.15 + 0.05, abs(p.y) * 2.0 + 0.06 * (p.x * p.x));
     float closedMask = mix(1.0 - lidEdge, 1.0, smoothstep(0.75, 1.0, uEyelidClose));
     vec3 lidBase = mix(vec3(0.012, 0.006, 0.006), vec3(0.42, 0.165, 0.082), clamp(uEyelidLight, 0.0, 1.0));
     vec3 diffuseGlare = sampleClosedEyelidGlare(vUv, noiseAngle);
-    vec3 innerLid = lidBase + diffuseGlare * 0.45;
+    vec3 innerLid = (lidBase + diffuseGlare * 0.45) * mix(opticVis, 1.0, step(0.5, uCompareNormal));
     col = mix(col, innerLid, clamp(closedMask * uEyelidClose, 0.0, 1.0));
   }
 
@@ -1301,7 +1334,6 @@ void main() {
     float fScale = clamp(uFloaterScale, 0.0, 2.0);
     // Piecewise VDM ramp: 100% = subtle everyday baseline (~5-6 spread floaters); 100..200% = dense clinical VDM (all 14)
     float effScale = fScale <= 1.0 ? fScale * 0.65 : 0.65 + (fScale - 1.0) * 1.35;
-    float opticVis = 1.0 - max(smoothstep(0.92, 1.0, uGlaucoma), smoothstep(0.93, 1.0, uRetinitisPigmentosa));
     float bgLumaF = dot(col, vec3(0.299, 0.587, 0.114));
     // Gentle on neutral indoor walls (~0.55 luma), full prominence on bright sky/white charts (>0.85 luma)
     float lumaGate = mix(smoothstep(0.18, 0.88, bgLumaF), 0.12 * clamp(uEyelidLight * 1.4, 0.0, 1.0), uEyelidClose);
