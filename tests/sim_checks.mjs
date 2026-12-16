@@ -22,6 +22,7 @@ import {
   applyPersona,
   updateVisualSetting,
   computeAcuityBlurUV,
+  computePhotophobiaDrive,
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
@@ -448,7 +449,7 @@ assert.equal(stHeld.heldRot.yaw, snapYaw, 'non-finite dx/sensitivity must leave 
 assert.equal(stHeld.heldRot.pitch, snapPitch, 'non-finite dy/sensitivity must leave pitch finite and unchanged');
 
 // 7. Validate src/personas.js & persona/settings integration in src/state.js
-assert.equal(PERSONAS.length, 13, 'must define exactly 13 clinical presets');
+assert.equal(PERSONAS.length, 15, 'must define exactly 15 clinical presets');
 const expectedPersonas = {
   vuarbit_frut: {
     shortName: 'Frut',
@@ -477,15 +478,17 @@ const expectedPersonas = {
   },
   normal: { shortName: 'Normal Vision', aphakia: 0, lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, mlnScale: 0.0 },
   glaucoma: { shortName: 'Glaucoma', aphakia: 0, lensProfile: 'none', vodAcuity: 0.90, vosAcuity: 0.85, floaters: 0.0, glaucoma: 0.55 },
-  amd: { shortName: 'Wet AMD', aphakia: 0, lensProfile: 'none', vodAcuity: 0.80, vosAcuity: 0.75, amd: 0.65 },
+  amd: { shortName: 'Wet AMD', aphakia: 0, lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, amd: 0.65 },
   cataracts: { shortName: 'Cataracts', aphakia: 0, lensProfile: 'none', vodAcuity: 0.55, vosAcuity: 0.50, cataract: 0.68 },
   diabetic_retinopathy: { shortName: 'Diabetic Retinop.', aphakia: 0, lensProfile: 'none', diabeticRetinopathy: 0.65 },
   retinitis_pigmentosa: { shortName: 'Retinitis Pigm.', aphakia: 0, lensProfile: 'none', retinitisPigmentosa: 0.65 },
   albinism: { shortName: 'Albinism', aphakia: 0, lensProfile: 'sunglasses', vodAcuity: 0.25, vosAcuity: 0.25, astigmatismD: 2.0, lensCylD: 2.0, floaters: 0.0, albinism: 0.75, mlnScale: 0.0 },
   deuteranopia: { shortName: 'Deuteranopia', aphakia: 0, lensProfile: 'none', vodAcuity: 1.0, vosAcuity: 1.0, cvdType: 'deutan', cvdSeverity: 1.0 },
+  achromatopsia: { shortName: 'Achromatopsia', aphakia: 0, lensProfile: 'sunglasses', vodAcuity: 0.15, vosAcuity: 0.15, albinism: 0.0, cvdType: 'achromatopsia', cvdSeverity: 1.0 },
   myopia: { shortName: 'Myopia', aphakia: 0, lensProfile: 'single_vision', lensPowerD: -4.0, myopiaD: 4.0 },
   astigmatism: { shortName: 'Astigmatism', aphakia: 0, lensProfile: 'single_vision', astigmatismD: 2.75, astigmatismAxisDeg: 135, lensCylD: 2.75, lensAxisDeg: 135 },
   presbyopia: { shortName: 'Presbyopia', aphakia: 0, lensProfile: 'progressive', nearAddD: 2.5, presbyopiaD: 3.0 },
+  low_vision: { shortName: 'Low Vision 20/200', aphakia: 0, lensProfile: 'none', vodAcuity: 0.10, vosAcuity: 0.10 },
 };
 for (const [id, checks] of Object.entries(expectedPersonas)) {
   const persona = getPersonaById(id);
@@ -668,6 +671,26 @@ assert.equal(hasSuppressionMechanics(getPersonaById('glaucoma').settings), false
 assert.equal(hasSuppressionMechanics(getPersonaById('amd').settings), false);
 assert.equal(hasSuppressionMechanics(getPersonaById('cataracts').settings), false);
 assert.equal(hasSuppressionMechanics(getPersonaById('deuteranopia').settings), false);
+assert.equal(hasSuppressionMechanics(getPersonaById('achromatopsia').settings), true);
+assert.equal(hasSuppressionMechanics(getPersonaById('low_vision').settings), false);
+
+// Decoupled Achromatopsia photophobia & infantile nystagmus (albinism stays 0)
+const achromSet = getPersonaById('achromatopsia').settings;
+assert.equal(achromSet.albinism, 0);
+assert.ok(Math.abs(computePhotophobiaDrive(achromSet) - 0.35) < 1e-6);
+assert.equal(computePhotophobiaDrive(getPersonaById('deuteranopia').settings), 0);
+assert.ok(Math.abs(computePhotophobiaDrive({ ...achromSet, albinism: 0.75 }) - 0.75) < 1e-6);
+assert.ok(
+  computeDazzleFactor(1.5, achromSet, false) > computeDazzleFactor(1.5, achromSet, true),
+  'sunglasses must relieve achromatopsia photostress dazzle even with albinism=0',
+);
+const stAchrom = createSimState();
+applyPersona(stAchrom, 'achromatopsia');
+stAchrom.focusing = false;
+stAchrom.focusStrength = 0;
+updateSimState(stAchrom, 0.1);
+assert.equal(stAchrom.mlnOnlyIntensity, 0, 'achromatopsia must not activate MLN jerk drive');
+assert.ok(stAchrom.mlnIntensity > 0.1, 'achromatopsia must drive infantile nystagmus with albinism=0');
 
 const stGlauc = createSimState();
 applyPersona(stGlauc, 'glaucoma');
@@ -1226,6 +1249,11 @@ assert.ok(fragSrc.includes('binocOsBlur') && fragSrc.includes('mix(binocOsBlur, 
 assert.ok(fragSrc.includes('max(isoBlurOS, (isoBlurOD + astBlurOD * 0.55) * (1.0 - domBlocked))'), 'binocular fake non-dominant image must never render sharper than dominant eye');
 assert.ok(fragSrc.includes('smoothstep(0.010, 0.022, isoBlurUV)'), 'heavyBlurMix must start >= 0.010 UV so VOS 0.15 and OTC readers never get swallowed by +13 D tBlurOD fog');
 assert.ok(fragSrc.includes('effAccAmp + residualAstigD * 0.5'), 'minus-cylinder astigmatism must include Conoid of Sturm best-focus band');
+assert.ok(fragSrc.includes('fineBlurUV + astBlurUV + motionSmearUV'), 'blurDrive must include astBlurUV so 0.25 D astigmatism is not skipped');
+assert.ok(fragSrc.includes('exp(-2.2 * r * r)') && fragSrc.includes('bokehFlat'), 'sampleOD must use Gaussian weights for intrinsic acuity blur and flat CoC for 3D defocus');
+assert.ok(fragSrc.includes('achromMix') && fragSrc.includes('dazAdd'), 'achromatopsia must keep photostress dazzle and scotopic tint strictly monochrome');
+assert.ok(fragSrc.includes('photoDrive = max(uAlbinism, achromPhoto)'), 'achromatopsia photophobia must decouple from uAlbinism');
+assert.ok(fragSrc.includes('innerLid = mix(innerLid, vec3(dot(innerLid, vec3(0.05, 0.62, 0.33)))'), 'closed eyelids (R) must render monochrome under achromatopsia');
 assert.ok(fragSrc.includes('smoothstep(0.85, 2.20, linLumaOS)'), 'osGlareBreak must trigger only on true HDR lights, not SDR chalk/faces on dark backgrounds');
 assert.ok(fragSrc.includes('domAdv') && fragSrc.includes('nonDomAdv') && fragSrc.includes('samplePlanarVergSlope') && fragSrc.includes('(1.0 - domBlocked) * nonDomOpen'), 'diplopia must use Levelt contour-dominance, 2D planar-vergence foreground step & occlusion-gated overlap confusion');
 assert.ok(!fragSrc.includes('tunnelMask * 0.96'), 'RP dead outer retina must reach full 1.0 blackout so HDR lights never bleed through');

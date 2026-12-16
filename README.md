@@ -1,6 +1,6 @@
 # Vuarbit
 
-Interactive first-person WebGL2 low-vision & optics simulator featuring 13 clinical presets, 5 interactive 3D scenes, customizable corrective lenses, and dynamic daylight-to-night lighting.
+Interactive first-person WebGL2 low-vision & optics simulator featuring 15 clinical presets, 5 interactive 3D scenes, customizable corrective lenses, and dynamic daylight-to-night lighting.
 
 ## Origin
 
@@ -23,7 +23,7 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 - **Ocular Conditions (7, 0–100% linear-HDR calibrated)**:
   - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus, photophobia glare, and wrap-around tinted Rx sunglasses), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
 - **Refraction & Unified Lens Engine**:
-  - `Myopia (-4 D)`, `Astigmatism`, and `Presbyopia` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
+  - `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`, `Deuteranopia`, `Achromatopsia`, and `Low Vision (20/200)` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
 - **Audio, Mobile & Localization**:
   - Web Audio API dual-tone tinnitus synthesizer (`E7` / `C9`) plus procedural paper-flip and CRT-switch foley, touch-device Mobile Observer Mode (touch-drag look + compact action bar), and live `EN` / `IT` / `NL` UI localization.
 

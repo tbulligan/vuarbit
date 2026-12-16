@@ -29,6 +29,7 @@ import {
   applyPersona,
   updateVisualSetting,
   computeAcuityBlurUV,
+  computePhotophobiaDrive,
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
@@ -79,6 +80,7 @@ export {
   applyPersona,
   updateVisualSetting,
   computeAcuityBlurUV,
+  computePhotophobiaDrive,
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
@@ -625,15 +627,15 @@ export function updateSimState(state, dt) {
           if (occlStrain > 0) {
             rate += 0.0065 * occlStrain;
           }
-          // Ocular albinism: steadying infantile nystagmus drains reserve faster during fine near reading & bright photophobia glare (sunglasses relieve glare strain)
-          const albLevel = clamp(s.albinism || 0, 0, 1);
-          if (albLevel > 0.05) {
+          // Photophobia & infantile nystagmus (ocular albinism or complete achromatopsia): steadying drains reserve faster near & in bright glare (sunglasses relieve glare)
+          const photoLevel = computePhotophobiaDrive(s);
+          if (photoLevel > 0.05) {
             if (state.focusDistM > 0 && state.focusDistM < 0.7) {
-              rate += 0.0038 * albLevel;
+              rate += 0.0038 * photoLevel;
             }
             const sunRelief = s.lensProfile === 'sunglasses' && state.glassesOn ? 0.25 : 1.0;
             const glareStrain = smoothstep(0.42, 0.92, state.eyelidLight || 0) * sunRelief;
-            rate += 0.0042 * albLevel * glareStrain;
+            rate += 0.0042 * photoLevel * glareStrain;
           }
           if (isAphakic && !state.glassesOn) {
             rate += 0.0045;
@@ -672,7 +674,7 @@ export function updateSimState(state, dt) {
   const mlnScale = clamp(s.mlnScale ?? 1, 0, 2);
   const mlnDrive = clamp(state.occlusionLevel * 0.95 + unocclDrive * (1 - 0.45 * state.occlusionLevel), 0, 1.15) * mlnScale;
   const albinismDrive =
-    clamp(s.albinism || 0, 0, 1) *
+    computePhotophobiaDrive(s) *
     0.48 *
     (1.0 + 0.30 * postDecomp) *
     (state.eyesClosed ? 0.25 : 1.0) *

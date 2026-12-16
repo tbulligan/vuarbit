@@ -10,7 +10,7 @@
 
 ### P2 — Persona & Visual Settings Menu (`P`)
 - [x] Safe DOM settings drawer (`P` key) separating **Presets** (`Profiles` & `Eye Conditions`) from custom clinical parameters (`Reset`, `Compare (V)`, `Esc` close, pointer-lock gating).
-  - [x] Presets (13): `Vuarbit Frut` (childhood aphakia), `Vuarbit Grant` (adult pseudophakic IOL), `Normal Vision`, `Glaucoma`, `Wet AMD`, `Cataracts`, `Diabetic Retinopathy`, `Retinitis Pigmentosa`, `Ocular Albinism`, `Deuteranopia`, `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`.
+  - [x] Presets (15): `Vuarbit Frut` (childhood aphakia), `Vuarbit Grant` (adult pseudophakic IOL), `Normal Vision`, `Glaucoma`, `Wet AMD`, `Cataracts`, `Diabetic Retinopathy`, `Retinitis Pigmentosa`, `Ocular Albinism`, `Deuteranopia`, `Achromatopsia`, `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`, `Low Vision (20/200)`.
   - [x] Unified lens & refractive engine with customizable frames (`Auto` / shape & color): `Aphakic Bifocal`, `Pseudophakic IOL` (3-glasses cycle), `Single-Vision`, `Bifocal` D-segment, `Progressive`, `None`; depth-accurate Myopia/Presbyopia vergence CoC, directional Astigmatism + axis, `VOD`/`VOS` MAR acuity with Snellen readouts, dominant eye (`OD`/`OS`), diplopia H/V, nystagmus, phosphenes, floaters, tinnitus.
   - [x] Linear-HDR clinical conditions (0–100% calibrated through end-stage): Crabb (2013) glaucoma, retinal-locked Wet AMD, cataracts, Diabetic Retinopathy, Retinitis Pigmentosa, ocular albinism, Machado (2009) CVD (`Protan`/`Deutan`/`Tritan`/`Achromatopsia`).
   - [x] Environment lighting presets: Time of Day (`T`: Sunny / Overcast / Dusk / Night) + Lights (`L`: ON / OFF) driving RP nyctalopia, pupil-dilated DoF/CoC & HOA streaks, mesopic contrast loss, albinism/cataract glare, and scotopic rod shift.

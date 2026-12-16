@@ -9,6 +9,7 @@ import {
 import {
   createDefaultVisualSettings,
   computeAcuityBlurUV,
+  computePhotophobiaDrive,
   computeAdaptedExposure,
   stepRetinalAdaptation,
   computeTransientAdaptationGain,
@@ -334,10 +335,11 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
           );
     let effVelDegS = mln.velDegS * freqScale;
 
-    // Continuous ~3.8 Hz infantile horizontal pendular/jerk nystagmus for ocular albinism (independent of MLN; Focus steadies at fatigue cost)
-    if (!isNormal && albinism > 0.005) {
+    // Continuous ~3.8 Hz infantile horizontal pendular/jerk nystagmus for ocular albinism & achromatopsia (independent of MLN; Focus steadies at fatigue cost)
+    const photoDrive = computePhotophobiaDrive(s);
+    if (!isNormal && photoDrive > 0.005) {
       const albAmp =
-        albinism *
+        photoDrive *
         1.45 *
         (1.0 + 0.30 * decomp) *
         (1.0 - 0.55 * (state.focusStrength || 0)) *

@@ -192,6 +192,20 @@ export function computeAdaptedExposure(ambientLight) {
 }
 
 /**
+ * Effective photophobia / infantile-nystagmus drive (0..1) from ocular albinism
+ * or rod-only achromatopsia (complete achromatopsia drives 0.35 without coupling
+ * to the Ocular Albinism slider).
+ */
+export function computePhotophobiaDrive(settings) {
+  if (!settings || typeof settings !== 'object') return 0;
+  const alb = clamp(Number.isFinite(settings.albinism) ? settings.albinism : 0, 0, 1);
+  const achrom = settings.cvdType === 'achromatopsia'
+    ? clamp(Number.isFinite(settings.cvdSeverity) ? settings.cvdSeverity : 0, 0, 1) * 0.35
+    : 0;
+  return Math.max(alb, achrom);
+}
+
+/**
  * Logarithmic (Weber-Fechner) retinal adaptation step between current adaptation state and live luminance.
  * Accepts either a numeric Retinitis Pigmentosa severity (0..1) or a clinical condition descriptor:
  * - Dark adaptation slowed by rod/RPE/inner-retinal disease: RP (3.5x), Wet AMD (1.85x), DR (1.6x), Glaucoma (1.4x).
@@ -217,7 +231,7 @@ export function stepRetinalAdaptation(adaptedAmbient, liveAmbient, dt, condition
     amd = clamp(Number.isFinite(conditions.amd) ? conditions.amd : 0, 0, 1);
     dr = clamp(Number.isFinite(conditions.diabeticRetinopathy) ? conditions.diabeticRetinopathy : 0, 0, 1);
     glaucoma = clamp(Number.isFinite(conditions.glaucoma) ? conditions.glaucoma : 0, 0, 1);
-    albinism = clamp(Number.isFinite(conditions.albinism) ? conditions.albinism : 0, 0, 1);
+    albinism = computePhotophobiaDrive(conditions);
     if (conditions.sunglassesOn !== undefined) shaded = Boolean(conditions.sunglassesOn);
   }
 
@@ -238,7 +252,7 @@ export function computeDazzleFactor(transientGain, settings = null, sunglassesOn
   const gain = Number.isFinite(transientGain) ? transientGain : 1.0;
   const base = clamp((gain - 1.0) / 0.95, 0.0, 1.0);
   if (base <= 0) return 0;
-  const alb = clamp(Number.isFinite(settings?.albinism) ? settings.albinism : 0, 0, 1);
+  const alb = computePhotophobiaDrive(settings);
   const cat = clamp(Number.isFinite(settings?.cataract) ? settings.cataract : 0, 0, 1);
   const aphakic = (settings?.aphakia || 0) > 0.5 ? 1 : 0;
   const effAlb = alb * (sunglassesOn ? 0.22 : 1.0);
@@ -540,8 +554,6 @@ export const PERSONAS = Object.freeze([
     description: 'Retinal-locked Amsler metamorphopsia (wavy straight lines) and central macular scotoma.',
     settings: Object.freeze(sanitizeVisualSettings({
       ...EMMETROPIC_BASE,
-      vodAcuity: 0.80,
-      vosAcuity: 0.75,
       floaters: 0.20,
       amd: 0.65,
     })),
@@ -625,6 +637,22 @@ export const PERSONAS = Object.freeze([
     })),
   }),
   Object.freeze({
+    id: 'achromatopsia',
+    group: 'refraction',
+    defaultGlassesOn: true,
+    name: 'Achromatopsia (Rod Monochromacy)',
+    shortName: 'Achromatopsia',
+    description: 'Complete cone absence: monochrome Purkinje rod vision (reds darken), ~20/133 acuity, bright-light photophobia, and mild infantile nystagmus. Starts with tinted sunglasses; press Z to remove.',
+    settings: Object.freeze(sanitizeVisualSettings({
+      ...EMMETROPIC_BASE,
+      lensProfile: 'sunglasses',
+      vodAcuity: 0.15,
+      vosAcuity: 0.15,
+      cvdType: 'achromatopsia',
+      cvdSeverity: 1.0,
+    })),
+  }),
+  Object.freeze({
     id: 'myopia',
     group: 'refraction',
     defaultGlassesOn: false,
@@ -668,6 +696,19 @@ export const PERSONAS = Object.freeze([
       lensPowerD: 0.0,
       nearAddD: 2.5,
       presbyopiaD: 3.0,
+    })),
+  }),
+  Object.freeze({
+    id: 'low_vision',
+    group: 'refraction',
+    defaultGlassesOn: false,
+    name: 'Low Vision (20/200)',
+    shortName: 'Low Vision 20/200',
+    description: 'Severe reduced visual acuity at the 20/200 (0.10) clinical threshold with full visual field and normal color perception.',
+    settings: Object.freeze(sanitizeVisualSettings({
+      ...EMMETROPIC_BASE,
+      vodAcuity: 0.10,
+      vosAcuity: 0.10,
     })),
   }),
 ]);
@@ -906,7 +947,7 @@ export function hasSuppressionMechanics(settings) {
   return (
     (s.aphakia || 0) > 0.5 ||
     (s.mlnScale || 0) > 0.005 ||
-    (s.albinism || 0) > 0.005 ||
+    computePhotophobiaDrive(s) > 0.005 ||
     Math.abs(s.diplopiaH || 0) >= 0.01 ||
     Math.abs(s.diplopiaV || 0) >= 0.01
   );
