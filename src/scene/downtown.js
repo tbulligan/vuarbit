@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TIME_OF_DAY_PRESETS } from '../state.js';
 import { createPersonAssets, createStylizedPerson } from './classmates.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
@@ -8,6 +7,8 @@ import {
   createEyeOcclusionTracker,
   createGlowHaloTexture,
   createLicensePlateTexture,
+  createRoomEnv,
+  createStarField,
   createWetStreakTexture,
   disposeScene,
 } from './scene_utils.js';
@@ -58,7 +59,7 @@ import {
   paintCastleVistaCanvas,
 } from './downtown_assets.js';
 
-// shortcut: procedural 1994 Udine portici/shelter/vehicles + static baked shadows with contact quads under moving traffic (no glTF/SSR)
+// shortcut: procedural 1994 downtown portici/shelter/vehicles + static baked shadows with contact quads under moving traffic (no glTF/SSR)
 
 function buildParkedOrTrafficCar({
   bodyColor,
@@ -555,18 +556,14 @@ function buildPlaneTree(trunkGeo, branchGeo, lobeGeo, trunkMat, leafMats) {
 }
 
 /**
- * Fourth Scene (P8): Walkable 1994 Downtown & Bus Stop (Piazza Primo Maggio, Udine).
+ * Fourth Scene (P8): Walkable 1994 Downtown & Bus Stop.
  */
-export function createDowntownUdineScene(renderer) {
+export function createDowntownScene(renderer = null) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#cedde9');
   scene.fog = new THREE.Fog('#cedde9', 52, 138);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.05);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.28;
-  pmrem.dispose();
+  const envRT = createRoomEnv(scene, renderer, 0.28, 0.05);
 
   // Dynamic sky dome
   const skyCanvas = document.createElement('canvas');
@@ -591,6 +588,7 @@ export function createDowntownUdineScene(renderer) {
     new THREE.SphereGeometry(126, 20, 14),
     new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
+  skyDome.renderOrder = -3;
   scene.add(skyDome);
 
   // HDR sun disk
@@ -604,7 +602,7 @@ export function createDowntownUdineScene(renderer) {
   const sunDisk = new THREE.Mesh(new THREE.SphereGeometry(4.0, 16, 12), sunDiskMat);
   scene.add(sunDisk);
 
-  // Grounded Castello di Udine & Colle del Castello distant hill panorama (+X West backdrop)
+  // Grounded hilltop castle distant panorama (+X West backdrop)
   const castleCanvas = document.createElement('canvas');
   castleCanvas.width = 1024;
   castleCanvas.height = 320;
@@ -621,6 +619,21 @@ export function createDowntownUdineScene(renderer) {
   castleBackdrop.rotation.y = -Math.PI * 0.5;
   castleBackdrop.position.set(74, 15.2, -6);
   scene.add(castleBackdrop);
+
+  // Sparse dimmer high-altitude stars fitting downtown urban skyglow (r=116 stays inside skyDome=126 & farClip=140 everywhere in walkable bounds)
+  const starField = createStarField({
+    count: 75,
+    radius: 116,
+    azCenter: 0,
+    azSpan: Math.PI * 2,
+    minEl: 0.34,
+    maxEl: 1.32,
+    size: 1.5,
+    opacity: 0.42,
+    seed: 19941008,
+    renderOrder: -2,
+  });
+  scene.add(starField);
 
   // Lighting rig
   const hemiLight = new THREE.HemisphereLight('#d9eaff', '#8e8475', 0.72);
@@ -642,11 +655,16 @@ export function createDowntownUdineScene(renderer) {
 
   const shelterPool = new THREE.PointLight('#ffbf6a', 0, 26, 1.5);
   shelterPool.position.set(-0.2, 5.4, 0.2);
+  // Twin soft warm streetlamp-to-arcade fill lights along walkable portici (Z=-9.5 crosswalk end & Z=+2.5 shelter end) so closed shops never crush to #000
+  const porticoBounceNorth = new THREE.PointLight('#ffbd70', 0, 18, 1.2);
+  porticoBounceNorth.position.set(-3.8, 3.2, -9.5);
+  const porticoBounceSouth = new THREE.PointLight('#ffbd70', 0, 18, 1.2);
+  porticoBounceSouth.position.set(-3.8, 3.2, 2.5);
   // Downward hooded streetlamp SpotLight focuses sodium-vapor pool onto zebra crosswalk & asphalt instead of upper walls
   const crosswalkPool = new THREE.SpotLight('#ffbf6a', 0, 24, Math.PI * 0.44, 0.80, 1.4);
   crosswalkPool.position.set(3.5, 5.6, -10.8);
   crosswalkPool.target.position.set(3.5, 0.0, -10.8);
-  scene.add(shelterPool, crosswalkPool, crosswalkPool.target);
+  scene.add(shelterPool, porticoBounceNorth, porticoBounceSouth, crosswalkPool, crosswalkPool.target);
 
   // Procedural textures (repeat counts scaled cleanly to 196 m road/sidewalk length)
   const sidewalkTex = createPiasentinaSidewalkTexture();
@@ -717,10 +735,12 @@ export function createDowntownUdineScene(renderer) {
   });
 
   // Ground: 2-lane roadway + recessed asphalt parallel-parking bay (X in [7.0, 9.1]) + sidewalks & crosswalk bulb-out
+  // Zero envMapIntensity prevents RoomEnvironment softboxes from casting fake reflections on wet night asphalt
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
     roughness: 0.84,
     metalness: 0.04,
+    envMapIntensity: 0.0,
   });
   const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WEST_CURB_X - ROAD_EAST_CURB_X, 196), roadMat);
   roadMesh.rotation.x = -Math.PI * 0.5;
@@ -728,8 +748,8 @@ export function createDowntownUdineScene(renderer) {
   roadMesh.receiveShadow = true;
   scene.add(roadMesh);
 
-  // Dedicated asphalt apron for West Giardin Grande parallel-parking bay (no cars on sidewalk!)
-  const bayMat = new THREE.MeshStandardMaterial({ color: '#33363c', roughness: 0.86, metalness: 0.04 });
+  // Dedicated asphalt apron for West promenade parallel-parking bay (no cars on sidewalk!)
+  const bayMat = new THREE.MeshStandardMaterial({ color: '#33363c', roughness: 0.86, metalness: 0.04, envMapIntensity: 0.0 });
   const bayApron = new THREE.Mesh(new THREE.PlaneGeometry(WEST_BAY_CURB_X - ROAD_WEST_CURB_X + 0.1, 196), bayMat);
   bayApron.rotation.x = -Math.PI * 0.5;
   bayApron.position.set((ROAD_WEST_CURB_X + WEST_BAY_CURB_X) * 0.5, -0.002, 0);
@@ -845,7 +865,7 @@ export function createDowntownUdineScene(renderer) {
 
   const colliders = [];
 
-  // Authentic 3D Udinese Portici Arcade + 7 unique 1994 shopfronts (recessed shop wall X = -5.0, stone piers X = -3.45)
+  // Authentic 3D downtown Portici Arcade + 7 unique 1994 shopfronts (recessed shop wall X = -5.0, stone piers X = -3.45)
   const shopKinds = [
     { z: -24, kind: 'libreria', wall: '#d6b489', shutter: '#355644' },
     { z: -16, kind: 'edicola', wall: '#cc9d7c', shutter: '#4d3a2c' },
@@ -1408,7 +1428,7 @@ export function createDowntownUdineScene(renderer) {
     });
   }
 
-  // Warm sodium Udine streetlights spaced clear of the shelter bench (Z = -26, -13, +6.5, +20) with solid pole colliders!
+  // Warm sodium downtown streetlights spaced clear of the shelter bench (Z = -26, -13, +6.5, +20) with solid pole colliders!
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: '#394046', roughness: 0.58, metalness: 0.55 });
   const streetLampMat = new THREE.MeshStandardMaterial({
     color: '#ffe8c2',
@@ -1664,6 +1684,7 @@ export function createDowntownUdineScene(renderer) {
     castleTex.needsUpdate = true;
 
     sunDisk.visible = currentLight.sunVisible;
+    starField.visible = todId === 'night';
     sunDisk.position.set(currentLight.sunPos[0], currentLight.sunPos[1], currentLight.sunPos[2]);
     sunDiskMat.emissiveIntensity = currentLight.sunEmissive;
 
@@ -1678,11 +1699,22 @@ export function createDowntownUdineScene(renderer) {
       Math.max(9.0, currentLight.sunPos[1]),
       currentLight.sunPos[2] * 0.65
     );
-    renderer.shadowMap.needsUpdate = true;
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    if (scene.environment) {
+      scene.environmentIntensity = (todId === 'night' ? 0.015 : 0.02) + todPreset.outdoorLux * 0.26;
+    }
 
+    // Municipal bus shelter stays warmly lit all night even when private shops close (slight drop reflects lost shop spill)
     shelterPool.intensity = currentLight.shopsOn
       ? currentLight.streetlightPoolIntensity
-      : currentLight.streetlightPoolIntensity * 0.42;
+      : currentLight.streetlightPoolIntensity * 0.78;
+    const porticoFill = currentLight.streetlightsOn
+      ? currentLight.shopsOn
+        ? 2.2
+        : 1.25
+      : 0.0;
+    porticoBounceNorth.intensity = porticoFill;
+    porticoBounceSouth.intensity = porticoFill;
     crosswalkPool.intensity = currentLight.streetlightPoolIntensity * 2.4;
 
     roadMat.roughness = currentLight.roadRoughness;
@@ -1710,14 +1742,25 @@ export function createDowntownUdineScene(renderer) {
     busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : currentLight.tod === 'overcast' ? 0.08 : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
-    porticoLampMat.emissiveIntensity = currentLight.shopsOn ? 4.2 : currentLight.tod === 'overcast' ? 0.5 : 0.0;
-    shelterLampMat.emissiveIntensity = currentLight.shopsOn ? 3.8 : currentLight.tod === 'overcast' ? 0.45 : 0.0;
-    // Recessed portico shopfronts sit in shadow behind piers: darken unlit shop glass when closed so unshadowed street pools don't light them
+    porticoLampMat.emissiveIntensity = currentLight.shopsOn
+      ? 4.2
+      : currentLight.streetlightsOn
+        ? 0.45
+        : currentLight.tod === 'overcast'
+          ? 0.5
+          : 0.0;
+    // Municipal bus shelter canopy light remains ON alongside streetlights when shops close
+    shelterLampMat.emissiveIntensity = currentLight.streetlightsOn
+      ? 3.8
+      : currentLight.tod === 'overcast'
+        ? 0.45
+        : 0.0;
+    // Recessed portico shopfronts dim noticeably when closed while staying softly legible under arcade night bounce
     const closedShopTint =
       !currentLight.shopsOn && currentLight.tod === 'night'
-        ? '#3c4048'
+        ? '#6c727c'
         : !currentLight.shopsOn && currentLight.tod === 'dusk'
-          ? '#6e6c74'
+          ? '#8c8e96'
           : '#ffffff';
     for (const sm of shopGlowMats) {
       sm.emissiveIntensity = currentLight.shopWindowEmissive;

@@ -1,5 +1,5 @@
 /**
- * Pure simulation math for P8 Downtown Udine & Bus Stop (Piazza Primo Maggio, 1990s):
+ * Pure simulation math for P8 Downtown & Bus Stop (1990s Italian town street):
  * Italian right-hand traffic, traffic/pedestrian signal state machine, urban bus kinematics,
  * curb ground elevation, crosswalk yielding, and day/dusk/night urban lighting.
  * Zero DOM or Three.js dependencies so Node unit tests verify directly.
@@ -11,7 +11,7 @@ export const CURB_HEIGHT_M = 0.14;
 // Right-hand coordinate layout facing -Z (South along Piazza I Maggio east portici):
 // Left (-X): East portici & bus shelter sidewalk (X <= 0.0)
 // Middle:    2-lane street (X in (0.0, 7.0)); near lane X = +1.85 (+Z north), far lane X = +5.15 (-Z south)
-// Right (+X): Giardin Grande promenade (X >= 7.0) & Castello di Udine hill vista
+// Right (+X): promenade (X >= 7.0) & hilltop castle vista
 export const ROAD_EAST_CURB_X = 0.0;
 export const ROAD_WEST_CURB_X = 7.0;
 export const WEST_BAY_CURB_X = 9.1; // Recessed asphalt parallel-parking bay (X in [7.0, 9.1]) outside crosswalk bulb-out
@@ -41,8 +41,8 @@ export const TRAFFIC_LOOP_MAX_Z = 60.0;
 
 export const SIGNAL_CYCLE_SEC = 36.0;
 
-// Authentic 1990s Udine ATM urban lines serving Piazza Primo Maggio (clinically confusable digits: 1/7, 3/8/9)
-export const UDINE_BUS_ROUTES = Object.freeze([
+// Authentic 1990s urban bus lines (clinically confusable digits: 1/7, 3/8/9)
+export const DOWNTOWN_BUS_ROUTES = Object.freeze([
   Object.freeze({ line: '1', dest: 'STAZIONE FS', via: 'P.ZA I MAGGIO · CHIAVRIS', freqMin: 12 }),
   Object.freeze({ line: '3', dest: 'PADERNO', via: 'P.ZA I MAGGIO · BASALDELLA', freqMin: 15 }),
   Object.freeze({ line: '7', dest: 'GODIA', via: 'V.LE VAT · P.ZA I MAGGIO', freqMin: 20 }),
@@ -125,7 +125,7 @@ export function createBusState(startZ = -32.0, routeIndex = 0) {
     dwellTimer: 0,
     doorOpen: 0,
     brakeLightOn: false,
-    routeIndex: ((routeIndex % UDINE_BUS_ROUTES.length) + UDINE_BUS_ROUTES.length) % UDINE_BUS_ROUTES.length,
+    routeIndex: ((routeIndex % DOWNTOWN_BUS_ROUTES.length) + DOWNTOWN_BUS_ROUTES.length) % DOWNTOWN_BUS_ROUTES.length,
   };
 }
 
@@ -251,7 +251,7 @@ export function stepBusKinematics(
     bus.state = 'approaching';
     bus.dwellTimer = 0;
     bus.doorOpen = 0;
-    bus.routeIndex = (bus.routeIndex + 1) % UDINE_BUS_ROUTES.length;
+    bus.routeIndex = (bus.routeIndex + 1) % DOWNTOWN_BUS_ROUTES.length;
   }
 
   return bus;
@@ -507,11 +507,11 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       streetlightPoolIntensity: 11.0,
       shopWindowEmissive: shopsOn ? 0.78 : 0.0,
       pharmacyEmissive: 5.0,
-      timetableEmissive: shopsOn ? 1.25 : 0.0,
+      timetableEmissive: 1.25,
     };
   }
 
-  // Night: municipal Udine sodium streetlights stay ON; L toggles shopfronts, porticoes & shelter lights (evening vs late night)
+  // Night: municipal sodium streetlights & bus shelter stay ON; L toggles shopfronts & portico displays (evening vs late night)
   return {
     tod: 'night',
     streetlightsOn: streetOn,
@@ -526,7 +526,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     sunPos: [48.0, 22.0, -24.0],
     sunEmissive: 0.0,
     sunInt: 0.12,
-    hemiInt: shopsOn ? 0.14 : 0.085,
+    hemiInt: shopsOn ? 0.14 : 0.095,
     roadRoughness: 0.24,
     roadMetalness: 0.22,
     wetness: 0.78,
@@ -539,6 +539,6 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     streetlightPoolIntensity: 15.5,
     shopWindowEmissive: shopsOn ? 1.05 : 0.0,
     pharmacyEmissive: 6.2,
-    timetableEmissive: shopsOn ? 1.65 : 0.0,
+    timetableEmissive: 1.65,
   };
 }

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { makeCanvasTexture } from './scene_utils.js';
-import { UDINE_BUS_ROUTES } from './downtown_math.js';
+import { DOWNTOWN_BUS_ROUTES } from './downtown_math.js';
 
 /**
- * Procedural CanvasTextures for P8 Downtown Udine (Piazza Primo Maggio, 1990s).
+ * Procedural CanvasTextures for P8 Downtown & Bus Stop (1990s Italian street).
  * 100% deterministic, CSP-safe, zero external image/font fetches.
  */
 
@@ -105,7 +105,7 @@ export function createUrbanAsphaltTexture() {
 }
 
 /**
- * Compact 1994 ATM Udine printed paper timetable sheet (mounted in a slim 0.30 x 0.42 m plexiglass frame).
+ * Compact 1994 downtown ATM printed paper timetable sheet (mounted in a slim 0.30 x 0.42 m plexiglass frame).
  * Realistic small tabular print (~2.5-3.5 mm digits) requiring 0.20-0.35 m close-up focus.
  */
 export function createTimetableTexture() {
@@ -118,7 +118,7 @@ export function createTimetableTexture() {
     ctx.lineWidth = 6;
     ctx.strokeRect(10, 10, w - 20, h - 20);
 
-    // Compact 1994 ATM Udine top header
+    // Compact 1994 downtown ATM top header
     ctx.fillStyle = '#183d73';
     ctx.fillRect(22, 22, w - 44, 108);
     ctx.fillStyle = '#de6614';
@@ -143,8 +143,8 @@ export function createTimetableTexture() {
 
     let y = 154;
     const rowH = 196;
-    for (let i = 0; i < UDINE_BUS_ROUTES.length; i += 1) {
-      const route = UDINE_BUS_ROUTES[i];
+    for (let i = 0; i < DOWNTOWN_BUS_ROUTES.length; i += 1) {
+      const route = DOWNTOWN_BUS_ROUTES[i];
       ctx.fillStyle = i % 2 === 0 ? '#faf7ef' : '#eae5d8';
       ctx.fillRect(24, y, w - 48, rowH - 10);
       ctx.strokeStyle = '#bcb5a4';
@@ -307,7 +307,7 @@ export function createPocketTimetableTexture() {
  * Pre-baked warm-amber flip-dot / illuminated route matrix textures calibrated to authentic 1994 proportions.
  */
 export function createBusRouteDisplayTextures() {
-  return UDINE_BUS_ROUTES.map((route) =>
+  return DOWNTOWN_BUS_ROUTES.map((route) =>
     makeCanvasTexture(512, 128, (ctx, w, h) => {
       ctx.fillStyle = '#0d0e11';
       ctx.fillRect(0, 0, w, h);
@@ -944,7 +944,7 @@ export function createPalazzoUpperTexture(baseHex, shutterHex) {
 }
 
 /**
- * Paint distant Castello di Udine firmly grounded atop the wooded Colle del Castello,
+ * Paint distant hilltop castle firmly grounded atop wooded hill,
  * with feathered horizontal alpha edges so the hillside blends seamlessly into sky & fog.
  */
 export function paintCastleVistaCanvas(ctx, w, h, light) {
@@ -1019,7 +1019,7 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   ctx.fillStyle = winGlow;
   ctx.fillRect(tx + 5, ty - 64, 9, 13);
 
-  // Broad wooded Colle del Castello mound rising organically out of flat Udine plain (tapers flush to y=h on both sides)
+  // Broad wooded castle hill rising organically out of plain (tapers flush to y=h on both sides)
   ctx.fillStyle = hillNear;
   ctx.beginPath();
   ctx.moveTo(w * 0.08, h);
