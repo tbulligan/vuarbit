@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { computeAmbientLight } from '../personas.js';
 import { paintMountainHorizonCanvas } from './car_assets.js';
 import {
@@ -40,6 +39,8 @@ import { createPlayerShadowCaster } from './player_shadow.js';
 import {
   NO_RAYCAST,
   createEyeOcclusionTracker,
+  createRoomEnv,
+  createStarField,
   disposeScene,
 } from './scene_utils.js';
 
@@ -135,14 +136,7 @@ export function createComputerScene(renderer) {
   scene.background = new THREE.Color('#9ec4ea');
   scene.fog = new THREE.Fog('#c8def2', 26, 168);
 
-  let envRT = null;
-  if (renderer) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.26;
-    pmrem.dispose();
-  }
+  let envRT = createRoomEnv(scene, renderer, 0.26, 0.04);
 
   const focusTargets = [];
   const addFocusMesh = (obj) => {
@@ -1243,34 +1237,15 @@ export function createComputerScene(renderer) {
   scene.add(skySphere);
 
   // Crisp 1-2px pinpoint stars across the -X western/northern sky outside the left window
-  const starCount = 120;
-  const starPositions = new Float32Array(starCount * 3);
-  let starSeed = 19941122;
-  const nextStarRand = () => {
-    starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
-    return starSeed / 4294967296;
-  };
-  for (let i = 0; i < starCount; i += 1) {
-    const az = Math.PI + (nextStarRand() - 0.5) * Math.PI * 1.15;
-    const el = 0.16 + nextStarRand() * 1.05;
-    const r = 136;
-    starPositions[i * 3] = Math.cos(el) * Math.cos(az) * r;
-    starPositions[i * 3 + 1] = Math.sin(el) * r;
-    starPositions[i * 3 + 2] = Math.cos(el) * Math.sin(az) * r;
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-  const starMat = new THREE.PointsMaterial({
-    color: '#e6efff',
-    size: 1.8,
-    sizeAttenuation: false,
-    transparent: true,
-    opacity: 0.85,
-    fog: false,
+  const starField = createStarField({
+    count: 120,
+    radius: 136,
+    azCenter: Math.PI,
+    azSpan: Math.PI * 1.15,
+    minEl: 0.16,
+    maxEl: 1.21,
+    seed: 19941122,
   });
-  const starField = new THREE.Points(starGeo, starMat);
-  starField.visible = false;
-  starField.raycast = NO_RAYCAST;
   scene.add(starField);
 
   // High-resolution smooth Prealps panoramic horizon centered on -X; y_bot=-11 places fog skirt right at STREET_Y=-7.2
@@ -1596,6 +1571,7 @@ export function createComputerScene(renderer) {
     defaultMode: 'seated',
     canStand: true,
     farClip: COMPUTER_FAR_CLIP,
+    seatMaxYaw: Math.PI,
     seatPanBounds,
     seatLeanRange,
     bounds,
