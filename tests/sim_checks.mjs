@@ -73,6 +73,8 @@ import {
   CAR_FAR_CLIP,
   FRIULI_ROUTE_SIGNS,
   ONCOMING_CLOSING_SPEED_MPS,
+  ONCOMING_MIN_GAP_M,
+  ONCOMING_SPAWN_Z,
   ROAD_LOOP_LEN_M,
   ROAD_Z_MIN,
   ROAD_Z_MAX,
@@ -81,7 +83,9 @@ import {
   computeRoadLighting,
   computeRoadRelativeOffset,
   computeSteeringWheelAngle,
+  createOncomingTrafficState,
   roadGlobalCurvatureX,
+  stepOncomingTraffic,
   wrapLoopZ,
 } from '../src/scene/car_math.js';
 import {
@@ -123,7 +127,7 @@ import {
   ROAD_EAST_CURB_X,
   ROAD_WEST_CURB_X,
   SIGNAL_CYCLE_SEC,
-  UDINE_BUS_ROUTES,
+  DOWNTOWN_BUS_ROUTES,
   computeDowntownLighting,
   computeTrafficSignalState,
   createBusState,
@@ -1235,7 +1239,7 @@ assert.ok(carSceneSrc.includes('normalBias'), 'car sunLight shadow must set norm
 assert.ok(carSceneSrc.includes('sunTarget') && carSceneSrc.includes('horizonPivot.updateMatrixWorld(true)'), 'car sunLight must target ahead of car and sync horizon matrix before reading sun direction');
 assert.ok(carSceneSrc.includes('computeEmbankmentY') && carSceneSrc.includes('worldDirty'), 'car scene must align roadside props to embankment slope and skip ribbon updates while paused');
 assert.ok(carSceneSrc.includes('dashBounceLight') && carSceneSrc.includes('cabinSweepColor') && !carSceneSrc.includes('streetLampMat'), 'car scene must provide night cabin fill + dynamic headlight/house sweep without highway streetlights');
-const downtownSceneSrc = fs.readFileSync(new URL('../src/scene/downtown_udine.js', import.meta.url), 'utf8');
+const downtownSceneSrc = fs.readFileSync(new URL('../src/scene/downtown.js', import.meta.url), 'utf8');
 assert.ok(downtownSceneSrc.includes('closedShopTint') && downtownSceneSrc.includes('sm.color.set(closedShopTint)'), 'Bus Stop must darken recessed portico shopfronts when Shop & Shelter Lights are OFF at dusk/night');
 assert.ok(fragSrc.includes('float opticalDefocusBlur = refBlur') && fragSrc.includes('isIol > 0.5 ? (minFocusD + residualAstigD * 0.25)'), 'shader must keep healthy DoF bokeh out of lowAcuityDrop and lock monofocal IOL to fixed Conoid midpoint');
 assert.ok(fragSrc.includes('clamp(uAccomVerg, 0.0, 7.5)') && fragSrc.includes('normDefocusD * 0.0052 * pupilNorm'), 'Compare (V) DoF must match Normal Vision blur scale & near-point clamp');
@@ -1518,7 +1522,54 @@ assert.equal(roadNightOn.streetlightEmissive, 0);
 assert.equal(roadNightOff.streetlightsOn, false);
 assert.equal(roadNightOff.streetlightEmissive, 0);
 assert.ok(roadNightOff.ownBeamIntensity > 5, 'own car headlights stay ON at night on unlit rural road');
+assert.ok(
+  roadSunny.ownBeamPoolOpacity === 0 &&
+    roadOvercast.ownBeamPoolOpacity > 0 &&
+    roadDuskOn.ownBeamPoolOpacity > roadOvercast.ownBeamPoolOpacity &&
+    roadNightOn.ownBeamPoolOpacity > roadDuskOn.ownBeamPoolOpacity,
+  'own headlight ground pool opacity must scale monotonically from sunny (0) through night'
+);
 assert.ok(roadOvercast.wetness > 0 && roadDuskOn.wetness > roadOvercast.wetness);
+
+// Verify irregular non-metronomic oncoming traffic scheduler (safe headway + clusters + dark lulls)
+{
+  let seed = 424242;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const slots = createOncomingTrafficState(4, detRng, 8);
+  const passTimes = [];
+  let simT = 0;
+  for (let i = 0; i < 6000; i += 1) {
+    const prevZ = slots.map((s) => s.relZ);
+    simT += 0.1;
+    stepOncomingTraffic(slots, 0.1, detRng, 8);
+    const sorted = slots.map((s) => s.relZ).sort((a, b) => b - a);
+    for (let k = 1; k < sorted.length; k += 1) {
+      assert.ok(
+        sorted[k - 1] - sorted[k] >= ONCOMING_MIN_GAP_M - 1e-6,
+        `oncoming cars must never clip inside min gap (${(sorted[k - 1] - sorted[k]).toFixed(2)} m)`
+      );
+    }
+    for (let j = 0; j < slots.length; j += 1) {
+      if (prevZ[j] < 0 && slots[j].relZ >= 0) passTimes.push(simT);
+      if (slots[j].respawned) {
+        assert.ok(slots[j].relZ <= ONCOMING_SPAWN_Z, `respawned oncoming car must start behind fog, got ${slots[j].relZ}`);
+      }
+    }
+  }
+  assert.ok(passTimes.length >= 80, `expected >=80 oncoming passes over 600 s, got ${passTimes.length}`);
+  const gaps = [];
+  for (let i = 1; i < passTimes.length; i += 1) gaps.push(passTimes[i] - passTimes[i - 1]);
+  const minGap = Math.min(...gaps);
+  const maxGap = Math.max(...gaps);
+  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  const stdGap = Math.sqrt(gaps.reduce((a, g) => a + (g - meanGap) * (g - meanGap), 0) / gaps.length);
+  assert.ok(minGap < 1.8 && maxGap > 5.0 && stdGap / meanGap > 0.45,
+    `oncoming passes must vary naturally (min=${minGap.toFixed(2)}s, max=${maxGap.toFixed(2)}s, cv=${(stdGap / meanGap).toFixed(2)})`
+  );
+}
 
 // Verify GLSL optics fixes: unwarped outside rim, decoupled eye aphakia, accommodative DoF, PAL progression, rimless bridge, half-eye readers, mature cataract LP, diegetic tired eyelids, MLN 200% range
 assert.ok(!fragSrc.includes('vec2 uvOutside'), 'aphakic outside-rim view must use unwarped vUv (no synthetic radial stretch)');
@@ -1696,14 +1747,19 @@ assert.ok(fragSrc.includes('slitAspect') && fragSrc.includes('nearReflex') && fr
 const comicBookSrc = fs.readFileSync(new URL('../src/scene/comic_book.js', import.meta.url), 'utf8');
 assert.ok(carSceneSrc.includes('worldBounds') && carSceneSrc.includes('heldSwayFn') && carSceneSrc.includes('seatAnchorPos'), 'Car Passenger must anchor held comic to seatPose with cabin worldBounds and road sway');
 assert.ok(sceneUtilsSrc.includes('worldBounds') && sceneUtilsSrc.includes('grabStartPos') && sceneUtilsSrc.includes('droppingEntry'), 'scene_utils must clamp worldBounds and smoothly animate grab/drop transitions');
-assert.ok(comicBookSrc.includes('flipLeafPivot') && comicBookSrc.includes('pendingAudioCue'), 'comic_book must animate a 3D hinged turning leaf and trigger paper-flip audio cue');
+assert.ok(
+  comicBookSrc.includes('flipLeafPivot') &&
+    comicBookSrc.includes('createBookletFlipController') &&
+    sceneUtilsSrc.includes('pendingAudioCue'),
+  'comic_book must animate a 3D hinged turning leaf via shared booklet controller and trigger paper-flip audio cue'
+);
 assert.ok(audioSrc.includes('playPaperFlip') && audioSrc.includes('pendingAudioCue'), 'audio.js must synthesize procedural paper-flip foley on cue');
 assert.ok(!examSceneSrc.includes('anchorToHead: false'), 'Exam Room clinical near cards must stay head-anchored for exact OD/bifocal/Amsler foveal alignment');
 assert.equal(createSimState().pendingAudioCue, null);
 
-// 16. Validate P8 Downtown Udine (Piazza Primo Maggio) math, signals, bus/traffic/pedestrians, curb, lighting & privacy
-assert.ok(DOWNTOWN_FAR_CLIP >= 120, 'downtown Udine outdoor scene must extend far clip past indoor 30m');
-assert.equal(UDINE_BUS_ROUTES.length, 6, 'Piazza Primo Maggio must serve 6 authentic Udine urban routes');
+// 16. Validate P8 Downtown & Bus Stop math, signals, bus/traffic/pedestrians, curb, lighting & privacy
+assert.ok(DOWNTOWN_FAR_CLIP >= 120, 'downtown outdoor scene must extend far clip past indoor 30m');
+assert.equal(DOWNTOWN_BUS_ROUTES.length, 6, 'downtown bus shelter must serve 6 urban routes');
 assert.equal(getDowntownGroundY(-1.5, 0), CURB_HEIGHT_M, 'east portici sidewalk must sit at +14cm curb height');
 assert.equal(getDowntownGroundY(9.8, 0), CURB_HEIGHT_M, 'west Giardin Grande promenade must sit at +14cm curb height');
 assert.equal(getDowntownGroundY(7.8, -10.8), CURB_HEIGHT_M, 'west crosswalk curb bulb-out must sit at +14cm');
@@ -1753,7 +1809,7 @@ for (let i = 0; i < 2400; i += 1) {
   seenRoutes.add(testBus.routeIndex);
 }
 assert.ok(sawDwelling && maxDoorOpen > 0.9, `bus must dwell at shelter and open folding doors (maxDoor=${maxDoorOpen})`);
-assert.ok(seenRoutes.size >= 2, 'bus must recycle and advance Udine route numbers');
+assert.ok(seenRoutes.size >= 2, 'bus must recycle and advance downtown route numbers');
 
 // Bus yields cleanly before crosswalk when player stands on zebra stripes OR anywhere ahead in near lane
 const yieldBus = createBusState(-26.0, 1);
@@ -1832,7 +1888,8 @@ assert.equal(dtNightOff.streetlightsOn, true, 'municipal streetlights must stay 
 assert.equal(dtNightOff.shopsOn, false, 'L OFF at night must turn off shops, portico & shelter lights');
 assert.ok(dtNightOff.streetlightPoolIntensity > 10 && dtNightOff.shopWindowEmissive < dtNightOn.shopWindowEmissive * 0.2);
 assert.ok(dtNightOff.pharmacyEmissive >= 2.5, 'Italian Farmacia cross must stay illuminated even when shops close');
-assert.ok(comicBookSrc.includes('u > 0.26 && u < 0.74'), 'comic reticle flip cue must stay near outer 26% edges matching PC CRT');
+assert.ok(dtNightOff.timetableEmissive >= 1.5, 'municipal bus shelter timetable must stay illuminated at night when shops close');
+assert.ok(sceneUtilsSrc.includes('u > 0.26 && u < 0.74'), 'booklet reticle flip cue must stay near outer 26% edges matching PC CRT');
 assert.ok(dtNightOn.wetness > dtOvercast.wetness && dtOvercast.wetness > dtSunny.wetness);
 
 // Automated privacy & CSP safety scan across all src/**/*.js (no brittle implementation-detail string greps)
@@ -2023,6 +2080,15 @@ for (const lang of LANGUAGES) {
     stComp.language = 'en';
     assert.equal(manualPick.onPrimaryClick({ point: leftPt }, stComp), true);
     assert.equal(stComp.pendingAudioCue, 'page_prev');
+    // Verify swivel-chair seated yaw lets player turn past right bookshelf & activate open manual's right-page hotspot
+    assert.ok(compApi.seatMaxYaw >= 2.2, `Computer swivel chair must allow wide seated yaw, got ${compApi.seatMaxYaw}`);
+    assert.ok(computeMaxYaw('seated', 0, compApi.seatMaxYaw) >= 2.2, 'computeMaxYaw must honor swivel seatMaxYaw when upright');
+    assert.ok(computeMaxYaw('seated', 0, 0.2) >= 0.85, 'computeMaxYaw must never drop below minimum leaned clamp');
+    stComp.mode = 'seated';
+    stComp.lean = 0;
+    stComp.yaw = -1.52;
+    applyLookDelta(stComp, 500, 0, 0.0021, compApi.seatPose.yaw, compApi.seatMaxYaw);
+    assert.ok(stComp.yaw < -1.90, `Seated swivel chair must turn past -1.90 rad to reach right page hotspot, got ${stComp.yaw}`);
     // Verify manual stays steady in hands when head pitches up/down while standing (comic feel, not glued to face)
     stComp.mode = 'standing';
     stComp.holding = 'mood2_manual';
@@ -2119,6 +2185,34 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     carApi.scene.updateMatrixWorld(true);
     carApi.updateScene(0.05, stCar, carCam);
     assert.ok(stCar.focusDistM >= 15.0, `Car Passenger road gaze must focus at distance (>=15 m), got ${stCar.focusDistM}`);
+    // Verify driver has facial geometry and can be focused sharply via DoF when looking left from passenger seat
+    let driverHeadObj = null;
+    let driverArmsObj = null;
+    let driverLegsObj = null;
+    carApi.scene.traverse((o) => {
+      if (o.name === 'driver_head') driverHeadObj = o;
+      if (o.name === 'driver_arms') driverArmsObj = o;
+      if (o.name === 'driver_legs') driverLegsObj = o;
+    });
+    assert.ok(driverHeadObj && driverHeadObj.children.length >= 10, 'Car Passenger driver head must include facial anatomy meshes');
+    assert.ok(driverArmsObj && driverArmsObj.children.length === 8, 'Car Passenger driver arms must include shoulders, upper arms, elbows, and forearms');
+    assert.ok(driverLegsObj && driverLegsObj.children.length === 4, 'Car Passenger driver must include seated thighs and shins');
+    const legsBox = new THREE.Box3().setFromObject(driverLegsObj);
+    assert.ok(legsBox.min.y >= 0.33, `Driver shins must stay above cabin floor pan (>=0.33 m), got min.y=${legsBox.min.y.toFixed(3)}`);
+    const armBox = new THREE.Box3().setFromObject(driverArmsObj);
+    assert.ok(armBox.max.y >= 1.10, `Driver arms must originate at shoulders (>=1.10 m), got max.y=${armBox.max.y.toFixed(3)}`);
+    carCam.lookAt(-0.38, 1.22, 0.18);
+    carCam.updateMatrixWorld(true);
+    carApi.updateScene(0.05, stCar, carCam);
+    assert.ok(
+      stCar.focusDistM >= 0.45 && stCar.focusDistM <= 1.05,
+      `Looking left at driver must snap DoF focus to driver (~0.65 m), got ${stCar.focusDistM}`
+    );
+    const carStars = carApi.scene.getObjectByName('night_starfield');
+    assert.ok(carStars && carStars.visible === false, 'Car Passenger starfield must stay hidden in sunny daylight');
+    stCar.timeOfDay = 'night';
+    carApi.updateScene(0.05, stCar, carCam);
+    assert.equal(carStars.visible, true, 'Car Passenger starfield must appear at night');
     carApi.dispose();
 
     // Verify 1st-floor Classroom exterior courtyard/street, farClip, outdoor init, and window light adaptation
@@ -2169,6 +2263,24 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     for (let step = 0; step < 150; step += 1) classApi.updateScene(0.1, stClass, classCam);
     assert.notEqual(classCarObj.children[0].material.color.getHex(), initCarColor, 'Classroom cruising car must cycle color after wrapping');
     classApi.dispose();
+
+    // Verify Downtown Bus Stop headless instantiation, null-renderer safety, zero road envMap reflection, and clean dispose
+    const { createDowntownScene } = await import('../src/scene/downtown.js');
+    const dtApi = createDowntownScene(null);
+    assert.equal(dtApi.id, 'bus_stop');
+    assert.ok(dtApi.farClip >= 120 && dtApi.pickables.length >= 1, 'Downtown scene must expose farClip and pickable timetable');
+    const stDt = createSimState();
+    stDt.sceneId = 'bus_stop';
+    stDt.timeOfDay = 'night';
+    const dtCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, dtApi.farClip);
+    dtCam.position.copy(dtApi.standPose.position);
+    dtApi.updateScene(0.05, stDt, dtCam);
+    const dtStars = dtApi.scene.getObjectByName('night_starfield');
+    assert.ok(dtStars && dtStars.visible === true, 'Downtown starfield must appear at night');
+    stDt.timeOfDay = 'sunny';
+    dtApi.updateScene(0.05, stDt, dtCam);
+    assert.equal(dtStars.visible, false, 'Downtown starfield must hide in daylight');
+    dtApi.dispose();
 
     // Verify Exam Room windowLight is an inward-facing SpotLight (zero glare hotspot on closed venetian blinds)
     const { createExamRoomScene } = await import('../src/scene/exam_room.js');
@@ -2377,6 +2489,7 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const domListeners = new Map();
+  const winListeners = new Map();
   const noop = () => {};
   const fakeCanvas = {
     clientWidth: 400,
@@ -2392,8 +2505,8 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
   };
   globalThis.window = {
     innerHeight: 800,
-    addEventListener: noop,
-    removeEventListener: noop,
+    addEventListener: (type, fn) => winListeners.set(type, fn),
+    removeEventListener: (type) => winListeners.delete(type),
   };
   try {
     const { createControls } = await import('../src/controls.js');
@@ -2554,10 +2667,18 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     assert.equal(stTouch.mode, 'seated', 'touching screen while standing must return to seated mode');
     assert.equal(stTouch.holding, null, 'standing->seated transition touch must not grab pickable');
     assert.equal(worldClicks, clicksBeforeTouchSit, 'standing->seated transition touch must not trigger world click');
+    stTouch.isTouchDevice = true;
+    stTouch.settingsOpen = true;
+    domListeners.get('click')();
+    assert.equal(stTouch.settingsOpen, false, 'outside click must dismiss Settings even when isTouchDevice is true');
     stTouch.isTouchDevice = false;
     stTouch.settingsOpen = true;
     domListeners.get('click')();
     assert.equal(stTouch.settingsOpen, false, 'desktop canvas click outside Settings must dismiss drawer');
+    stTouch.eyesClosed = true;
+    stTouch.focusing = false;
+    winListeners.get('keydown')({ code: 'KeyF', repeat: false, target: null, preventDefault() {} });
+    assert.equal(stTouch.focusing, false, 'KeyF must not toggle focusing while eyes are closed');
 
     controls.dispose();
   } finally {
@@ -2567,5 +2688,5 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
 }
 
 console.log(
-  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic/downtown-udine/computer assertions green.`
+  `sim_checks.mjs PASSED: waveform=${wf.waveform.samples_x_deg.length} samples @ ${wf.waveform.sample_rate_hz} Hz (MLN p2p=${wf.phases.mln_occluded.peak_to_peak_deg} deg, SPV=${wf.phases.mln_occluded.slow_phase_velocity_deg_s} deg/s, exo=${wf.exotropia_estimate_deg} deg); all state/persona/MLN/diplopia/exam-room/comic/downtown/computer assertions green.`
 );
