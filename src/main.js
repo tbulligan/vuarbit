@@ -223,6 +223,7 @@ async function init() {
         state.glassesPinned = false;
         state.glassesSlidingDown = false;
       }
+      settings?.sync(state);
     },
     onCompareToggle() {
       toggleCompareNormal(state);
@@ -401,9 +402,16 @@ async function init() {
     }
   }
 
+  function closeSettings() {
+    if (!state.settingsOpen) return;
+    state.settingsOpen = false;
+    settings?.sync(state);
+  }
+
   settings = createSettingsDrawer(hudRoot, state, {
     onSceneChange(sceneId) {
       switchScene(sceneId);
+      if (state.isTouchDevice) closeSettings();
     },
     onLanguageChange(lang) {
       applyLanguage(lang);
@@ -414,10 +422,14 @@ async function init() {
     onSelectPersona(id) {
       applyPersona(state, id);
       clearUrlQuery();
+      if (state.isTouchDevice) closeSettings();
     },
     onSelectCustom() {
       if (state.customProfile) {
         applyCustomProfile(state, state.customProfile);
+        clearUrlQuery();
+        hud.notify(t(state.language, 'settings.custom'));
+        if (state.isTouchDevice) closeSettings();
       }
     },
     onSaveCustom() {
@@ -488,7 +500,7 @@ async function init() {
       state.glareLightOn = state.glareLightOn === false;
     },
     onClose() {
-      state.settingsOpen = false;
+      closeSettings();
     },
   });
 

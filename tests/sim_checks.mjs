@@ -2638,16 +2638,13 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     stTouch.eyesClosed = false;
     onEnd({ type: 'touchend', touches: [], changedTouches: [] });
 
-    // Tapping outside Settings closes drawer; dragging does not
+    // Canvas stays inert while Settings is open (settings-backdrop owns outside-tap/click dismiss)
     stTouch.settingsOpen = true;
     onStart({ touches: [{ identifier: 8, clientX: 50, clientY: 50 }] });
-    onMove({ preventDefault: noop, touches: [{ identifier: 8, clientX: 90, clientY: 50 }] });
-    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 8, clientX: 90, clientY: 50 }] });
-    assert.equal(stTouch.settingsOpen, true, 'dragging outside Settings must not dismiss drawer');
-    onStart({ touches: [{ identifier: 9, clientX: 50, clientY: 50 }] });
-    controls.update(0.016, cam);
-    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 9, clientX: 50, clientY: 50 }] });
-    assert.equal(stTouch.settingsOpen, false, 'quick tap outside Settings must dismiss drawer');
+    onEnd({ type: 'touchend', touches: [], changedTouches: [{ identifier: 8, clientX: 50, clientY: 50 }] });
+    assert.equal(stTouch.holding, null, 'canvas touch while settingsOpen must not grab pickable');
+    assert.equal(stTouch.settingsOpen, true, 'settings-backdrop owns dismiss rather than canvas');
+    stTouch.settingsOpen = false;
 
     // Mobile devices must never stand up (no virtual joystick) even in walkable scenes
     stTouch.isTouchDevice = true;
@@ -2656,7 +2653,7 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     controls.setScene({ ...fakeSceneApi, defaultMode: 'standing', canStand: true });
     assert.equal(stTouch.mode, 'seated', 'touch device must start seated even when scene defaultMode is standing');
 
-    // Desktop click outside Settings also closes drawer without locking pointer, and desktop can stand; touching screen sits back down without phantom click/grab
+    // Desktop can stand; touching screen sits back down without phantom click/grab; canvas ignores clicks while Settings is open
     stTouch.isTouchDevice = false;
     controls.toggleSeatMode();
     assert.equal(stTouch.mode, 'standing', 'desktop must be able to stand in walkable scenes');
@@ -2667,14 +2664,11 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     assert.equal(stTouch.mode, 'seated', 'touching screen while standing must return to seated mode');
     assert.equal(stTouch.holding, null, 'standing->seated transition touch must not grab pickable');
     assert.equal(worldClicks, clicksBeforeTouchSit, 'standing->seated transition touch must not trigger world click');
-    stTouch.isTouchDevice = true;
-    stTouch.settingsOpen = true;
-    domListeners.get('click')();
-    assert.equal(stTouch.settingsOpen, false, 'outside click must dismiss Settings even when isTouchDevice is true');
     stTouch.isTouchDevice = false;
     stTouch.settingsOpen = true;
     domListeners.get('click')();
-    assert.equal(stTouch.settingsOpen, false, 'desktop canvas click outside Settings must dismiss drawer');
+    assert.equal(stTouch.pointerLocked, false, 'canvas click while settingsOpen must not lock pointer');
+    stTouch.settingsOpen = false;
     stTouch.eyesClosed = true;
     stTouch.focusing = false;
     winListeners.get('keydown')({ code: 'KeyF', repeat: false, target: null, preventDefault() {} });
@@ -2685,6 +2679,246 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
   }
+}
+
+// 19. Validate Settings drawer backdrop outside-tap/click dismiss (including multi-touch bezel & ghost-click guard) and touch auto-exit
+{
+  const prevDoc = globalThis.document;
+  const makeFakeEl = (tag) => {
+    const classes = new Set();
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      parentNode: null,
+      textContent: '',
+      value: '',
+      disabled: false,
+      get className() {
+        return [...classes].join(' ');
+      },
+      set className(v) {
+        classes.clear();
+        for (const c of String(v || '').split(/\s+/)) if (c) classes.add(c);
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => {
+          const next = force === undefined ? !classes.has(c) : Boolean(force);
+          if (next) classes.add(c);
+          else classes.delete(c);
+          return next;
+        },
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      appendChild(child) {
+        child.parentNode = el;
+        el.children.push(child);
+        return child;
+      },
+      replaceChildren(...nodes) {
+        el.children = [];
+        for (const n of nodes) el.appendChild(n);
+      },
+      contains(target) {
+        if (target === el) return true;
+        return el.children.some((c) => c.contains?.(target));
+      },
+      remove() {
+        if (el.parentNode) {
+          el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+          el.parentNode = null;
+        }
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        if (!listeners.has(type)) return;
+        listeners.set(type, listeners.get(type).filter((f) => f !== fn));
+      },
+      dispatch(type, ev = {}) {
+        const evt = { stopPropagation() {}, preventDefault() {}, cancelable: true, ...ev };
+        for (const fn of listeners.get(type) || []) fn(evt);
+        return evt;
+      },
+      blur() {
+        if (globalThis.document.activeElement === el) globalThis.document.activeElement = null;
+      },
+      focus() {
+        globalThis.document.activeElement = el;
+      },
+    };
+    return el;
+  };
+  globalThis.document = {
+    activeElement: null,
+    createElement: (tag) => makeFakeEl(tag),
+  };
+  try {
+    const { createSettingsDrawer } = await import('../src/settings.js');
+    const root = makeFakeEl('div');
+    const st = createSimState();
+    st.settingsOpen = false;
+    let closeCalls = 0;
+    let pickedScene = null;
+    const drawerApi = createSettingsDrawer(root, st, {
+      onSceneChange: (id) => {
+        pickedScene = id;
+      },
+      onClose: () => {
+        closeCalls += 1;
+        st.settingsOpen = false;
+        drawerApi.sync(st);
+      },
+    });
+    assert.equal(root.children.length, 4, 'settings must mount backdrop, drawer, pickerBackdrop, and pickerSheet');
+    const [backdrop, drawer, pickerBackdrop, pickerSheet] = root.children;
+    assert.ok(backdrop.classList.contains('settings-backdrop') && backdrop.classList.contains('is-hidden'));
+    assert.ok(drawer.classList.contains('settings-drawer') && drawer.classList.contains('is-hidden'));
+    assert.ok(pickerBackdrop.classList.contains('picker-backdrop') && pickerBackdrop.classList.contains('is-hidden'));
+    assert.ok(pickerSheet.classList.contains('picker-sheet') && pickerSheet.classList.contains('is-hidden'));
+
+    st.settingsOpen = true;
+    drawerApi.sync(st);
+    assert.equal(backdrop.classList.contains('is-hidden'), false, 'backdrop must show when settingsOpen');
+    assert.equal(drawer.classList.contains('is-hidden'), false);
+
+    // Custom picker replaces native <select>: open Environment picker, tap outside to cancel, tap option to pick immediately
+    const findFirst = (node, pred) => {
+      if (pred(node)) return node;
+      for (const c of node.children || []) {
+        const hit = findFirst(c, pred);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    assert.equal(findFirst(drawer, (n) => n.tagName === 'SELECT'), null, 'settings drawer must not use native <select>');
+    assert.equal(pickerSheet.tabIndex, -1, 'pickerSheet must be focusable so Escape works even after header click');
+    const scenePickerBtn = findFirst(drawer, (n) => n.classList?.contains('setting-select'));
+    assert.ok(scenePickerBtn, 'Environment picker trigger button must exist');
+    scenePickerBtn.dispatch('click');
+    assert.equal(pickerBackdrop.classList.contains('is-hidden'), false, 'opening picker must show picker backdrop');
+    assert.equal(pickerSheet.classList.contains('is-hidden'), false, 'opening picker must show picker sheet');
+    const pickerListEl = pickerSheet.children[1];
+    assert.equal(pickerListEl.children.length, SCENES.length, 'Environment picker must list all scenes');
+
+    // Clicking padding inside pickerList (non-option target) must safely no-op without throwing
+    pickerListEl.dispatch('click', { target: pickerListEl });
+    assert.equal(pickerSheet.classList.contains('is-hidden'), false, 'clicking pickerList padding must keep picker open');
+
+    // Outside tap on pickerBackdrop closes ONLY picker (Settings stays open)
+    let pickerPrevented = false;
+    pickerBackdrop.dispatch('touchstart', { changedTouches: [{ identifier: 21, clientX: 20, clientY: 20 }] });
+    pickerBackdrop.dispatch('touchend', {
+      changedTouches: [{ identifier: 21, clientX: 22, clientY: 21 }],
+      cancelable: true,
+      preventDefault() {
+        pickerPrevented = true;
+      },
+    });
+    assert.equal(pickerPrevented, true, 'pickerBackdrop touchend must suppress ghost click');
+    assert.equal(pickerSheet.classList.contains('is-hidden'), true, 'outside tap must dismiss picker');
+    assert.equal(st.settingsOpen, true, 'dismissing picker must keep Settings open');
+    assert.equal(closeCalls, 0);
+
+    // Escape inside pickerSheet stops propagation and closes ONLY picker
+    scenePickerBtn.dispatch('click');
+    let escStopped = false;
+    pickerSheet.dispatch('keydown', {
+      code: 'Escape',
+      stopPropagation() {
+        escStopped = true;
+      },
+    });
+    assert.equal(escStopped, true, 'Escape on open picker must stop propagation');
+    assert.equal(pickerSheet.classList.contains('is-hidden'), true);
+    assert.equal(st.settingsOpen, true);
+
+    // Tapping an option picks immediately and closes picker without any Done button
+    scenePickerBtn.dispatch('click');
+    const computerOpt = pickerListEl.children.find((o) => o.getAttribute('data-picker-value') === 'computer');
+    assert.ok(computerOpt, 'Computer option must exist in Environment picker');
+    pickerListEl.dispatch('click', { target: computerOpt });
+    assert.equal(pickedScene, 'computer', 'tapping picker option must fire onSceneChange immediately');
+    assert.equal(pickerSheet.classList.contains('is-hidden'), true, 'selecting option must auto-close picker');
+
+    // Closing Settings while a picker is open must also close the picker
+    scenePickerBtn.dispatch('click');
+    assert.equal(pickerSheet.classList.contains('is-hidden'), false);
+    st.settingsOpen = false;
+    drawerApi.sync(st);
+    assert.equal(pickerSheet.classList.contains('is-hidden'), true, 'closing Settings must auto-close open picker');
+    st.settingsOpen = true;
+    drawerApi.sync(st);
+
+    // Drag (>28px) on backdrop must not close drawer, even if browser synthesizes a trailing click
+    backdrop.dispatch('touchstart', { changedTouches: [{ identifier: 1, clientX: 40, clientY: 80 }] });
+    backdrop.dispatch('touchmove', { changedTouches: [{ identifier: 1, clientX: 90, clientY: 80 }] });
+    backdrop.dispatch('touchend', { changedTouches: [{ identifier: 1, clientX: 90, clientY: 80 }] });
+    backdrop.dispatch('click');
+    assert.equal(closeCalls, 0, 'dragging on backdrop and any trailing synthetic click must not dismiss drawer');
+    assert.equal(st.settingsOpen, true);
+
+    // Hybrid mouse click right after a suppressed touch drag still closes via pointerdown reset
+    backdrop.dispatch('touchstart', { changedTouches: [{ identifier: 11, clientX: 40, clientY: 80 }] });
+    backdrop.dispatch('touchmove', { changedTouches: [{ identifier: 11, clientX: 90, clientY: 80 }] });
+    backdrop.dispatch('touchend', { changedTouches: [{ identifier: 11, clientX: 90, clientY: 80 }] });
+    backdrop.dispatch('pointerdown', { pointerType: 'mouse' });
+    backdrop.dispatch('click');
+    assert.equal(closeCalls, 1, 'mouse click after touch drag must still close drawer');
+    assert.equal(st.settingsOpen, false);
+
+    // Tap on backdrop closes drawer even while a resting bezel thumb (id=2) stays down, and calls preventDefault
+    st.settingsOpen = true;
+    drawerApi.sync(st);
+    let prevented = false;
+    backdrop.dispatch('touchstart', { changedTouches: [{ identifier: 2, clientX: 5, clientY: 200 }] });
+    backdrop.dispatch('touchstart', { changedTouches: [{ identifier: 3, clientX: 60, clientY: 120 }] });
+    backdrop.dispatch('touchend', {
+      changedTouches: [{ identifier: 3, clientX: 64, clientY: 123 }],
+      cancelable: true,
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(closeCalls, 2, 'outside tap on backdrop must close drawer even with second resting touch');
+    assert.equal(prevented, true, 'backdrop touchend must call preventDefault to suppress ghost click');
+    assert.equal(st.settingsOpen, false);
+    assert.ok(backdrop.classList.contains('is-hidden') && drawer.classList.contains('is-hidden'));
+
+    // Desktop click on backdrop closes drawer
+    st.settingsOpen = true;
+    drawerApi.sync(st);
+    backdrop.dispatch('click');
+    assert.equal(closeCalls, 3, 'desktop click on backdrop must close drawer');
+    assert.equal(st.settingsOpen, false);
+
+    drawerApi.dispose();
+    assert.equal(root.children.length, 0, 'dispose must remove both backdrop and drawer');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  const styleSrc = fs.readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(
+    styleSrc.includes('.settings-backdrop') &&
+      styleSrc.includes('z-index: 19;') &&
+      !/left:\s*10px;\s*right:\s*10px;/.test(styleSrc),
+    'style.css must provide transparent z-index:19 backdrop and keep an outside-tap gutter on compact viewports'
+  );
+  assert.ok(
+    mainSrc.includes('function closeSettings()') &&
+      /onSceneChange\(sceneId\)\s*\{[^}]*switchScene\(sceneId\);[^}]*if \(state\.isTouchDevice\) closeSettings\(\);/.test(mainSrc) &&
+      /onSelectPersona\(id\)\s*\{[^}]*applyPersona\(state, id\);[^}]*clearUrlQuery\(\);[^}]*if \(state\.isTouchDevice\) closeSettings\(\);/.test(mainSrc) &&
+      /onSelectCustom\(\)\s*\{[^}]*applyCustomProfile\(state, state\.customProfile\);[^}]*clearUrlQuery\(\);[^}]*if \(state\.isTouchDevice\) closeSettings\(\);/.test(mainSrc),
+    'main.js must clear stale URL query and auto-exit Settings back to sim on touch when picking Scene, Persona, or Custom'
+  );
 }
 
 console.log(

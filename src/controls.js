@@ -355,7 +355,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   let lockIgnoreMoves = 0;
   let lockAcquiredAt = 0;
   let activeTouchId = null;
-  let touchMode = 'look'; // 'look' | 'move_held' | 'pinch_held' | 'pinch_lean' | 'dismiss_settings'
+  let touchMode = 'look'; // 'look' | 'move_held' | 'pinch_held' | 'pinch_lean'
   let pinchDist = 0;
   let pinchMidX = 0;
   let pinchMidY = 0;
@@ -368,11 +368,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const touchNdc = new THREE.Vector2();
 
   const onCanvasClick = () => {
-    if (state.settingsOpen) {
-      state.settingsOpen = false;
-      return;
-    }
-    if (state.isTouchDevice) return;
+    if (state.settingsOpen || state.isTouchDevice) return;
     if (document.pointerLockElement !== domElement && domElement.requestPointerLock) {
       try {
         const res = domElement.requestPointerLock({ unadjustedMovement: true });
@@ -400,18 +396,8 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       }
     }
     if (state.settingsOpen) {
-      if (e.touches.length === 1) {
-        const t0 = e.touches[0];
-        activeTouchId = t0.identifier;
-        touchStartX = t0.clientX;
-        touchStartY = t0.clientY;
-        touchStartAt = performance.now();
-        touchMoved = false;
-        touchMode = 'dismiss_settings';
-      } else {
-        activeTouchId = null;
-        touchMode = 'look';
-      }
+      activeTouchId = null;
+      touchMode = 'look';
       return;
     }
     if (e.touches.length === 2) {
@@ -448,15 +434,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   };
 
   const onTouchMove = (e) => {
-    if (touchMode === 'dismiss_settings') {
-      if (e.touches.length === 1 && e.touches[0].identifier === activeTouchId) {
-        const t0 = e.touches[0];
-        if (!touchMoved && Math.hypot(t0.clientX - touchStartX, t0.clientY - touchStartY) > 24) {
-          touchMoved = true;
-        }
-      }
-      return;
-    }
     if (state.settingsOpen) return;
     if (touchMode === 'pinch_lean') {
       if (e.touches.length !== 2 || state.holding || state.eyesClosed || (state.eyelidClose || 0) > 0.15) {
@@ -550,22 +527,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   };
 
   const onTouchEnd = (e) => {
-    if (e.type === 'touchcancel') {
+    if (e.type === 'touchcancel' || state.settingsOpen) {
       activeTouchId = null;
       touchMode = 'look';
-      return;
-    }
-    if (touchMode === 'dismiss_settings') {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === activeTouchId) {
-          activeTouchId = null;
-          touchMode = 'look';
-          if (!touchMoved && performance.now() - touchStartAt < 650 && state.settingsOpen) {
-            state.settingsOpen = false;
-          }
-          break;
-        }
-      }
       return;
     }
     if (touchMode === 'pinch_held' || touchMode === 'pinch_lean') {
@@ -767,12 +731,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     }
 
     if (!e.repeat && e.code === 'KeyN') {
-      if (state.settingsOpen) {
-        e.preventDefault();
-        if (document.activeElement?.tagName === 'SELECT') {
-          document.activeElement.blur();
-        }
-      }
+      if (state.settingsOpen) e.preventDefault();
       callbacks.onCycleScene?.();
       return;
     }
@@ -786,12 +745,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     }
 
     if (!e.repeat && e.code === 'KeyT') {
-      if (state.settingsOpen) {
-        e.preventDefault();
-        if (document.activeElement?.tagName === 'SELECT') {
-          document.activeElement.blur();
-        }
-      }
+      if (state.settingsOpen) e.preventDefault();
       state.timeOfDay = cycleTimeOfDay(state.timeOfDay);
       return;
     }
@@ -904,7 +858,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       state.glassesSlide = clamp((state.glassesSlide || 0) + 1.15 * step, 0, maxSlide);
     }
 
-    if (state.settingsOpen && touchMode !== 'dismiss_settings') {
+    if (state.settingsOpen) {
       activeTouchId = null;
       touchMode = 'look';
     }

@@ -206,8 +206,20 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     return el;
   };
 
+  const backdrop = makeEl('div', 'settings-backdrop is-hidden');
+  backdrop.setAttribute('aria-hidden', 'true');
+
   const drawer = makeEl('aside', 'settings-drawer is-hidden');
   drawer.setAttribute('aria-label', t(currentLang, 'settings.ariaLabel'));
+
+  const pickerBackdrop = makeEl('div', 'picker-backdrop is-hidden');
+  pickerBackdrop.setAttribute('aria-hidden', 'true');
+  const pickerSheet = makeEl('div', 'picker-sheet is-hidden');
+  pickerSheet.tabIndex = -1;
+  const pickerHeader = makeEl('div', 'picker-header', '');
+  const pickerList = makeEl('div', 'picker-list');
+  pickerList.setAttribute('role', 'listbox');
+  pickerSheet.replaceChildren(pickerHeader, pickerList);
 
   // Header
   const header = makeEl('div', 'settings-header');
@@ -233,35 +245,201 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     listeners.push({ target, type, handler });
   }
 
+  function bindOutsideDismiss(el, onDismiss) {
+    const touches = new Map();
+    let suppressClick = false;
+    listen(
+      el,
+      'touchstart',
+      (e) => {
+        e.stopPropagation();
+        for (let i = 0; i < (e.changedTouches?.length || 0); i++) {
+          const t0 = e.changedTouches[i];
+          touches.set(t0.identifier, { x: t0.clientX, y: t0.clientY, moved: false });
+        }
+      },
+      { passive: true }
+    );
+    listen(
+      el,
+      'touchmove',
+      (e) => {
+        if (touches.size === 0) return;
+        for (let i = 0; i < (e.changedTouches?.length || 0); i++) {
+          const t0 = e.changedTouches[i];
+          const rec = touches.get(t0.identifier);
+          if (rec && !rec.moved && Math.hypot(t0.clientX - rec.x, t0.clientY - rec.y) > 28) {
+            rec.moved = true;
+          }
+        }
+      },
+      { passive: true }
+    );
+    listen(
+      el,
+      'touchend',
+      (e) => {
+        e.stopPropagation();
+        for (let i = 0; i < (e.changedTouches?.length || 0); i++) {
+          const t0 = e.changedTouches[i];
+          const rec = touches.get(t0.identifier);
+          touches.delete(t0.identifier);
+          if (!rec) continue;
+          if (!rec.moved) {
+            touches.clear();
+            if (e.cancelable) e.preventDefault();
+            else suppressClick = true;
+            onDismiss();
+            break;
+          }
+          suppressClick = true;
+        }
+      },
+      { passive: false }
+    );
+    listen(
+      el,
+      'touchcancel',
+      (e) => {
+        for (let i = 0; i < (e.changedTouches?.length || 0); i++) {
+          touches.delete(e.changedTouches[i].identifier);
+        }
+      },
+      { passive: true }
+    );
+    listen(el, 'pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.pointerType !== 'touch') suppressClick = false;
+    });
+    listen(el, 'mousedown', (e) => e.stopPropagation());
+    listen(el, 'wheel', (e) => e.stopPropagation(), { passive: true });
+    listen(el, 'click', (e) => {
+      e.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      onDismiss();
+    });
+    return () => {
+      touches.clear();
+      suppressClick = false;
+    };
+  }
+
+  const pickers = [];
+  let activePicker = null;
+  let resetPickerBackdrop = () => {};
+
+  function getOptionLabel(opt, lang) {
+    return opt.key ? t(lang, opt.key) : opt.label;
+  }
+
+  function closePicker(restoreFocus = false) {
+    const prev = activePicker;
+    activePicker = null;
+    resetPickerBackdrop();
+    pickerBackdrop.classList.add('is-hidden');
+    pickerSheet.classList.add('is-hidden');
+    pickerList.replaceChildren();
+    if (prev) {
+      prev.button.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && lastOpen) {
+        prev.button.focus?.({ preventScroll: true });
+      }
+    }
+  }
+
+  function openPicker(picker) {
+    if (picker.button.disabled) return;
+    if (activePicker === picker) {
+      closePicker(false);
+      return;
+    }
+    if (activePicker) {
+      activePicker.button.setAttribute('aria-expanded', 'false');
+    }
+    activePicker = picker;
+    picker.button.setAttribute('aria-expanded', 'true');
+    const titleText = t(currentLang, picker.titleKey);
+    pickerHeader.textContent = titleText;
+    pickerList.setAttribute('aria-label', titleText);
+    const nodes = [];
+    let selectedBtn = null;
+    for (const opt of picker.options) {
+      const btn = makeEl('button', 'picker-option', getOptionLabel(opt, currentLang));
+      btn.type = 'button';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('data-picker-value', opt.value);
+      const isSelected = opt.value === picker.value;
+      btn.classList.toggle('is-active', isSelected);
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+      if (isSelected) selectedBtn = btn;
+      nodes.push(btn);
+    }
+    pickerList.replaceChildren(...nodes);
+    resetPickerBackdrop();
+    pickerBackdrop.classList.remove('is-hidden');
+    pickerSheet.classList.remove('is-hidden');
+    (selectedBtn || nodes[0])?.focus?.();
+  }
+
+  function createPicker(titleKey, options, onChange) {
+    const button = makeEl('button', 'setting-select');
+    button.type = 'button';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    const labelEl = makeEl('span', 'setting-picker-text', '');
+    const caretEl = makeEl('span', 'setting-picker-caret', '▾');
+    caretEl.setAttribute('aria-hidden', 'true');
+    button.replaceChildren(labelEl, caretEl);
+
+    const picker = {
+      titleKey,
+      options,
+      value: options[0]?.value ?? '',
+      button,
+      onChange,
+      refresh(lang) {
+        const match = options.find((o) => o.value === picker.value) || options[0];
+        labelEl.textContent = match ? getOptionLabel(match, lang) : '';
+      },
+      setValue(nextVal) {
+        picker.value = String(nextVal);
+        picker.refresh(currentLang);
+      },
+    };
+    picker.refresh(currentLang);
+    listen(button, 'click', () => openPicker(picker));
+    pickers.push(picker);
+    return picker;
+  }
+
   // Scene section (Environment + Lighting)
   const sceneSection = makeEl('section', 'setting-group');
   const sceneHeading = bindText(makeEl('h3', 'setting-group-title'), 'settings.section.scene');
   const sceneRow = makeEl('label', 'setting-row');
   const sceneLbl = bindText(makeEl('span', 'setting-label'), 'settings.label.environment');
-  const sceneSelect = makeEl('select', 'setting-select');
-  for (const sc of SCENES) {
-    const optionEl = bindText(makeEl('option', null), `scene.${sc.id}.label`);
-    optionEl.value = sc.id;
-    sceneSelect.appendChild(optionEl);
-  }
-  listen(sceneSelect, 'change', () => {
-    callbacks.onSceneChange?.(sceneSelect.value);
-  });
-  sceneRow.replaceChildren(sceneLbl, sceneSelect);
+  const sceneSelect = createPicker(
+    'settings.label.environment',
+    SCENES.map((sc) => ({ value: sc.id, key: `scene.${sc.id}.label` })),
+    (val) => {
+      callbacks.onSceneChange?.(val);
+    }
+  );
+  sceneRow.replaceChildren(sceneLbl, sceneSelect.button);
 
   const todRow = makeEl('label', 'setting-row');
   const todLbl = bindText(makeEl('span', 'setting-label'), 'settings.label.timeOfDay');
-  const todSelect = makeEl('select', 'setting-select');
-  for (const preset of Object.values(TIME_OF_DAY_PRESETS)) {
-    const optionEl = bindText(makeEl('option', null), `opt.tod.${preset.id}`);
-    optionEl.value = preset.id;
-    todSelect.appendChild(optionEl);
-  }
-  listen(todSelect, 'change', () => {
-    lastTimeOfDay = todSelect.value;
-    callbacks.onTimeOfDayChange?.(todSelect.value);
-  });
-  todRow.replaceChildren(todLbl, todSelect);
+  const todSelect = createPicker(
+    'settings.label.timeOfDay',
+    Object.values(TIME_OF_DAY_PRESETS).map((preset) => ({ value: preset.id, key: `opt.tod.${preset.id}` })),
+    (val) => {
+      lastTimeOfDay = val;
+      callbacks.onTimeOfDayChange?.(val);
+    }
+  );
+  todRow.replaceChildren(todLbl, todSelect.button);
 
   const lightsRow = makeEl('div', 'setting-row');
   const lightsLbl = makeEl('span', 'setting-label', t(currentLang, 'settings.label.ceilingLights'));
@@ -360,18 +538,12 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
 
     if (cfg.kind === 'select') {
       const spec = SETTING_SPECS[cfg.key];
-      const select = makeEl('select', 'setting-select');
-      for (const opt of cfg.options) {
-        const optionEl = bindText(makeEl('option', null), opt.key);
-        optionEl.value = opt.value;
-        select.appendChild(optionEl);
-      }
-      listen(select, 'change', () => {
-        lastValues.set(cfg.key, select.value);
-        callbacks.onSettingChange?.(cfg.key, select.value);
+      const picker = createPicker(cfg.labelKey, cfg.options, (val) => {
+        lastValues.set(cfg.key, val);
+        callbacks.onSettingChange?.(cfg.key, val);
       });
-      row.replaceChildren(lbl, select);
-      settingControls.set(cfg.key, { kind: 'select', row, input: select, spec });
+      row.replaceChildren(lbl, picker.button);
+      settingControls.set(cfg.key, { kind: 'select', row, input: picker.button, picker, spec });
       return row;
     }
 
@@ -460,16 +632,14 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   const footer = makeEl('div', 'settings-footer');
   const langRow = makeEl('label', 'settings-footer-row');
   const langLbl = bindText(makeEl('span', 'setting-group-title settings-footer-label'), 'settings.label.language');
-  const langSelect = makeEl('select', 'setting-select');
-  for (const opt of LANGUAGE_OPTIONS) {
-    const optionEl = makeEl('option', null, opt.label);
-    optionEl.value = opt.value;
-    langSelect.appendChild(optionEl);
-  }
-  listen(langSelect, 'change', () => {
-    callbacks.onLanguageChange?.(langSelect.value);
-  });
-  langRow.replaceChildren(langLbl, langSelect);
+  const langSelect = createPicker(
+    'settings.label.language',
+    LANGUAGE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label })),
+    (val) => {
+      callbacks.onLanguageChange?.(val);
+    }
+  );
+  langRow.replaceChildren(langLbl, langSelect.button);
 
   const contactRow = makeEl('div', 'settings-footer-row settings-contact-row');
   const contactLbl = bindText(makeEl('span', 'setting-group-title settings-footer-label'), 'settings.label.contact');
@@ -488,7 +658,60 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   footer.replaceChildren(langRow, contactRow);
 
   drawer.replaceChildren(header, body, footer);
+  rootElement.appendChild(backdrop);
   rootElement.appendChild(drawer);
+  rootElement.appendChild(pickerBackdrop);
+  rootElement.appendChild(pickerSheet);
+
+  const resetBackdrop = bindOutsideDismiss(backdrop, () => callbacks.onClose?.());
+  resetPickerBackdrop = bindOutsideDismiss(pickerBackdrop, () => closePicker(false));
+
+  listen(pickerList, 'click', (e) => {
+    const btn =
+      e.target?.closest?.('[data-picker-value]') ??
+      (e.target?.getAttribute?.('data-picker-value') != null ? e.target : null);
+    if (!btn || !activePicker) return;
+    const picker = activePicker;
+    const nextVal = btn.getAttribute('data-picker-value');
+    const changed = nextVal !== null && nextVal !== picker.value;
+    if (changed) {
+      picker.setValue(nextVal);
+    }
+    closePicker(false);
+    if (changed) {
+      picker.onChange?.(nextVal);
+    }
+    if (lastOpen) {
+      picker.button.focus?.({ preventScroll: true });
+    }
+  });
+  listen(pickerSheet, 'touchstart', (e) => e.stopPropagation(), { passive: true });
+  listen(pickerSheet, 'touchend', (e) => e.stopPropagation(), { passive: true });
+  listen(pickerSheet, 'pointerdown', (e) => e.stopPropagation());
+  listen(pickerSheet, 'mousedown', (e) => e.stopPropagation());
+  listen(pickerSheet, 'click', (e) => e.stopPropagation());
+  listen(pickerSheet, 'wheel', (e) => e.stopPropagation(), { passive: true });
+  listen(pickerSheet, 'keydown', (e) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePicker(true);
+      return;
+    }
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const opts = pickerList.children;
+      if (!opts?.length) return;
+      const idx = Array.prototype.indexOf.call(opts, document.activeElement);
+      const step = e.code === 'ArrowDown' ? 1 : -1;
+      const next = idx < 0 ? 0 : (idx + step + opts.length) % opts.length;
+      opts[next]?.focus?.();
+      return;
+    }
+    if (e.code === 'KeyP') return;
+    e.stopPropagation();
+  });
 
   listen(compareBtn, 'click', () => callbacks.onCompareToggle?.());
   listen(resetBtn, 'click', () => callbacks.onReset?.());
@@ -553,6 +776,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     lastDisabled.set(ctrl.input, disabled);
     ctrl.input.disabled = disabled;
     ctrl.row.classList.toggle('is-disabled', disabled);
+    if (disabled && ctrl.picker && activePicker === ctrl.picker) {
+      closePicker(false);
+    }
   }
 
   function applyStaticTranslations(lang) {
@@ -560,15 +786,26 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     for (const item of translatables) {
       item.el.textContent = t(lang, item.key);
     }
+    for (const picker of pickers) {
+      picker.refresh(lang);
+    }
   }
 
   function sync(state, force = false) {
     const open = Boolean(state.settingsOpen);
     if (force || open !== lastOpen) {
       lastOpen = open;
+      backdrop.classList.toggle('is-hidden', !open);
       drawer.classList.toggle('is-hidden', !open);
-      if (!open && typeof document !== 'undefined' && drawer.contains(document.activeElement)) {
-        document.activeElement.blur?.();
+      if (!open) {
+        closePicker(false);
+        resetBackdrop();
+        if (
+          typeof document !== 'undefined' &&
+          (drawer.contains(document.activeElement) || pickerSheet.contains(document.activeElement))
+        ) {
+          document.activeElement.blur?.();
+        }
       }
     }
     if (!open && !force) return;
@@ -579,9 +816,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       lastLang = lang;
       currentLang = lang;
       applyStaticTranslations(lang);
-      if (document.activeElement !== langSelect) {
-        langSelect.value = lang;
-      }
+      langSelect.setValue(lang);
     }
     const refresh = force || langChanged;
 
@@ -589,16 +824,17 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     const sceneLoading = Boolean(state.sceneLoading);
     if (refresh || sceneLoading !== lastSceneLoading) {
       lastSceneLoading = sceneLoading;
-      sceneSelect.disabled = sceneLoading;
+      sceneSelect.button.disabled = sceneLoading;
+      if (sceneLoading && activePicker === sceneSelect) {
+        closePicker(false);
+      }
       if (!sceneLoading) {
-        sceneSelect.value = sceneId;
+        sceneSelect.setValue(sceneId);
       }
     }
     if (refresh || sceneId !== lastSceneId) {
       lastSceneId = sceneId;
-      if (document.activeElement !== sceneSelect) {
-        sceneSelect.value = sceneId;
-      }
+      sceneSelect.setValue(sceneId);
       glareRow.classList.toggle('is-hidden', sceneId !== 'exam_room');
       lightsRow.classList.toggle('is-hidden', sceneId === 'car_passenger');
       lightsLbl.textContent = t(
@@ -709,9 +945,8 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       const prevVal = lastValues.get(key);
 
       if (ctrl.kind === 'select') {
-        const active = document.activeElement === ctrl.input;
-        if (refresh || (rawVal !== prevVal && !active)) {
-          ctrl.input.value = String(rawVal);
+        if (refresh || rawVal !== prevVal) {
+          ctrl.picker.setValue(rawVal);
           lastValues.set(key, rawVal);
         }
       } else {
@@ -747,9 +982,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     }
 
     const tod = state.timeOfDay || 'sunny';
-    if (refresh || (tod !== lastTimeOfDay && document.activeElement !== todSelect)) {
+    if (refresh || tod !== lastTimeOfDay) {
       lastTimeOfDay = tod;
-      todSelect.value = tod;
+      todSelect.setValue(tod);
     }
 
     const lightsOn = state.lightsOn !== false;
@@ -770,10 +1005,14 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   }
 
   function dispose() {
+    closePicker(false);
     for (const { target, type, handler } of listeners) {
       target.removeEventListener(type, handler);
     }
     listeners.length = 0;
+    pickerBackdrop.remove();
+    pickerSheet.remove();
+    backdrop.remove();
     drawer.remove();
   }
 
