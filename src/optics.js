@@ -243,6 +243,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   let elapsed = 0;
   let mlnElapsed = 0;
   let shadowFrame = 0;
+  let lastShadowTod = null;
+  let lastShadowLights = null;
   let adaptedAmbient = 1.0;
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
   let smoothAccomVerg = 1.0 / 3.8; // Physiological crystalline-lens accommodation vergence (~0.3 s smooth pull)
@@ -358,11 +360,20 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     );
     mlnQuat.setFromEuler(mlnEuler);
 
-    // Refresh 2048 shadow map every 2 frames
-    if (shadowFrame % 2 === 0) {
+    // Refresh 2048 shadow map every 2 frames when active, or immediately when lighting changes while paused
+    const shadowTod = state.timeOfDay || 'sunny';
+    const shadowLights = state.lightsOn !== false;
+    const lightingDirty = shadowTod !== lastShadowTod || shadowLights !== lastShadowLights;
+    if (lightingDirty) {
+      lastShadowTod = shadowTod;
+      lastShadowLights = shadowLights;
       renderer.shadowMap.needsUpdate = true;
+    } else if (!state.settingsOpen) {
+      if (shadowFrame % 2 === 0) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+      shadowFrame += 1;
     }
-    shadowFrame += 1;
 
     odCamera.position.copy(savedPos).addScaledVector(rightVec, isNormal ? 0 : EYE_HALF_IPD_M * domSign);
     odCamera.quaternion.copy(savedQuat).multiply(mlnQuat);

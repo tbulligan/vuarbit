@@ -147,7 +147,7 @@ export function filterPointerLockDelta(dx, dy, maxStepPx = 260) {
 /**
  * Apply pixel look delta to simulation yaw/pitch with anatomical posture clamp.
  */
-export function applyLookDelta(state, dx, dy, sensitivity = 0.0021, centerYaw = 0) {
+export function applyLookDelta(state, dx, dy, sensitivity = 0.0021, centerYaw = 0, uprightMaxYaw = undefined) {
   if (!state || typeof state !== 'object') return state;
   const sens = Number.isFinite(sensitivity) ? sensitivity : 0.0021;
   const safeDx = Number.isFinite(dx) ? dx : 0;
@@ -159,7 +159,7 @@ export function applyLookDelta(state, dx, dy, sensitivity = 0.0021, centerYaw = 
     -1.48,
     state.mode === 'seated' ? 1.15 : 1.45
   );
-  const maxYaw = computeMaxYaw(state.mode, state.lean);
+  const maxYaw = computeMaxYaw(state.mode, state.lean, uprightMaxYaw);
   if (Number.isFinite(maxYaw)) {
     state.yaw = clamp(state.yaw, baseYaw - maxYaw, baseYaw + maxYaw);
   }
@@ -233,13 +233,14 @@ export function computeHeldRestOffset(zMeters, glassesOn, dominantEye = 'OD', gl
 
 /**
  * Compute anatomical horizontal yaw limit (radians) from posture.
- * Standing allows full 360 deg body turn; seated constrains neck/torso (~95 deg),
- * tightening smoothly (~49 deg) when leaned deeply over the desk.
+ * Standing allows full 360 deg body turn; fixed seats constrain neck/torso (~95 deg),
+ * swivel chairs may pass a wider uprightMaxYaw (e.g. Math.PI), tightening smoothly (~49 deg) when leaned over desk.
  */
-export function computeMaxYaw(mode, lean) {
+export function computeMaxYaw(mode, lean, uprightMaxYaw = 1.66) {
   if (mode !== 'seated') return Infinity;
+  const baseMax = Number.isFinite(uprightMaxYaw) ? Math.max(0.85, uprightMaxYaw) : 1.66;
   const t = smoothstep(0.3, 0.85, lean || 0);
-  return 1.66 + (0.85 - 1.66) * t;
+  return baseMax + (0.85 - baseMax) * t;
 }
 
 /**

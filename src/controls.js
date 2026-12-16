@@ -41,6 +41,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const toItem = new THREE.Vector3();
 
   const getSeatCenterYaw = () => (state.mode === 'seated' ? activeSceneApi.seatPose?.yaw || 0 : 0);
+  const getSeatMaxYaw = () => (state.mode === 'seated' ? activeSceneApi.seatMaxYaw : undefined);
 
   let seatPanX = 0;
   let seatPanZ = 0;
@@ -367,11 +368,11 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const touchNdc = new THREE.Vector2();
 
   const onCanvasClick = () => {
-    if (state.isTouchDevice) return;
     if (state.settingsOpen) {
       state.settingsOpen = false;
       return;
     }
+    if (state.isTouchDevice) return;
     if (document.pointerLockElement !== domElement && domElement.requestPointerLock) {
       try {
         const res = domElement.requestPointerLock({ unadjustedMovement: true });
@@ -450,7 +451,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     if (touchMode === 'dismiss_settings') {
       if (e.touches.length === 1 && e.touches[0].identifier === activeTouchId) {
         const t0 = e.touches[0];
-        if (!touchMoved && Math.hypot(t0.clientX - touchStartX, t0.clientY - touchStartY) > 10) {
+        if (!touchMoved && Math.hypot(t0.clientX - touchStartX, t0.clientY - touchStartY) > 24) {
           touchMoved = true;
         }
       }
@@ -543,7 +544,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
     // Drag-to-pan viewport naturally; measure actual post-clamp delta so seated yaw stops never spike gazeVel
-    applyLookDelta(state, -dx, -dy, touchSens, getSeatCenterYaw());
+    applyLookDelta(state, -dx, -dy, touchSens, getSeatCenterYaw(), getSeatMaxYaw());
     dxAccum += -(state.yaw - prevYaw);
     dyAccum += state.pitch - prevPitch;
   };
@@ -559,7 +560,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
         if (e.changedTouches[i].identifier === activeTouchId) {
           activeTouchId = null;
           touchMode = 'look';
-          if (!touchMoved && performance.now() - touchStartAt < 260 && state.settingsOpen) {
+          if (!touchMoved && performance.now() - touchStartAt < 650 && state.settingsOpen) {
             state.settingsOpen = false;
           }
           break;
@@ -690,7 +691,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     const sens = 0.0021;
     const prevYaw = state.yaw;
     const prevPitch = state.pitch;
-    applyLookDelta(state, dx, dy, sens, getSeatCenterYaw());
+    applyLookDelta(state, dx, dy, sens, getSeatCenterYaw(), getSeatMaxYaw());
     // Measure actual post-clamp delta so bumping seated yaw limit never injects phantom gaze velocity
     dxAccum += -(state.yaw - prevYaw);
     dyAccum += state.pitch - prevPitch;
@@ -710,6 +711,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   const onKeyDown = (e) => {
     const targetEl = e.target;
     if (
+      typeof HTMLElement !== 'undefined' &&
       targetEl instanceof HTMLElement &&
       ((targetEl.tagName === 'INPUT' && targetEl.type === 'text') || targetEl.tagName === 'TEXTAREA')
     ) {
@@ -795,6 +797,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     }
 
     if (!e.repeat && e.code === 'KeyF') {
+      if (state.eyesClosed) return;
       if (state.settingsOpen) e.preventDefault();
       state.focusing = !state.focusing;
       return;
@@ -977,7 +980,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       }
     }
 
-    const maxYaw = computeMaxYaw(state.mode, state.lean);
+    const maxYaw = computeMaxYaw(state.mode, state.lean, getSeatMaxYaw());
     if (Number.isFinite(maxYaw)) {
       const seatCenterYaw = getSeatCenterYaw();
       state.yaw = clamp(state.yaw, seatCenterYaw - maxYaw, seatCenterYaw + maxYaw);

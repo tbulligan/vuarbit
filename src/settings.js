@@ -517,6 +517,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       e.code === 'KeyV' ||
       e.code === 'KeyZ' ||
       e.code === 'KeyL' ||
+      e.code === 'KeyN' ||
+      e.code === 'KeyI' ||
+      e.code === 'KeyO' ||
       e.code === 'KeyT' ||
       e.code === 'KeyF' ||
       e.code === 'KeyM'
@@ -564,6 +567,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     if (force || open !== lastOpen) {
       lastOpen = open;
       drawer.classList.toggle('is-hidden', !open);
+      if (!open && typeof document !== 'undefined' && drawer.contains(document.activeElement)) {
+        document.activeElement.blur?.();
+      }
     }
     if (!open && !force) return;
 
@@ -584,7 +590,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     if (refresh || sceneLoading !== lastSceneLoading) {
       lastSceneLoading = sceneLoading;
       sceneSelect.disabled = sceneLoading;
-      if (!sceneLoading && document.activeElement !== sceneSelect) {
+      if (!sceneLoading) {
         sceneSelect.value = sceneId;
       }
     }

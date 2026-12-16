@@ -94,7 +94,7 @@ const SCENE_LOADERS = {
   classroom: () => import('./scene.js').then((m) => m.createClassroomScene),
   exam_room: () => import('./scene/exam_room.js').then((m) => m.createExamRoomScene),
   car_passenger: () => import('./scene/car_passenger.js').then((m) => m.createCarPassengerScene),
-  bus_stop: () => import('./scene/downtown_udine.js').then((m) => m.createDowntownUdineScene),
+  bus_stop: () => import('./scene/downtown.js').then((m) => m.createDowntownScene),
   computer: () => import('./scene/computer.js').then((m) => m.createComputerScene),
 };
 
@@ -374,7 +374,7 @@ async function init() {
     state.sceneLoading = true;
     try {
       const factory = await loadSceneFactory(nextSceneId);
-      if (!factory || loadToken !== sceneLoadSeq || nextSceneId === state.sceneId) {
+      if (disposed || !factory || loadToken !== sceneLoadSeq || nextSceneId === state.sceneId) {
         return;
       }
       const prevSceneApi = sceneApi;
@@ -391,10 +391,12 @@ async function init() {
     } catch {
       if (loadToken === sceneLoadSeq) {
         pendingSceneId = state.sceneId;
+        hud?.notify(t(state.language, 'hud.overlay.loadError'));
       }
     } finally {
       if (loadToken === sceneLoadSeq) {
         state.sceneLoading = false;
+        settings?.sync(state, true);
       }
     }
   }
@@ -440,7 +442,8 @@ async function init() {
         timeOfDay: state.timeOfDay,
         lightsOn: state.lightsOn !== false,
       });
-      const shareUrl = `${window.location.origin}${window.location.pathname}?${qs}`;
+      const baseUrl = window.location.href.split(/[?#]/)[0];
+      const shareUrl = `${baseUrl}?${qs}`;
       const fallbackUrlBar = () => {
         try {
           window.history?.replaceState?.(null, '', `?${qs}`);
