@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TIME_OF_DAY_PRESETS, computeAmbientLight, computeWindowAmbientLight } from './personas.js';
 import { createPersonAssets, createStylizedPerson, populateClassmates } from './scene/classmates.js';
 import { CLASSROOM_FAR_CLIP, createClassroomExterior } from './scene/classroom_exterior.js';
 import { createUpgradedPickables, populateClassroomProps } from './scene/props.js';
 import { createPlayerShadowCaster } from './scene/player_shadow.js';
-import { NO_RAYCAST, createEyeOcclusionTracker, disposeScene, makeCanvasTexture } from './scene/scene_utils.js';
+import { NO_RAYCAST, createEyeOcclusionTracker, createRoomEnv, disposeScene, makeCanvasTexture } from './scene/scene_utils.js';
 
 // shortcut: procedural geometry + canvas textures only (no external glTF models), upgrade if custom rigged/scanned meshes are ever added
 
@@ -642,16 +641,7 @@ export function createClassroomScene(renderer = null) {
   scene.fog = new THREE.Fog('#c9dff3', 34, 158);
 
   // Lightweight one-time room IBL for realistic metal/glass reflections across all lighting states
-  let envRT = null;
-  if (renderer) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    envRT = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.42;
-    roomEnv.dispose();
-    pmrem.dispose();
-  }
+  const envRT = createRoomEnv(scene, renderer, 0.42, 0.04);
 
   // Indirect outdoor + fluorescent room bounce (blended dynamically in updateScene)
   const hemiLight = new THREE.HemisphereLight('#d9eaff', '#b59d7a', 1.3);

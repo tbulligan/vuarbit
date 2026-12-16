@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { t } from '../i18n.js';
+import { createBookletFlipController } from './scene_utils.js';
 import {
   COMIC_ART_PATHS,
   COMIC_CHARACTER_NAME,
@@ -8,16 +9,9 @@ import {
   COMIC_PAGE_HEIGHT_M,
   COMIC_PAGE_OVERLAYS,
   COMIC_PAGE_WIDTH_M,
-  COMIC_STATE_BACK,
-  COMIC_STATE_FRONT,
-  COMIC_STATE_SPREAD_1,
-  COMIC_STATE_SPREAD_2,
   COMIC_TEX_HEIGHT,
   COMIC_TEX_WIDTH,
   COMIC_THICKNESS_M,
-  getComicFlipDirection,
-  isComicOpen,
-  stepComicPage,
 } from './comic_data.js';
 
 // shortcut: rigid 3D hinged turning leaf + procedural noise foley (no vertex-deforming cloth page-curl mesh)
@@ -545,8 +539,6 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
 
   const loadedImages = { cover: null, page1: null, page2: null, page3: null, page4: null };
   let activeLang = initialLang || 'en';
-  let pageState = COMIC_STATE_FRONT;
-  let flipAnim = null;
   let disposed = false;
 
   const paintAll = (lang) => {
@@ -730,139 +722,31 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
   visualPivot.add(closedGroup, openGroup);
   root.add(visualPivot);
 
-  function setMatTex(mat, tex, glossy = false) {
-    mat.map = tex;
-    mat.roughness = glossy ? 0.36 : 0.92;
-    mat.needsUpdate = true;
-  }
-
-  function applyPageState(nextState) {
-    pageState = nextState;
-    flipAnim = null;
-    flipLeafPivot.visible = false;
-    openGroup.position.set(0, 0, 0);
-    leftLeaf.visible = true;
-    rightLeaf.visible = true;
-    const open = isComicOpen(pageState);
-    closedGroup.visible = !open;
-    openGroup.visible = open;
-    if (!open) {
-      closedGroup.rotation.z = pageState === COMIC_STATE_BACK ? Math.PI : 0;
-    } else if (pageState === COMIC_STATE_SPREAD_1) {
-      setMatTex(leftPageMat, pageSurfs[0].tex, false);
-      setMatTex(rightPageMat, pageSurfs[1].tex, false);
-    } else if (pageState === COMIC_STATE_SPREAD_2) {
-      setMatTex(leftPageMat, pageSurfs[2].tex, false);
-      setMatTex(rightPageMat, pageSurfs[3].tex, false);
-    }
-  }
-
-  function startFlipTransition(fromState, toState, duration = 0.30) {
-    const forward = toState > fromState;
-    const halfW = COMIC_PAGE_WIDTH_M * 0.5;
-    closedGroup.visible = false;
-    openGroup.visible = true;
-    flipLeafPivot.visible = true;
-
-    let startX = 0;
-    let endX = 0;
-    const pairKey = `${Math.min(fromState, toState)}-${Math.max(fromState, toState)}`;
-    if (pairKey === '0-1' || (fromState === COMIC_STATE_SPREAD_2 && toState === COMIC_STATE_FRONT)) {
-      // Front Cover <-> Open Spread: cover unfolds left or folds smoothly shut on drop
-      leftLeaf.visible = false;
-      rightLeaf.visible = true;
-      setMatTex(rightPageMat, fromState === COMIC_STATE_SPREAD_2 ? pageSurfs[3].tex : pageSurfs[1].tex, false);
-      setMatTex(flipFrontMat, coverSurf.tex, true);
-      setMatTex(flipBackMat, fromState === COMIC_STATE_SPREAD_2 ? pageSurfs[2].tex : pageSurfs[0].tex, false);
-      startX = forward ? -halfW : 0;
-      endX = forward ? 0 : -halfW;
-    } else if (pairKey === '1-2') {
-      // Spread 1 (pp. 1-2) <-> Spread 2 (pp. 3-4)
-      leftLeaf.visible = true;
-      rightLeaf.visible = true;
-      setMatTex(leftPageMat, pageSurfs[0].tex, false);
-      setMatTex(rightPageMat, pageSurfs[3].tex, false);
-      setMatTex(flipFrontMat, pageSurfs[1].tex, false);
-      setMatTex(flipBackMat, pageSurfs[2].tex, false);
-    } else {
-      // Spread 2 (pp. 3-4) <-> Back Cover
-      leftLeaf.visible = true;
-      rightLeaf.visible = false;
-      setMatTex(leftPageMat, pageSurfs[2].tex, false);
-      setMatTex(flipFrontMat, pageSurfs[3].tex, false);
-      setMatTex(flipBackMat, backSurf.tex, true);
-      startX = forward ? 0 : halfW;
-      endX = forward ? halfW : 0;
-    }
-
-    const startAngle = forward ? openAngleRad : Math.PI - openAngleRad;
-    const endAngle = forward ? Math.PI - openAngleRad : openAngleRad;
-    pageState = toState;
-    flipAnim = {
-      t: 0,
-      duration,
-      toState,
-      startAngle,
-      endAngle,
-      startX,
-      endX,
-    };
-    openGroup.position.x = startX;
-    flipLeafPivot.rotation.z = startAngle;
-    flipLeafPivot.position.y = halfThick * 0.5 + 0.0012;
-  }
-
-  const localHitScratch = new THREE.Vector3();
-  function resolveHitSide(hit) {
-    if (!hit) return null;
-    if (!flipAnim && hit.object?.userData?.comicFlipSide) {
-      return hit.object.userData.comicFlipSide;
-    }
-    if (hit.point) {
-      localHitScratch.copy(hit.point);
-      root.worldToLocal(localHitScratch);
-      return localHitScratch.x >= 0 ? 'right' : 'left';
-    }
-    return null;
-  }
-
-  function getFlipSideForHit(hit) {
-    if (!hit?.point) return null;
-    localHitScratch.copy(hit.point);
-    root.worldToLocal(localHitScratch);
-    const totalW = isComicOpen(pageState) ? COMIC_PAGE_WIDTH_M * 2 : COMIC_PAGE_WIDTH_M;
-    const u = localHitScratch.x / totalW + 0.5;
-    // Match PC CRT: keep center reading zone clear; show [LMB] cue near outer 26% margins (click still works across full half)
-    if (u > 0.26 && u < 0.74) return null;
-    const side = resolveHitSide(hit);
-    return side ? getComicFlipDirection(pageState, side) : null;
-  }
-
-  function onPrimaryClick(hit, simState) {
-    const side = resolveHitSide(hit);
-    if (!side) return false;
-    const prev = pageState;
-    const next = stepComicPage(prev, side);
-    if (next === prev) return false;
-    if (flipAnim) {
-      applyPageState(flipAnim.toState);
-    }
-    startFlipTransition(prev, next);
-    if (simState) {
-      simState.pendingAudioCue = next > prev ? 'page_next' : 'page_prev';
-    }
-    return true;
-  }
-
-  function onDrop(instant = false) {
-    visualPivot.rotation.set(0, 0, 0);
-    if (!instant && isComicOpen(pageState)) {
-      // Fold cover shut smoothly while comic glides back onto the dashboard
-      startFlipTransition(pageState, COMIC_STATE_FRONT, 0.24);
-    } else if (flipAnim || pageState !== COMIC_STATE_FRONT) {
-      applyPageState(COMIC_STATE_FRONT);
-    }
-  }
+  const booklet = createBookletFlipController({
+    root,
+    closedGroup,
+    openGroup,
+    leftLeaf,
+    rightLeaf,
+    flipLeafPivot,
+    leftPageMat,
+    rightPageMat,
+    flipFrontMat,
+    flipBackMat,
+    coverTex: coverSurf.tex,
+    backTex: backSurf.tex,
+    pageTexs: pageSurfs.map((s) => s.tex),
+    pageWidth: COMIC_PAGE_WIDTH_M,
+    thickness: COMIC_THICKNESS_M,
+    openAngleRad,
+    flipSideKey: 'comicFlipSide',
+    flipDuration: 0.30,
+    dropDuration: 0.24,
+    flipLift: 0.007,
+    glossyRoughness: 0.36,
+    matteRoughness: 0.92,
+    onDropBefore: () => visualPivot.rotation.set(0, 0, 0),
+  });
 
   const shadedMats = [
     coverFrontMat,
@@ -889,18 +773,7 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
         m.color.setScalar(shade);
       }
     }
-    if (flipAnim) {
-      const step = Math.min(dt || 0, 0.1);
-      flipAnim.t = Math.min(1, flipAnim.t + step / flipAnim.duration);
-      const u = flipAnim.t;
-      const k = u * u * (3 - 2 * u);
-      flipLeafPivot.rotation.z = flipAnim.startAngle + (flipAnim.endAngle - flipAnim.startAngle) * k;
-      flipLeafPivot.position.y = halfThick * 0.5 + 0.0012 + Math.sin(u * Math.PI) * 0.007;
-      openGroup.position.x = flipAnim.startX + (flipAnim.endX - flipAnim.startX) * k;
-      if (flipAnim.t >= 1) {
-        applyPageState(flipAnim.toState);
-      }
-    }
+    booklet.stepFlip(dt);
   }
 
   function dispose() {
@@ -925,9 +798,9 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     defaultHoldZ: 0.26,
     aphakicHoldZ: 0.23,
     maxHoldZ: 0.40,
-    getFlipSideForHit,
-    onPrimaryClick,
-    onDrop,
+    getFlipSideForHit: booklet.getFlipSideForHit,
+    onPrimaryClick: booklet.onPrimaryClick,
+    onDrop: booklet.onDrop,
   };
 
   return {
@@ -935,6 +808,6 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     pickable,
     update,
     dispose,
-    getPageState: () => pageState,
+    getPageState: booklet.getPageState,
   };
 }

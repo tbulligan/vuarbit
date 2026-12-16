@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TIME_OF_DAY_PRESETS } from '../state.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
-import { createEyeOcclusionTracker, disposeScene } from './scene_utils.js';
+import { createEyeOcclusionTracker, createRoomEnv, disposeScene } from './scene_utils.js';
 import { EXAM_VIEW_DISTANCE_M } from './exam_calibration.js';
 import {
   createAmslerTexture,
@@ -319,16 +318,7 @@ export function createExamRoomScene(renderer = null) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#c7daf0');
 
-  let envRT = null;
-  if (renderer) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    envRT = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.36;
-    roomEnv.dispose();
-    pmrem.dispose();
-  }
+  const envRT = createRoomEnv(scene, renderer, 0.36, 0.04);
 
   // Lighting rig (driven by state.timeOfDay, state.lightsOn, state.glareLightOn)
   const hemiLight = new THREE.HemisphereLight('#e5eef9', '#9ea6b0', 1.05);

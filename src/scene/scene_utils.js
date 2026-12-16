@@ -1,5 +1,15 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { computeOcclusionFromDistance } from '../state.js';
+import {
+  COMIC_STATE_BACK,
+  COMIC_STATE_FRONT,
+  COMIC_STATE_SPREAD_1,
+  COMIC_STATE_SPREAD_2,
+  getComicFlipDirection,
+  isComicOpen,
+  stepComicPage,
+} from './comic_data.js';
 
 const DISPOSE_MAP_KEYS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'normalMap', 'emissiveMap', 'alphaMap'];
 
@@ -84,6 +94,244 @@ export function createLicensePlateTexture(code = 'UD 714285') {
     ctx.textBaseline = 'middle';
     ctx.fillText(code, w * 0.5, h * 0.54);
   });
+}
+
+/**
+ * Bake a one-time RoomEnvironment PMREM cubemap onto a scene and dispose temporary generator/room safely.
+ * Returns the PMREM RenderTarget (or null in headless/null-renderer mode) for disposal in scene.dispose().
+ */
+export function createRoomEnv(scene, renderer, intensity = 0.28, sigma = 0.04) {
+  if (!renderer) return null;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomEnv = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomEnv, sigma);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = intensity;
+  roomEnv.dispose();
+  pmrem.dispose();
+  return envRT;
+}
+
+/**
+ * Deterministic pinpoint night starfield (visible toggled by scene lighting; zero raycast/fog).
+ */
+export function createStarField({
+  count = 120,
+  radius = 136,
+  azCenter = 0,
+  azSpan = Math.PI * 2,
+  minEl = 0.20,
+  maxEl = 1.25,
+  size = 1.8,
+  opacity = 0.85,
+  color = '#e6efff',
+  seed = 19941125,
+  renderOrder = -2,
+} = {}) {
+  const safeCount = Math.max(1, Math.floor(count));
+  const positions = new Float32Array(safeCount * 3);
+  let s = seed >>> 0;
+  const nextRand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const elSpan = Math.max(0.05, maxEl - minEl);
+  for (let i = 0; i < safeCount; i += 1) {
+    const az = azCenter + (nextRand() - 0.5) * azSpan;
+    const el = minEl + nextRand() * elSpan;
+    positions[i * 3] = Math.cos(el) * Math.cos(az) * radius;
+    positions[i * 3 + 1] = Math.sin(el) * radius;
+    positions[i * 3 + 2] = Math.cos(el) * Math.sin(az) * radius;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color,
+    size,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    fog: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.name = 'night_starfield';
+  points.visible = false;
+  points.renderOrder = renderOrder;
+  points.raycast = NO_RAYCAST;
+  return points;
+}
+
+/**
+ * Shared 4-state 3D page-flip controller for held booklets (Car Passenger comic & Computer MOOD II manual).
+ */
+export function createBookletFlipController({
+  root,
+  closedGroup,
+  openGroup,
+  leftLeaf,
+  rightLeaf,
+  flipLeafPivot,
+  leftPageMat,
+  rightPageMat,
+  flipFrontMat,
+  flipBackMat,
+  coverTex,
+  backTex,
+  pageTexs,
+  pageWidth,
+  thickness,
+  openAngleRad,
+  flipSideKey,
+  flipDuration = 0.28,
+  dropDuration = 0.22,
+  flipLift = 0.006,
+  glossyRoughness = 0.42,
+  matteRoughness = 0.90,
+  onDropBefore = null,
+}) {
+  let pageState = COMIC_STATE_FRONT;
+  let flipAnim = null;
+  const halfW = pageWidth * 0.5;
+  const halfThick = thickness * 0.5;
+  const localHit = new THREE.Vector3();
+
+  function setMatTex(mat, tex, glossy = false) {
+    mat.map = tex;
+    mat.roughness = glossy ? glossyRoughness : matteRoughness;
+    mat.needsUpdate = true;
+  }
+
+  function applyPageState(nextState) {
+    pageState = nextState;
+    flipAnim = null;
+    flipLeafPivot.visible = false;
+    openGroup.position.set(0, 0, 0);
+    leftLeaf.visible = true;
+    rightLeaf.visible = true;
+    const open = isComicOpen(pageState);
+    closedGroup.visible = !open;
+    openGroup.visible = open;
+    if (!open) {
+      closedGroup.rotation.z = pageState === COMIC_STATE_BACK ? Math.PI : 0;
+    } else if (pageState === COMIC_STATE_SPREAD_1) {
+      setMatTex(leftPageMat, pageTexs[0], false);
+      setMatTex(rightPageMat, pageTexs[1], false);
+    } else if (pageState === COMIC_STATE_SPREAD_2) {
+      setMatTex(leftPageMat, pageTexs[2], false);
+      setMatTex(rightPageMat, pageTexs[3], false);
+    }
+  }
+
+  function startFlipTransition(fromState, toState, duration = flipDuration) {
+    const forward = toState > fromState;
+    closedGroup.visible = false;
+    openGroup.visible = true;
+    flipLeafPivot.visible = true;
+
+    let startX = 0;
+    let endX = 0;
+    const pairKey = `${Math.min(fromState, toState)}-${Math.max(fromState, toState)}`;
+    if (pairKey === '0-1' || (fromState === COMIC_STATE_SPREAD_2 && toState === COMIC_STATE_FRONT)) {
+      leftLeaf.visible = false;
+      rightLeaf.visible = true;
+      setMatTex(rightPageMat, fromState === COMIC_STATE_SPREAD_2 ? pageTexs[3] : pageTexs[1], false);
+      setMatTex(flipFrontMat, coverTex, true);
+      setMatTex(flipBackMat, fromState === COMIC_STATE_SPREAD_2 ? pageTexs[2] : pageTexs[0], false);
+      startX = forward ? -halfW : 0;
+      endX = forward ? 0 : -halfW;
+    } else if (pairKey === '1-2') {
+      leftLeaf.visible = true;
+      rightLeaf.visible = true;
+      setMatTex(leftPageMat, pageTexs[0], false);
+      setMatTex(rightPageMat, pageTexs[3], false);
+      setMatTex(flipFrontMat, pageTexs[1], false);
+      setMatTex(flipBackMat, pageTexs[2], false);
+    } else {
+      leftLeaf.visible = true;
+      rightLeaf.visible = false;
+      setMatTex(leftPageMat, pageTexs[2], false);
+      setMatTex(flipFrontMat, pageTexs[3], false);
+      setMatTex(flipBackMat, backTex, true);
+      startX = forward ? 0 : halfW;
+      endX = forward ? halfW : 0;
+    }
+
+    const startAngle = forward ? openAngleRad : Math.PI - openAngleRad;
+    const endAngle = forward ? Math.PI - openAngleRad : openAngleRad;
+    pageState = toState;
+    flipAnim = { t: 0, duration, toState, startAngle, endAngle, startX, endX };
+    openGroup.position.x = startX;
+    flipLeafPivot.rotation.z = startAngle;
+    flipLeafPivot.position.y = halfThick * 0.5 + 0.0012;
+  }
+
+  function resolveHitSide(hit) {
+    if (!hit) return null;
+    if (!flipAnim && flipSideKey && hit.object?.userData?.[flipSideKey]) {
+      return hit.object.userData[flipSideKey];
+    }
+    if (hit.point) {
+      localHit.copy(hit.point);
+      root.worldToLocal(localHit);
+      return localHit.x >= 0 ? 'right' : 'left';
+    }
+    return null;
+  }
+
+  function getFlipSideForHit(hit) {
+    if (!hit?.point) return null;
+    localHit.copy(hit.point);
+    root.worldToLocal(localHit);
+    const totalW = isComicOpen(pageState) ? pageWidth * 2 : pageWidth;
+    const u = localHit.x / totalW + 0.5;
+    if (u > 0.26 && u < 0.74) return null;
+    const side = resolveHitSide(hit);
+    return side ? getComicFlipDirection(pageState, side) : null;
+  }
+
+  function onPrimaryClick(hit, simState) {
+    const side = resolveHitSide(hit);
+    if (!side) return false;
+    const prev = pageState;
+    const next = stepComicPage(prev, side);
+    if (next === prev) return false;
+    if (flipAnim) applyPageState(flipAnim.toState);
+    startFlipTransition(prev, next);
+    if (simState) {
+      simState.pendingAudioCue = next > prev ? 'page_next' : 'page_prev';
+    }
+    return true;
+  }
+
+  function onDrop(instant = false) {
+    onDropBefore?.();
+    if (!instant && isComicOpen(pageState)) {
+      startFlipTransition(pageState, COMIC_STATE_FRONT, dropDuration);
+    } else if (flipAnim || pageState !== COMIC_STATE_FRONT) {
+      applyPageState(COMIC_STATE_FRONT);
+    }
+  }
+
+  function stepFlip(dt) {
+    if (!flipAnim) return;
+    const step = Math.min(dt || 0, 0.1);
+    flipAnim.t = Math.min(1, flipAnim.t + step / flipAnim.duration);
+    const u = flipAnim.t;
+    const k = u * u * (3 - 2 * u);
+    flipLeafPivot.rotation.z = flipAnim.startAngle + (flipAnim.endAngle - flipAnim.startAngle) * k;
+    flipLeafPivot.position.y = halfThick * 0.5 + 0.0012 + Math.sin(u * Math.PI) * flipLift;
+    openGroup.position.x = flipAnim.startX + (flipAnim.endX - flipAnim.startX) * k;
+    if (flipAnim.t >= 1) applyPageState(flipAnim.toState);
+  }
+
+  return {
+    getFlipSideForHit,
+    onPrimaryClick,
+    onDrop,
+    stepFlip,
+    getPageState: () => pageState,
+  };
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   NO_RAYCAST,
   createGlowHaloTexture,
   createLicensePlateTexture,
+  createStarField,
   makeCanvasTexture,
 } from './scene_utils.js';
 import { ITALIAN_CAR_PALETTE, buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
@@ -78,7 +79,7 @@ function createPalazzinaFacadeTexture(wallHex, blindHex) {
         // Dark window glass backing
         ctx.fillStyle = '#202b38';
         ctx.fillRect(cx, ry, bw, bh);
-        // Partially lowered tapparelle rolling shutter (iconic Udine sky-blue/slate/cream blinds)
+        // Partially lowered tapparelle rolling shutter (classic Italian sky-blue/slate/cream blinds)
         const blindH = Math.round(bh * (ry === 362 ? 0.62 : 0.44));
         ctx.fillStyle = blindHex;
         ctx.fillRect(cx + 2, ry, bw - 4, blindH);
@@ -584,7 +585,7 @@ export function createClassroomExterior(scene, addFocusMesh) {
     exteriorGroup.add(tree);
   }
 
-  // 1960s-1980s Udine residential palazzine (clean white/light-grey/cream render, concrete balconies, blue/slate/beige tapparelle)
+  // 1960s-1980s Italian residential palazzine (clean white/light-grey/cream render, concrete balconies, blue/slate/beige tapparelle)
   const concreteSlabMat = new THREE.MeshStandardMaterial({ color: '#dcdbd6', roughness: 0.82 });
   const balconyRailMat = new THREE.MeshStandardMaterial({ color: '#5c646c', roughness: 0.48, metalness: 0.48 });
   const roofCapMat = new THREE.MeshStandardMaterial({ color: '#7d5446', roughness: 0.88 });
@@ -677,34 +678,15 @@ export function createClassroomExterior(scene, addFocusMesh) {
   skySphere.raycast = NO_RAYCAST;
   scene.add(skySphere);
 
-  const starCount = 110;
-  const starPositions = new Float32Array(starCount * 3);
-  let starSeed = 19941125;
-  const nextStarRand = () => {
-    starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
-    return starSeed / 4294967296;
-  };
-  for (let i = 0; i < starCount; i += 1) {
-    const az = Math.PI + (nextStarRand() - 0.5) * Math.PI * 1.15;
-    const el = 0.18 + nextStarRand() * 1.02;
-    const r = 140;
-    starPositions[i * 3] = Math.cos(el) * Math.cos(az) * r;
-    starPositions[i * 3 + 1] = Math.sin(el) * r;
-    starPositions[i * 3 + 2] = Math.cos(el) * Math.sin(az) * r;
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-  const starMat = new THREE.PointsMaterial({
-    color: '#e6efff',
-    size: 1.8,
-    sizeAttenuation: false,
-    transparent: true,
-    opacity: 0.85,
-    fog: false,
+  const starField = createStarField({
+    count: 110,
+    radius: 140,
+    azCenter: Math.PI,
+    azSpan: Math.PI * 1.15,
+    minEl: 0.18,
+    maxEl: 1.20,
+    seed: 19941125,
   });
-  const starField = new THREE.Points(starGeo, starMat);
-  starField.visible = false;
-  starField.raycast = NO_RAYCAST;
   scene.add(starField);
 
   const mountainCanvas = document.createElement('canvas');
