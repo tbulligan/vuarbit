@@ -23,7 +23,7 @@
 
 ### P4 — Third Scene: Car Passenger (Friuli Road — Outdoor / Night & Daylight Motion)
 - [x] Seated 1990s LHD cabin camera (dashboard, stereo/HVAC console, turning steering wheel & driver hands, windshield, side mirror/window) with head look & posture lean.
-- [x] Curving & rolling Friuli moraine road (`Udine → Fagagna → San Daniele del Friuli`, Julian Prealps silhouette, Italian signage & bend chevrons, farmhouses, oncoming traffic, wet-road speculars, HDR oncoming headlights/streetlights/taillights/setting sun).
+- [x] Curving & rolling Friuli moraine road (`Fagagna → San Daniele del Friuli`, Julian Prealps silhouette, Italian signage & bend chevrons, farmhouses, irregular oncoming traffic, wet-road speculars, own warm-halogen low beams, HDR oncoming headlights/taillights/setting sun).
 - [x] Outdoor clinical optics: aphakic `+13 D` ring scotoma, bilateral OD/OS headlight starbursts & disability glare, RP nyctalopia (`L` unlit road), peripheral field loss in motion, and traffic-depth diplopia.
 
 ### P5 — Mobile Observer Mode, Code-Splitting & `Vuarbit Grant` (Adult IOL)
@@ -40,9 +40,9 @@
 - [x] Added anonymized 1990s Italian Bonelli-format *fumetto* (`16 × 21 cm`, *"Dilan Cjan — Aganis!"*, N. 14) resting on the passenger dash, pickable with `G`, cabin-held so mouse look scans pages & glances up at the moving road freely, and flippable across Cover, 2 B&W 6-panel spreads (pp. 1–4), and editorial Back Cover via `LMB` (right page next, left page prev) with live `EN` / `IT` / `NL` speech-balloon localization and reticle cues.
 - [x] Showcases real-world near↔far switching in motion: reading small comic speech-balloon & whispered lettering at `~0.23–0.27 m` (`+17 D` bifocal lower segment, `Vuarbit Grant` reading swap, presbyopia) vs glancing up at the moving Friuli road, plus dim dusk/night cabin contrast loss and passing headlight glare on glossy cover vs matte newsprint.
 
-### P8 — Fourth Scene: 1990s Italian Downtown & Bus Stop (Piazza Primo Maggio, Udine)
-- [x] Walkable (`WASD`) 1990s Udine **Piazza Primo Maggio** street edge (*Portici* & *Giardin Grande* facing the *Castello di Udine* hill) with Piasentina sidewalks, `14 cm` physical granite curb step, zebra crosswalk, working 36 s 3-aspect red/amber/green vehicle + pedestrian traffic lights, parked 1990s cars, 7 unique glowing shopfronts (*Cartolibreria*, *Edicola*, *Farmacia* green cross, *Tabaccheria*, *Panificio*, *Gelateria*, *Bar · Caffè*), and animated sidewalk/crosswalk pedestrians.
-- [x] *ATM Udine* bus shelter with walk-up backlit timetable (`0.25–0.40 m`), grabbable (`G`) folded pocket timetable + paper bus ticket on the bench (seated & mobile friendly), and approaching 1990s ministerial-orange urban buses cycling authentic Piazza I Maggio routes (`1`, `2`, `3`, `7`, `8`, `9`) with illuminated route signs (`45 m → 4 m`), stop-line braking, crosswalk yielding, and sliding folding doors.
+### P8 — Fourth Scene: 1990s Italian Downtown & Bus Stop
+- [x] Walkable (`WASD`) 1990s downtown street edge (*Portici* & promenade facing hilltop castle) with Piasentina sidewalks, `14 cm` physical granite curb step, zebra crosswalk, working 36 s 3-aspect red/amber/green vehicle + pedestrian traffic lights, parked 1990s cars, 7 unique glowing shopfronts (*Cartolibreria*, *Edicola*, *Farmacia* green cross, *Tabaccheria*, *Panificio*, *Gelateria*, *Bar · Caffè*), and animated sidewalk/crosswalk pedestrians.
+- [x] Downtown ATM bus shelter with walk-up backlit timetable (`0.25–0.40 m`), grabbable (`G`) folded pocket timetable + paper bus ticket on the bench (seated & mobile friendly), and approaching 1990s ministerial-orange urban buses cycling urban routes (`1`, `2`, `3`, `7`, `8`, `9`) with illuminated route signs (`45 m → 4 m`), stop-line braking, crosswalk yielding, and sliding folding doors.
 - [x] Highest-impact daily-life low-vision scenario: distance route-number anxiety (aphakia/myopia/AMD/cataracts/nystagmus/diplopia), curb & pedestrian peripheral hazards (glaucoma/RP tunnel vision & aphakic ring scotoma), CVD traffic-signal ambiguity, and dusk/night urban shopfront, pharmacy cross, streetlight (`L`), and headlight glare.
 
 ### P9 — Fifth Scene: 1994 Computer Study (`Computer` — Radiant CRT & Intermediate Distance)

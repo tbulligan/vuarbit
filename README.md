@@ -9,9 +9,9 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 ## Scenes (5)
 
 - **1990s Classroom** (`Classroom`): Walkable and seated Italian middle-school classroom with classmates, `3.8 m` blackboard, `0.5 cm` squared workbook, and pickable/rotatable desk props (pencil, eraser, pencil case, ruler, sharpener).
-- **Car Passenger** (`Car Passenger`): Seated LHD cabin cruising a curving hillside road in Friuli, Italy with wet-road speculars, passing route signage, oncoming HDR headlights, taillights, streetlights, daylight/dusk/night lighting, and a pickable, 3D-flippable 1990s Bonelli-format comic book (*"Dilan Cjan — Aganis!"*, localized in `EN` / `IT` / `NL`).
-- **Bus Stop** (`Bus Stop`): Walkable 1994 street scene inspired by Piazza Primo Maggio, Udine (Friuli, Italy) & ATM bus shelter with `14 cm` granite curb step, zebra crosswalk, `36 s` vehicle & pedestrian traffic signals, approaching orange urban buses (routes `1/2/3/7/8/9`), backlit shelter timetable, pickable pocket timetable, animated pedestrians, shopfronts, and a Castello di Udine hill vista (stylised recreation, not a surveyed replica).
-- **Computer** (`Computer`): Seated 1994 study desk with a curved 15" radiant CRT monitor at `0.65 m` cycling 4 live modes via `LMB` right/left (*"MOOD II: Haze on Earth"* 2.5D raycaster, DOS 6.22 prompt, 1994 Desktop/Write, Standby), dynamic phosphor desk spill, toggleable desk lamp (`L`), 486DX2-66 PC, pickable 3.5" floppy disk, and a 2nd-floor window vista over a stylised hilltop town inspired by San Daniele del Friuli.
+- **Car Passenger** (`Car Passenger`): Seated LHD cabin cruising a curving hillside road in Friuli, Italy with wet-road speculars, passing route signage, irregular oncoming HDR headlights, taillights, own twin warm-halogen low beams, daylight/dusk/night lighting, articulated driver, and a pickable, 3D-flippable 1990s Bonelli-format comic book (*"Dilan Cjan — Aganis!"*, localized in `EN` / `IT` / `NL`).
+- **Bus Stop** (`Bus Stop`): Walkable 1994 downtown street scene (Friuli, Italy) & ATM bus shelter with `14 cm` granite curb step, zebra crosswalk, `36 s` vehicle & pedestrian traffic signals, approaching orange urban buses (routes `1/2/3/7/8/9`), backlit shelter timetable, pickable pocket timetable, animated pedestrians, shopfronts, and a hilltop castle vista (stylised recreation, not a surveyed replica).
+- **Computer** (`Computer`): Walkable 1994 study starting seated on a 5-star swivel chair at a curved 15" radiant CRT monitor (`0.65 m`) cycling 4 live modes via `LMB` right/left (*"MOOD II: Haze on Earth"* 2.5D raycaster, DOS 6.22 prompt, 1994 Desktop/Write, Standby), dynamic phosphor desk spill, toggleable desk lamp (`L`), 486DX2-66 PC, pickable 3.5" floppy disk, empty hot-cocoa mug, shelf flippable *MOOD II* manual, and a 2nd-floor window vista over a stylised hilltop town in Friuli.
 - **1990s Optometry Exam Room** (`Exam Room`): Angular-calibrated `4.0 m` backlit ETDRS/Snellen acuity chart with duochrome bar, Pelli-Robson contrast chart, Amsler grid, Machado-calibrated Ishihara plates, pickable near Jaeger/Amsler/Ishihara cards, and a toggleable HDR point-light glare lamp.
 
 ## Presets & Optical Engine
@@ -35,8 +35,8 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | `WASD` / Arrows | Walk (standing), shift posture (seated), or move held object in view |
 | `E` / `Q` or Mouse Wheel | Lean forward/back or adjust held object distance |
 | `X` | Sit / stand (Classroom, Bus Stop, Computer & Exam Room) |
-| `G` | Grab / put down desk props, near-vision cards, comic book, pocket timetable, or floppy disk |
-| `LMB` | Flip held comic book pages or cycle CRT screen modes (right = next, left = prev) |
+| `G` | Grab / put down desk props, near-vision cards, comic book, pocket timetable, floppy disk, cocoa mug, or manual |
+| `LMB` | Flip held comic book / manual pages or cycle CRT screen modes (right = next, left = prev) |
 | `RMB` drag | Rotate held object for close-up inspection |
 | `F` | Toggle `Focus` ON / OFF (curbs MLN & softens OS competition at fatigue cost) |
 | `C` (hold) | Slit squint (anisotropic vertical pinhole blur reduction at rapid fatigue cost) |
@@ -44,7 +44,7 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | `Z` | Toggle glasses ON / OFF (or cycle `Grant` Distance / Computer / Reading / Off) |
 | `N` | Cycle to next 3D scene |
 | `I` / `O` | Cycle previous / next clinical preset |
-| `L` | Toggle ceiling lights, road lights, street lights, or desk lamp ON / OFF |
+| `L` | Toggle ceiling lights, shopfront/shelter lights, or desk lamp ON / OFF |
 | `T` | Cycle Time of Day (Sunny / Overcast / Dusk / Night) |
 | `P` | Open / close Visual Settings, Presets & Scenes drawer |
 | `R` | Close / rest eyes (opaque eyelids; recovers fatigue) |
