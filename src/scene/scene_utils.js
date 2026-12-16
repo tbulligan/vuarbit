@@ -134,6 +134,14 @@ export function createEyeOcclusionTracker({
   minFocusDist = 0.04,
 } = {}) {
   let heldLiftY = 0;
+  const isWorldVisible = (obj) => {
+    let cur = obj;
+    while (cur) {
+      if (cur.visible === false) return false;
+      cur = cur.parent;
+    }
+    return true;
+  };
   let envRayFrame = 0;
   let cachedEnvOcclOD = 0;
   let cachedEnvOcclOS = 0;
@@ -158,6 +166,13 @@ export function createEyeOcclusionTracker({
   const targetHeldQuat = new THREE.Quaternion();
   const swayQuat = new THREE.Quaternion();
   const zAxis = new THREE.Vector3(0, 0, 1);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const grabAnchorPos = new THREE.Vector3();
+  const grabAnchorQuat = new THREE.Quaternion();
+  let grabAnchorMode = null;
+  const anchorFwd = new THREE.Vector3();
+  const anchorRight = new THREE.Vector3();
+  const eyeDelta = new THREE.Vector3();
   const swayOut = { x: 0, y: 0, roll: 0 };
   const toTarget = new THREE.Vector3();
   const heldBox = new THREE.Box3();
@@ -184,6 +199,9 @@ export function createEyeOcclusionTracker({
     if (heldEntry && heldEntry !== prevHeldEntry) {
       grabStartPos.copy(heldEntry.mesh.position);
       grabStartQuat.copy(heldEntry.mesh.quaternion);
+      grabAnchorPos.copy(camera.position);
+      grabAnchorQuat.setFromAxisAngle(yAxis, Math.atan2(-forward.x, -forward.z));
+      grabAnchorMode = state.mode;
       grabT = 0;
       if (droppingEntry === heldEntry) {
         droppingEntry = null;
@@ -218,19 +236,39 @@ export function createEyeOcclusionTracker({
       heldRotQuat.setFromEuler(heldRotEuler);
       const baseTilt = heldTiltFn ? heldTiltFn(heldEntry) : null;
       if (heldEntry.anchorToHead === false) {
-        // Seat-anchored hands (Option A): comic stays steady in passenger lap/hands while WASD moves head/torso across pages like Classroom workbook
-        const anchorOrigin = seatAnchorPos || camera.position;
-        heldWorldPos.set(anchorOrigin.x + off.x, anchorOrigin.y + off.y, anchorOrigin.z - off.z);
-        // Yield gently forward if head pans/leans right up to held comic and sync heldOffset.z (zero Q-key windup)
+        // Comic/manual-style hands: steady in space at seat (Car) or grab heading (Computer) so mouse look scans pages freely
+        const minEyeClearance = (state.glassesOn ? 0.052 : 0.044) + (heldEntry.halfDepth || 0.036);
         if (seatAnchorPos) {
-          const minEyeClearance = (state.glassesOn ? 0.052 : 0.044) + (heldEntry.halfDepth || 0.036);
+          heldWorldPos.set(seatAnchorPos.x + off.x, seatAnchorPos.y + off.y, seatAnchorPos.z - off.z);
+          // Yield gently forward if head pans/leans right up to held comic and sync heldOffset.z (zero Q-key windup)
           const maxWorldZ = camera.position.z - minEyeClearance;
           if (heldWorldPos.z > maxWorldZ) {
             heldWorldPos.z = maxWorldZ;
-            off.z = Math.max(minEyeClearance, anchorOrigin.z - maxWorldZ);
+            off.z = Math.max(minEyeClearance, seatAnchorPos.z - maxWorldZ);
           }
+          targetHeldQuat.copy(heldRotQuat);
+        } else {
+          if (state.mode !== grabAnchorMode) {
+            grabAnchorPos.copy(camera.position);
+            grabAnchorQuat.setFromAxisAngle(yAxis, Math.atan2(-forward.x, -forward.z));
+            grabAnchorMode = state.mode;
+          }
+          anchorFwd.set(0, 0, -1).applyQuaternion(grabAnchorQuat);
+          anchorRight.set(1, 0, 0).applyQuaternion(grabAnchorQuat);
+          heldWorldPos
+            .copy(grabAnchorPos)
+            .addScaledVector(anchorRight, off.x)
+            .addScaledVector(anchorFwd, off.z);
+          heldWorldPos.y += off.y;
+          eyeDelta.copy(heldWorldPos).sub(camera.position);
+          const alongFwd = eyeDelta.dot(anchorFwd);
+          if (alongFwd < minEyeClearance) {
+            const push = minEyeClearance - alongFwd;
+            heldWorldPos.addScaledVector(anchorFwd, push);
+            off.z += push;
+          }
+          targetHeldQuat.copy(grabAnchorQuat).multiply(heldRotQuat);
         }
-        targetHeldQuat.copy(heldRotQuat);
         if (baseTilt) targetHeldQuat.multiply(baseTilt);
       } else {
         localHeld.set(off.x, off.y, -off.z);
@@ -364,7 +402,7 @@ export function createEyeOcclusionTracker({
           raycaster.far = 0.25;
           const eyeHits = raycaster.intersectObjects(focusTargets, true);
           for (let i = 0; i < eyeHits.length; i += 1) {
-            if (!heldRoot || !isHeldObj(eyeHits[i].object)) {
+            if (isWorldVisible(eyeHits[i].object) && (!heldRoot || !isHeldObj(eyeHits[i].object))) {
               return computeOcclusionFromDistance(eyeHits[i].distance);
             }
           }
@@ -406,8 +444,15 @@ export function createEyeOcclusionTracker({
     raycaster.near = rayNear;
     raycaster.far = rayFar;
     const hits = raycaster.intersectObjects(focusTargets, true);
-    if (hits.length > 0) {
-      state.focusDistM = Math.min(rayFar, Math.max(minFocusDist, hits[0].distance));
+    let firstVisHit = null;
+    for (let i = 0; i < hits.length; i += 1) {
+      if (isWorldVisible(hits[i].object)) {
+        firstVisHit = hits[i];
+        break;
+      }
+    }
+    if (firstVisHit) {
+      state.focusDistM = Math.min(rayFar, Math.max(minFocusDist, firstVisHit.distance));
     } else {
       state.focusDistM = defaultFocusDistM;
     }

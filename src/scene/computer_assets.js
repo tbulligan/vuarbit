@@ -545,61 +545,6 @@ export function createStudyPlasterTexture() {
   );
 }
 
-export function createMood2BoxTexture() {
-  return makeCanvasTexture(256, 340, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0.0, '#07141e');
-    g.addColorStop(0.45, '#134658');
-    g.addColorStop(0.76, '#2b8a84');
-    g.addColorStop(1.0, '#091820');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-
-    // Misty Friulian alpine peaks & bridge silhouette
-    ctx.fillStyle = '#0c202a';
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    ctx.lineTo(0, 210);
-    ctx.lineTo(54, 158);
-    ctx.lineTo(118, 194);
-    ctx.lineTo(184, 148);
-    ctx.lineTo(256, 198);
-    ctx.lineTo(256, h);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing cyan mist moon & Agana silhouette
-    const mg = ctx.createRadialGradient(w * 0.5, 168, 6, w * 0.5, 168, 56);
-    mg.addColorStop(0, 'rgba(165, 255, 245, 0.85)');
-    mg.addColorStop(1, 'rgba(40, 180, 190, 0)');
-    ctx.fillStyle = mg;
-    ctx.fillRect(w * 0.5 - 60, 108, 120, 120);
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.font = '900 50px Georgia, serif';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#06131a';
-    ctx.strokeText('MOOD II', w * 0.5, 28);
-    const lg = ctx.createLinearGradient(0, 28, 0, 86);
-    lg.addColorStop(0.0, '#d6fff8');
-    lg.addColorStop(0.5, '#54d8c8');
-    lg.addColorStop(1.0, '#1c6d78');
-    ctx.fillStyle = lg;
-    ctx.fillText('MOOD II', w * 0.5, 28);
-
-    ctx.font = 'bold 17px "Courier New", monospace';
-    ctx.fillStyle = '#a4f8ea';
-    ctx.fillText('HAZE ON EARTH', w * 0.5, 90);
-
-    ctx.fillStyle = 'rgba(4, 14, 20, 0.78)';
-    ctx.fillRect(16, h - 46, w - 32, 30);
-    ctx.fillStyle = '#d4f2f0';
-    ctx.font = 'bold 13px Arial, sans-serif';
-    ctx.fillText('IBM PC · 3.5" HD · VGA', w * 0.5, h - 38);
-  });
-}
-
 export function createCalendar1994Texture() {
   return makeCanvasTexture(384, 512, (ctx, w, h) => {
     ctx.fillStyle = '#f5f1e6';
@@ -721,5 +666,404 @@ export function createCampanileClockTexture() {
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);
     ctx.fill();
+  });
+}
+
+/**
+ * 1994 AT 486DX2 mini-tower rear steel I/O panel (PSU fan grille, IEC power, AT DIN, serial/parallel/VGA/audio, ISA slots).
+ */
+export function createPcRearTexture() {
+  return makeCanvasTexture(256, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#b4b2ac';
+    ctx.fillRect(0, 0, w, h);
+    // Outer beige case lip
+    ctx.strokeStyle = '#c8c0ad';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+
+    // Top PSU housing + 80mm fan grille
+    ctx.fillStyle = '#9b9a95';
+    ctx.fillRect(18, 18, w - 36, 138);
+    ctx.strokeStyle = '#4c4e52';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, w - 36, 138);
+    const fx = 86;
+    const fy = 86;
+    ctx.fillStyle = '#26282c';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#b4b6ba';
+    ctx.lineWidth = 2;
+    for (const r of [14, 26, 38]) {
+      ctx.beginPath();
+      ctx.arc(fx, fy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(fx - 46, fy);
+    ctx.lineTo(fx + 46, fy);
+    ctx.moveTo(fx, fy - 46);
+    ctx.lineTo(fx, fy + 46);
+    ctx.stroke();
+
+    // IEC AC socket + red 230V voltage selector
+    ctx.fillStyle = '#1e2024';
+    ctx.fillRect(156, 46, 54, 40);
+    ctx.fillStyle = '#8b9098';
+    ctx.fillRect(166, 62, 7, 14);
+    ctx.fillRect(180, 54, 7, 14);
+    ctx.fillRect(194, 62, 7, 14);
+    ctx.fillStyle = '#a62822';
+    ctx.fillRect(168, 102, 32, 18);
+    ctx.fillStyle = '#f2eadc';
+    ctx.font = 'bold 11px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('230V', 184, 115);
+
+    // AT 5-pin DIN keyboard port + serial COM1/COM2 + parallel LPT1
+    ctx.fillStyle = '#24262b';
+    ctx.beginPath();
+    ctx.arc(54, 198, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#60646b';
+    ctx.stroke();
+    ctx.fillStyle = '#33363c';
+    ctx.font = 'bold 11px Arial, sans-serif';
+    ctx.fillText('KB', 54, 224);
+
+    // 7 horizontal ISA/VLB expansion slot brackets (VGA blue DE-15, SoundBlaster 16 jacks, gameport)
+    for (let i = 0; i < 7; i += 1) {
+      const sy = 248 + i * 32;
+      ctx.fillStyle = i === 1 || i === 3 || i === 4 ? '#aeb2b8' : '#969a9f';
+      ctx.fillRect(36, sy, 184, 24);
+      ctx.strokeStyle = '#5c6066';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(36, sy, 184, 24);
+      if (i === 1) {
+        // Blue VGA DE-15 port
+        ctx.fillStyle = '#224a8f';
+        ctx.fillRect(62, sy + 5, 42, 14);
+        ctx.fillStyle = '#1b1d21';
+        ctx.fillRect(67, sy + 8, 32, 8);
+      } else if (i === 3) {
+        // Parallel DB-25 magenta/beige + COM1 DB-9
+        ctx.fillStyle = '#7e3b68';
+        ctx.fillRect(54, sy + 5, 64, 14);
+        ctx.fillStyle = '#2a6b62';
+        ctx.fillRect(136, sy + 5, 36, 14);
+      } else if (i === 4) {
+        // SoundBlaster 16: 3.5mm line/mic/spk jacks + gold DA-15 gameport
+        for (let j = 0; j < 3; j += 1) {
+          ctx.fillStyle = '#1d1f22';
+          ctx.beginPath();
+          ctx.arc(58 + j * 20, sy + 12, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#b48d3a';
+        ctx.fillRect(126, sy + 5, 46, 14);
+      }
+    }
+
+    // Rear lower vent slots
+    ctx.fillStyle = '#3c3f44';
+    for (let i = 0; i < 6; i += 1) {
+      ctx.fillRect(40 + i * 28, h - 34, 18, 12);
+    }
+  });
+}
+
+/**
+ * 1024x384 ceramic mug exterior wrap: "DILAN CJAN" character name + stylized Bonelli B&W ink portrait
+ * on front (u = 0.25), clean blank handle side (u = 0.50), minimal back mark (u = 0.75).
+ */
+export function createDilanCjanMugTexture() {
+  const cx = 256;
+  const py = 46;
+  const pw = 290;
+  const px = cx - pw * 0.5;
+  const portCx = cx;
+  const portCy = py + 172;
+  const rx = 104;
+  const ry = 112;
+
+  const tex = makeCanvasTexture(1024, 384, (ctx, w, h) => {
+    // Warm glazed cream porcelain base
+    ctx.fillStyle = '#efe9dc';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle top & bottom crimson-ink rim bands
+    ctx.fillStyle = '#9c221d';
+    ctx.fillRect(0, 18, w, 9);
+    ctx.fillRect(0, h - 27, w, 9);
+    ctx.fillStyle = '#16171a';
+    ctx.fillRect(0, 30, w, 2.5);
+    ctx.fillRect(0, h - 32.5, w, 2.5);
+
+    // Bold crimson "DILAN CJAN" masthead at top (u = 0.25 -> faces +Z front)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#b41f19';
+    ctx.font = '900 42px Georgia, "Times New Roman", serif';
+    ctx.fillText('DILAN CJAN', cx, py + 24);
+    ctx.fillStyle = '#16171a';
+    ctx.fillRect(px + 22, py + 48, pw - 44, 3);
+
+    // Fallback Dilan Cjan portrait (upturned dark trench coat, charcoal shirt, glowing amber oil lantern)
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(portCx, portCy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    const bgG = ctx.createRadialGradient(portCx + 42, portCy + 28, 10, portCx, portCy, ry * 1.15);
+    bgG.addColorStop(0.0, '#f4ba62');
+    bgG.addColorStop(0.38, '#385266');
+    bgG.addColorStop(1.0, '#0c1622');
+    ctx.fillStyle = bgG;
+    ctx.fillRect(portCx - rx, portCy - ry, rx * 2, ry * 2);
+
+    // Dark brown/charcoal trench coat with upturned wide collar
+    ctx.fillStyle = '#1b1817';
+    ctx.beginPath();
+    ctx.moveTo(portCx - 110, portCy + 118);
+    ctx.quadraticCurveTo(portCx - 80, portCy + 46, portCx - 30, portCy + 34);
+    ctx.lineTo(portCx + 28, portCy + 34);
+    ctx.quadraticCurveTo(portCx + 76, portCy + 48, portCx + 106, portCy + 118);
+    ctx.closePath();
+    ctx.fill();
+    // Dark charcoal open-collar shirt (matches comic Dilan Cjan)
+    ctx.fillStyle = '#333134';
+    ctx.beginPath();
+    ctx.moveTo(portCx - 24, portCy + 38);
+    ctx.lineTo(portCx + 20, portCy + 38);
+    ctx.lineTo(portCx - 2, portCy + 102);
+    ctx.closePath();
+    ctx.fill();
+    // Upturned trench lapels catching lantern glow
+    ctx.strokeStyle = '#9c7852';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(portCx - 32, portCy + 26);
+    ctx.lineTo(portCx - 16, portCy + 64);
+    ctx.moveTo(portCx + 26, portCy + 26);
+    ctx.lineTo(portCx + 12, portCy + 64);
+    ctx.stroke();
+
+    // 3/4 profile head + tousled dark hair
+    ctx.fillStyle = '#e5cfb4';
+    ctx.beginPath();
+    ctx.ellipse(portCx - 8, portCy - 14, 32, 42, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#181414';
+    ctx.beginPath();
+    ctx.moveTo(portCx - 42, portCy - 16);
+    ctx.quadraticCurveTo(portCx - 46, portCy - 60, portCx - 10, portCy - 66);
+    ctx.quadraticCurveTo(portCx + 26, portCy - 64, portCx + 32, portCy - 16);
+    ctx.lineTo(portCx + 22, portCy - 26);
+    ctx.quadraticCurveTo(portCx, portCy - 44, portCx - 30, portCy - 28);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm glowing oil lantern at right side of medallion
+    ctx.fillStyle = '#ffd67a';
+    ctx.beginPath();
+    ctx.ellipse(portCx + 54, portCy + 38, 12, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#151518';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(portCx + 40, portCy + 16, 28, 44);
+    ctx.restore();
+
+    ctx.strokeStyle = '#141518';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(portCx, portCy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Clean back publisher stamp centered at u = 0.75 (x = 768)
+    ctx.fillStyle = '#18181b';
+    ctx.font = 'bold 26px Georgia, serif';
+    ctx.fillText('FRIÛL COMICS', 768, h * 0.5);
+  });
+
+  // Composite actual Dilan Cjan portrait crop from shipped comic cover art in browser runtime
+  if (typeof Image !== 'undefined' && tex?.image?.getContext) {
+    let disposed = false;
+    tex.addEventListener?.('dispose', () => {
+      disposed = true;
+    });
+    const base = (import.meta?.env?.BASE_URL || './').replace(/\/?$/, '/');
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (disposed) return;
+      const ctx = tex.image.getContext('2d');
+      if (!ctx || !img.naturalWidth || !img.naturalHeight) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(portCx, portCy, rx - 1.5, ry - 1.5, 0, 0, Math.PI * 2);
+      ctx.clip();
+      const sx = img.naturalWidth * 0.54;
+      const sy = img.naturalHeight * 0.40;
+      const sw = img.naturalWidth * 0.42;
+      const sh = img.naturalHeight * 0.36;
+      ctx.drawImage(img, sx, sy, sw, sh, portCx - rx, portCy - ry, rx * 2, ry * 2);
+      ctx.restore();
+      ctx.strokeStyle = '#141518';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(portCx, portCy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      tex.needsUpdate = true;
+    };
+    img.src = `${base}assets/comic/cover.webp`;
+  }
+  return tex;
+}
+
+/**
+ * Empty ceramic mug interior bottom with dried hot-cocoa ring & light cocoa-powder sediment.
+ */
+export function createCocoaBottomTexture() {
+  return makeCanvasTexture(256, 256, (ctx, w, h) => {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const baseG = ctx.createRadialGradient(cx, cy, 12, cx, cy, 128);
+    baseG.addColorStop(0.0, '#efe7d8');
+    baseG.addColorStop(0.76, '#e2d7c5');
+    baseG.addColorStop(1.0, '#c8b9a3');
+    ctx.fillStyle = baseG;
+    ctx.fillRect(0, 0, w, h);
+
+    // Faint dried hot-cocoa film & outer meniscus ring
+    const cocoaG = ctx.createRadialGradient(cx + 6, cy - 4, 18, cx + 6, cy - 4, 96);
+    cocoaG.addColorStop(0.0, 'rgba(116, 74, 46, 0.14)');
+    cocoaG.addColorStop(0.68, 'rgba(104, 62, 36, 0.24)');
+    cocoaG.addColorStop(0.84, 'rgba(84, 46, 24, 0.58)');
+    cocoaG.addColorStop(0.95, 'rgba(96, 56, 32, 0.22)');
+    cocoaG.addColorStop(1.0, 'rgba(96, 56, 32, 0.0)');
+    ctx.fillStyle = cocoaG;
+    ctx.beginPath();
+    ctx.arc(cx + 6, cy - 4, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fine dried cocoa-powder speckles settled at the bottom
+    const rand = makePrng(9407);
+    for (let i = 0; i < 160; i += 1) {
+      const ang = rand() * Math.PI * 2;
+      const rad = Math.sqrt(rand()) * 86;
+      const sx = cx + 5 + Math.cos(ang) * rad;
+      const sy = cy - 4 + Math.sin(ang) * rad;
+      ctx.fillStyle = `rgba(74, 38, 19, ${0.22 + rand() * 0.36})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 0.8 + rand() * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+/**
+ * Empty ceramic mug interior wall with subtle dried hot-cocoa tidemark ring near the lower rim.
+ */
+export function createCocoaWallTexture() {
+  return makeCanvasTexture(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#ece5d7';
+    ctx.fillRect(0, 0, w, h);
+    // Faint warm cocoa dried tidemark around lower third (y ~ 72..92)
+    for (let x = 0; x < w; x += 2) {
+      const wave = Math.sin((x / w) * Math.PI * 4) * 3.5 + Math.cos((x / w) * Math.PI * 6 + 1.1) * 1.8;
+      const y = 84 + wave;
+      ctx.fillStyle = 'rgba(104, 62, 36, 0.34)';
+      ctx.fillRect(x, y, 2, 3.5);
+      ctx.fillStyle = 'rgba(122, 78, 48, 0.14)';
+      ctx.fillRect(x, y + 3, 2, h - y);
+    }
+  });
+}
+
+/**
+ * Framed vintage Friulian Prealps mountain landscape print for the back study wall.
+ */
+export function createAlpsPrintTexture() {
+  return makeCanvasTexture(512, 384, (ctx, w, h) => {
+    // Cream gallery mat border
+    ctx.fillStyle = '#e5ddcb';
+    ctx.fillRect(0, 0, w, h);
+
+    const mx = 34;
+    const my = 32;
+    const pw = w - mx * 2;
+    const ph = h - my * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx, my, pw, ph);
+    ctx.clip();
+
+    // Warm autumn alpine sky gradient
+    const sky = ctx.createLinearGradient(0, my, 0, my + ph * 0.68);
+    sky.addColorStop(0.0, '#2c5478');
+    sky.addColorStop(0.55, '#6b9ab8');
+    sky.addColorStop(1.0, '#e6c9a2');
+    ctx.fillStyle = sky;
+    ctx.fillRect(mx, my, pw, ph);
+
+    // Distant sunlit snow-capped Julian/Carnic peaks
+    const drawRidge = (pts, fill) => {
+      ctx.beginPath();
+      ctx.moveTo(mx, my + ph);
+      for (const [rx, ry] of pts) {
+        ctx.lineTo(mx + rx * pw, my + ry * ph);
+      }
+      ctx.lineTo(mx + pw, my + ph);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    drawRidge(
+      [[0.0, 0.56], [0.14, 0.34], [0.27, 0.44], [0.43, 0.22], [0.58, 0.40], [0.74, 0.26], [0.89, 0.41], [1.0, 0.35]],
+      '#6f87a1'
+    );
+    // Crisp sunlit snow facets on peak ridges
+    ctx.fillStyle = '#f2ede3';
+    for (const [px, py, sx, sy] of [
+      [0.43, 0.22, 0.08, 0.14],
+      [0.74, 0.26, 0.07, 0.12],
+      [0.14, 0.34, 0.06, 0.10],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(mx + px * pw, my + py * ph);
+      ctx.lineTo(mx + (px + sx) * pw, my + (py + sy) * ph);
+      ctx.lineTo(mx + (px + sx * 0.25) * pw, my + (py + sy * 0.85) * ph);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Mid-distance forested Prealps ridge
+    drawRidge(
+      [[0.0, 0.68], [0.18, 0.52], [0.36, 0.62], [0.56, 0.48], [0.76, 0.58], [0.92, 0.50], [1.0, 0.58]],
+      '#3c5a4b'
+    );
+    // Foreground sunlit moraine meadow & silver-fir silhouettes
+    drawRidge(
+      [[0.0, 0.80], [0.25, 0.72], [0.55, 0.78], [0.82, 0.70], [1.0, 0.76]],
+      '#526e44'
+    );
+    ctx.fillStyle = '#243c2c';
+    for (const [tx, ty, th] of [
+      [0.12, 0.79, 0.15], [0.16, 0.81, 0.12], [0.82, 0.76, 0.17], [0.87, 0.79, 0.13],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(mx + tx * pw, my + (ty - th) * ph);
+      ctx.lineTo(mx + (tx - 0.025) * pw, my + (ty + 0.05) * ph);
+      ctx.lineTo(mx + (tx + 0.025) * pw, my + (ty + 0.05) * ph);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = '#6c5a44';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(mx, my, pw, ph);
   });
 }

@@ -27,7 +27,7 @@ function primeWebKitUnlock(audioCtx) {
 }
 
 /**
- * Pure tinnitus master gain curve: barely-there habituated whisper on desktop headphones (0.0009),
+ * Pure tinnitus master gain curve: gentle whisper on desktop headphones & laptop speakers (0.0018),
  * slightly lifted floor on touch/mobile speakers (0.0035) to clear speaker noise floor, swelling past tipping point.
  */
 export function computeTinnitusGain(state) {
@@ -39,7 +39,7 @@ export function computeTinnitusGain(state) {
   }
   const isTouch = Boolean(state?.isTouchDevice);
   const rawLevel =
-    (isTouch ? 0.0035 : 0.0009) +
+    (isTouch ? 0.0035 : 0.0018) +
     (isTouch ? 0.0045 : 0.0024) * fatigue +
     (isTouch ? 0.018 : 0.0135) * Math.pow(decomp, 1.5);
   return Math.min(MAX_TOTAL_GAIN, rawLevel * tinnitusScale);

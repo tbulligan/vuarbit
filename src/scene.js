@@ -1106,8 +1106,8 @@ export function createClassroomScene(renderer = null) {
   const deskPos = new THREE.Vector3(-1.92, 0.73, -1.37);
   const seatPose = {
     position: new THREE.Vector3(-1.92, 1.06, -1.05),
-    yaw: 0.0,
-    pitch: 0.02,
+    yaw: -0.44,
+    pitch: -0.02,
   };
   const standPose = {
     position: new THREE.Vector3(-0.78, 1.40, -0.45),
@@ -1231,7 +1231,7 @@ export function createClassroomScene(renderer = null) {
       }
       lampTubeMat.emissiveIntensity = lightsOn ? 2.6 : 0.0;
       glassMat.opacity = lightsOn ? 0.06 + (1.0 - todPreset.outdoorLux) * 0.14 : 0.05;
-      scene.environmentIntensity = 0.03 + todPreset.outdoorLux * 0.24 + (lightsOn ? 0.18 : 0.0);
+      scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24 + (lightsOn ? 0.18 : 0.0);
     }
 
     // Gaze-dependent light reaching closed eyelids (scaled by actual outdoor & ceiling flux)

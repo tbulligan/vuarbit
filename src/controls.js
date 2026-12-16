@@ -122,15 +122,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     );
   }
 
-  function isWithinPickupRange() {
-    if (state.mode === 'seated') return true;
-    const horizDistToDesk = Math.hypot(
-      standPos.x - activeSceneApi.deskPos.x,
-      standPos.z - activeSceneApi.deskPos.z
-    );
-    return horizDistToDesk <= 1.65;
-  }
-
   function setDominantEyeRay(camera, near, far) {
     camera.getWorldDirection(forward);
     right.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -144,9 +135,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   function findAimedPickable(camera) {
     if (!camera || activeSceneApi.pickables.length === 0) return null;
     if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
-    if (!isWithinPickupRange()) {
-      return null;
-    }
 
     // Raycast from rendered dominant eye position (+-2.9 cm) so close-range aim matches screen reticle
     setDominantEyeRay(camera, 0.02, MAX_PICKUP_DIST);
@@ -180,7 +168,6 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   function findTappedPickable(camera, ndc) {
     if (!camera || activeSceneApi.pickables.length === 0) return null;
     if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
-    if (!isWithinPickupRange()) return null;
 
     raycaster.setFromCamera(ndc, camera);
     raycaster.near = 0.02;
@@ -319,6 +306,9 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     }
   }
 
+  const getSeatedLeanFwd = () =>
+    activeSceneApi.seatLeanRange?.fwd ?? (activeSceneApi.canStand === false ? 0.18 : 0.28);
+
   function applySeatedPan(fwdInput, strafeInput, step) {
     if (state.mode !== 'seated' || (fwdInput === 0 && strafeInput === 0)) return;
     forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
@@ -329,7 +319,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       .addScaledVector(right, strafeInput);
     if (moveDir.lengthSq() <= 1e-6) return;
     const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-    const leanScale = activeSceneApi.canStand === false ? 0.18 : 0.28;
+    const leanScale = getSeatedLeanFwd();
     const panSpeed = 0.34 - 0.14 * clamp(state.lean, 0, 1);
     moveDir.normalize().multiplyScalar(panSpeed * step);
     const fwdLean = state.lean * leanScale;
@@ -946,8 +936,8 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       const xySpeed = 0.68 * zDist;
       const zSpeed = 0.20 + 0.45 * zDist;
 
-      if (heldItem?.anchorToHead === false) {
-        // Option A (seat-anchored comic): WASD moves head/torso across pages identically to Classroom workbook; E/Q/Scroll sets reading distance
+      if (heldItem?.anchorToHead === false && state.mode === 'seated') {
+        // Seat-anchored comic/manual: WASD moves head/torso across pages identically to Classroom workbook; E/Q/Scroll sets reading distance
         applySeatedPan(fwdInput, strafeInput, step);
       } else {
         state.heldOffset.x = clamp(state.heldOffset.x + strafeInput * xySpeed * step, -0.22, 0.22);
@@ -1020,13 +1010,12 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       camera.rotation.z = 0;
 
       if (state.mode === 'seated') {
-        // Yaw-aligned slouch (E/Q/Scroll) + desk-aligned torso pan (WASD); keep seatPan clamped to live bounds (no windup)
+        // Yaw-aligned slouch (E/Q/Scroll/Pinch) + desk-aligned torso pan (WASD); keep seatPan clamped to live bounds (no windup)
         const panBounds = activeSceneApi.seatPanBounds || { minX: -0.34, maxX: 0.34, minZ: -0.48, maxZ: 0.12 };
-        const fwdLean = state.lean * (activeSceneApi.canStand === false ? 0.18 : 0.28);
-        const dropLean =
-          activeSceneApi.canStand === false
-            ? Math.max(0, state.lean) * 0.08 - Math.min(0, state.lean) * 0.03
-            : Math.max(0, state.lean) * 0.24 - Math.min(0, state.lean) * 0.05;
+        const fwdLean = state.lean * getSeatedLeanFwd();
+        const dropFwd = activeSceneApi.seatLeanRange?.drop ?? (activeSceneApi.canStand === false ? 0.08 : 0.24);
+        const dropBack = activeSceneApi.canStand === false ? 0.03 : 0.05;
+        const dropLean = Math.max(0, state.lean) * dropFwd - Math.min(0, state.lean) * dropBack;
         const fwdX = -Math.sin(state.yaw) * fwdLean;
         const fwdZ = -Math.cos(state.yaw) * fwdLean;
         seatPanX = clamp(seatPanX, panBounds.minX - fwdX, panBounds.maxX - fwdX);

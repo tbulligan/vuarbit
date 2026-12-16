@@ -242,6 +242,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   let adaptedExposure = computeAdaptedExposure(1.0);
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
   let smoothAccomVerg = 1.0 / 3.8; // Physiological crystalline-lens accommodation vergence (~0.3 s smooth pull)
+  let snapAccom = true;
   let floaterLagX = 0;
   let floaterLagY = 0;
   let floaterVelX = 0;
@@ -376,7 +377,13 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     smoothConvVergence += (targetVerg - smoothConvVergence) * (1 - Math.exp(-8.5 * stepDtConv));
     // Natural human accommodation tracks gaze distance (~0.25-0.35 s smooth pull, clamped to physiological [0..8 D])
     const targetAccom = THREE.MathUtils.clamp(1.0 / THREE.MathUtils.clamp(state.focusDistM || 3.8, 0.12, 30.0), 0.0, 8.0);
-    smoothAccomVerg += (targetAccom - smoothAccomVerg) * (1 - Math.exp(-5.5 * stepDtConv));
+    if (snapAccom) {
+      smoothAccomVerg = targetAccom;
+      smoothConvVergence = targetVerg;
+      snapAccom = false;
+    } else {
+      smoothAccomVerg += (targetAccom - smoothAccomVerg) * (1 - Math.exp(-5.5 * stepDtConv));
+    }
 
     // Render quarter-res stereo 2nd camera ONLY when dominant eye is genuinely covered by an obstacle while non-dom is open
     // (keeps workbook reading & held-item inspection at 100% single-pass 60 FPS with OS strictly left!)
@@ -540,6 +547,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uFar.value = nextFar;
     }
     shadowFrame = 0;
+    snapAccom = true;
     renderer.shadowMap.needsUpdate = true;
   }
 

@@ -962,15 +962,13 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   const roofCol = isNight ? '#1c181a' : isDusk ? '#4f2f2b' : '#964b35';
   const winGlow = isNight || isDusk ? (light.streetlightsOn ? '#f5b85c' : '#1b2029') : '#38414d';
 
-  // Far Julian Prealps / misty ridge
+  // Far Julian Prealps / misty ridge tapering cleanly down to plain level before plane edges (zero ghostly mid-slope alpha cut)
   ctx.fillStyle = hillFar;
   ctx.beginPath();
-  ctx.moveTo(0, h);
-  ctx.lineTo(0, h * 0.72);
-  ctx.quadraticCurveTo(w * 0.18, h * 0.56, w * 0.36, h * 0.64);
-  ctx.quadraticCurveTo(w * 0.56, h * 0.52, w * 0.78, h * 0.62);
-  ctx.lineTo(w, h * 0.66);
-  ctx.lineTo(w, h);
+  ctx.moveTo(w * 0.05, h);
+  ctx.quadraticCurveTo(w * 0.16, h * 0.62, w * 0.34, h * 0.64);
+  ctx.quadraticCurveTo(w * 0.54, h * 0.52, w * 0.76, h * 0.64);
+  ctx.quadraticCurveTo(w * 0.88, h * 0.72, w * 0.95, h);
   ctx.closePath();
   ctx.fill();
 
@@ -1021,14 +1019,12 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   ctx.fillStyle = winGlow;
   ctx.fillRect(tx + 5, ty - 64, 9, 13);
 
-  // Broad wooded Colle del Castello mound overlapping the castle base cleanly
+  // Broad wooded Colle del Castello mound rising organically out of flat Udine plain (tapers flush to y=h on both sides)
   ctx.fillStyle = hillNear;
   ctx.beginPath();
-  ctx.moveTo(0, h);
-  ctx.lineTo(0, h * 0.86);
-  ctx.bezierCurveTo(w * 0.24, h * 0.82, w * 0.34, h * 0.50, w * 0.50, crestY + 2);
-  ctx.bezierCurveTo(w * 0.66, h * 0.50, w * 0.76, h * 0.82, w, h * 0.86);
-  ctx.lineTo(w, h);
+  ctx.moveTo(w * 0.08, h);
+  ctx.bezierCurveTo(w * 0.22, h * 0.88, w * 0.34, h * 0.50, w * 0.50, crestY + 2);
+  ctx.bezierCurveTo(w * 0.66, h * 0.50, w * 0.78, h * 0.88, w * 0.92, h);
   ctx.closePath();
   ctx.fill();
 
@@ -1058,19 +1054,11 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
     ctx.fill();
   }
 
-  // Feather left, right, and very bottom edges to transparent so hill merges cleanly into lawn & sky (zero milky seam!)
+  // Feather only the very bottom skirt into lawn so isolated Colle del Castello hill stays crisp & solid
   ctx.globalCompositeOperation = 'destination-in';
-  const hMask = ctx.createLinearGradient(0, 0, w, 0);
-  hMask.addColorStop(0.0, 'rgba(0,0,0,0)');
-  hMask.addColorStop(0.14, 'rgba(0,0,0,1)');
-  hMask.addColorStop(0.86, 'rgba(0,0,0,1)');
-  hMask.addColorStop(1.0, 'rgba(0,0,0,0)');
-  ctx.fillStyle = hMask;
-  ctx.fillRect(0, 0, w, h);
-
   const vMask = ctx.createLinearGradient(0, 0, 0, h);
   vMask.addColorStop(0.0, 'rgba(0,0,0,1)');
-  vMask.addColorStop(0.88, 'rgba(0,0,0,1)');
+  vMask.addColorStop(0.90, 'rgba(0,0,0,1)');
   vMask.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = vMask;
   ctx.fillRect(0, 0, w, h);

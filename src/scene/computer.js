@@ -1,35 +1,45 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { computeAmbientLight } from '../personas.js';
 import { paintMountainHorizonCanvas } from './car_assets.js';
-import { createPalazzoUpperEmissiveTexture, createPalazzoUpperTexture } from './downtown_assets.js';
+import {
+  createPalazzoUpperEmissiveTexture,
+  createPalazzoUpperTexture,
+  createPiasentinaSidewalkTexture,
+} from './downtown_assets.js';
 import {
   COMPUTER_FAR_CLIP,
   CRT_EYE_DISTANCE_M,
   computeComputerLighting,
+  computeWindowAmbientLight,
   createCrtScreenController,
   getCrtClickDirection,
 } from './computer_crt.js';
 import {
+  createAlpsPrintTexture,
   createCalendar1994Texture,
   createCampanileClockTexture,
+  createCocoaBottomTexture,
+  createCocoaWallTexture,
   createCrtChinTexture,
+  createDilanCjanMugTexture,
   createFloppyBackTexture,
   createFloppyFrontTexture,
   createFloppyShutterTexture,
   createKeyboardTexture,
-  createMood2BoxTexture,
   createParquetFloorTexture,
   createPcFrontTexture,
+  createPcRearTexture,
   createStudyPlasterTexture,
   createStudyWoodTexture,
   createTerracottaRoofTexture,
   createTurboLedTexture,
 } from './computer_assets.js';
+import { createMood2Manual, MANUAL_PAGE_HEIGHT_M, MANUAL_THICKNESS_M } from './mood2_manual.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
 import {
   NO_RAYCAST,
   createEyeOcclusionTracker,
-  createGlowHaloTexture,
   disposeScene,
 } from './scene_utils.js';
 
@@ -65,25 +75,18 @@ function createGableTriangleGeometry(depth, roofH) {
 }
 
 function paintSkyDomeCanvas(ctx, w, h, lighting) {
-  const grad = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+  // Full spherical sky dome (v=1 zenith at y=0, horizon at y=h*0.5, ground haze below)
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0.0, lighting.skyTop);
-  grad.addColorStop(0.55, lighting.skyMid);
-  grad.addColorStop(1.0, lighting.skyHorizon);
+  grad.addColorStop(0.34, lighting.skyMid);
+  grad.addColorStop(0.51, lighting.skyHorizon);
+  grad.addColorStop(0.62, lighting.fogColor);
+  grad.addColorStop(1.0, lighting.fogColor);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
-
-  if (lighting.tod === 'night') {
-    ctx.fillStyle = 'rgba(225, 236, 255, 0.78)';
-    for (let i = 0; i < 140; i += 1) {
-      const sx = (i * 193 + 41) % w;
-      const sy = (i * 89 + 17) % Math.floor(h * 0.44);
-      const sz = i % 6 === 0 ? 2 : 1;
-      ctx.fillRect(sx, sy, sz, sz);
-    }
-  }
 }
 
-function buildHistoricPalazzo({ width, height, depth, wallMat, gableMat, roofMat, chimneyMat, ironMat }) {
+function buildHistoricPalazzo({ width, height, depth, wallMat, gableMat, roofMat, chimneyMat }) {
   const group = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), wallMat);
   body.position.y = height * 0.5;
@@ -112,13 +115,6 @@ function buildHistoricPalazzo({ width, height, depth, wallMat, gableMat, roofMat
   rightGable.rotation.y = Math.PI;
   group.add(leftGable, rightGable);
 
-  // Wrought-iron Juliet balcony railing on 2nd-floor center façade
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.72, 0.08), ironMat);
-  rail.position.set(0, height * 0.62, depth * 0.5 + 0.18);
-  const balFloor = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.12, 0.42), chimneyMat);
-  balFloor.position.set(0, height * 0.62 - 0.38, depth * 0.5 + 0.18);
-  group.add(rail, balFloor);
-
   // Terracotta chimney pot
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.44, 1.08, 0.44), chimneyMat);
   chimney.position.set(width * 0.24, height + roofH * 0.70, -depth * 0.14);
@@ -129,9 +125,10 @@ function buildHistoricPalazzo({ width, height, depth, wallMat, gableMat, roofMat
 }
 
 /**
- * Fifth Scene (P9): 1994 Sit-Only Home Study ("Computer") with authentic curved 15" CRT monitor,
+ * Fifth Scene (P9): Walkable 1994 Home Study ("Computer") starting seated at an authentic curved 15" CRT,
  * interactive MOOD II / DOS / Desktop / Standby screens (LMB right/left), pickable 3.5" floppy disk,
- * and 2nd-floor window overlooking San Daniele del Friuli's historic center & Friulian Prealps.
+ * empty hot-cocoa collector mug, flippable MOOD II instruction manual on the right bookshelf (within seated reach),
+ * and left-wall 2nd-floor window overlooking San Daniele del Friuli's historic center & Friulian Prealps.
  */
 export function createComputerScene(renderer) {
   const scene = new THREE.Scene();
@@ -180,12 +177,13 @@ export function createComputerScene(renderer) {
 
   // -------------------------------------------------------------------------
   // 1. Cozy 1994 2nd-Floor Study Room (floor y = 0.0, ceiling y = 2.85)
-  //    Window wall at z = -3.15 (~3.49 m from seated eyes at z = 0.34)
+  //    Desk sits near front wall (walkable 0.96 m behind PC); 2nd-floor window on LEFT wall,
+  //    bookshelf on RIGHT wall (both within seated view/reach for desktop & mobile + full room walk)
   // -------------------------------------------------------------------------
-  const roomW = 3.90;
+  const roomW = 3.60;
   const roomH = 2.85;
-  const roomZMin = -3.15;
-  const roomZMax = 1.65;
+  const roomZMin = -1.56;
+  const roomZMax = 2.34;
   const roomD = roomZMax - roomZMin;
   const roomMidZ = (roomZMin + roomZMax) * 0.5;
 
@@ -201,12 +199,12 @@ export function createComputerScene(renderer) {
   ceiling.castShadow = true;
   scene.add(addFocusMesh(ceiling));
 
-  // Solid shadow-casting perimeter walls so outside sun ONLY enters through the real 2nd-floor window aperture
-  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH + 0.1, roomD + 0.2), wallPlasterMat);
-  leftWall.position.set(-roomW * 0.5 - 0.08, roomH * 0.5, roomMidZ);
-  leftWall.castShadow = true;
-  leftWall.receiveShadow = true;
-  scene.add(addFocusMesh(leftWall));
+  // Solid shadow-casting perimeter walls (front, right, back) so outside sun ONLY enters through the LEFT-wall window aperture
+  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(roomW + 0.32, roomH + 0.1, 0.16), wallPlasterMat);
+  frontWall.position.set(0, roomH * 0.5, roomZMin - 0.08);
+  frontWall.castShadow = true;
+  frontWall.receiveShadow = true;
+  scene.add(addFocusMesh(frontWall));
 
   const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH + 0.1, roomD + 0.2), wallPlasterMat);
   rightWall.position.set(roomW * 0.5 + 0.08, roomH * 0.5, roomMidZ);
@@ -220,7 +218,7 @@ export function createComputerScene(renderer) {
   backWall.receiveShadow = true;
   scene.add(addFocusMesh(backWall));
 
-  // Wooden skirting baseboards around study perimeter
+  // Wooden skirting baseboards around full study perimeter + 1990s interior study door on back wall
   const baseH = 0.095;
   const baseLeft = new THREE.Mesh(new THREE.BoxGeometry(0.022, baseH, roomD), woodTrimMat);
   baseLeft.position.set(-roomW * 0.5 + 0.011, baseH * 0.5, roomMidZ);
@@ -228,104 +226,153 @@ export function createComputerScene(renderer) {
   baseRight.position.set(roomW * 0.5 - 0.011, baseH * 0.5, roomMidZ);
   const baseFront = new THREE.Mesh(new THREE.BoxGeometry(roomW, baseH, 0.022), woodTrimMat);
   baseFront.position.set(0, baseH * 0.5, roomZMin + 0.011);
-  scene.add(baseLeft, baseRight, baseFront);
+  const baseBack = new THREE.Mesh(new THREE.BoxGeometry(roomW, baseH, 0.022), woodTrimMat);
+  baseBack.position.set(0, baseH * 0.5, roomZMax - 0.011);
+  scene.add(baseLeft, baseRight, baseFront, baseBack);
 
-  // Front window wall (z = -3.15) with recessed aperture & shadow casting so sunlight streams strictly through window
-  const winXMin = -1.62;
-  const winXMax = -0.14;
+  const doorGroup = new THREE.Group();
+  const doorWoodMat = new THREE.MeshStandardMaterial({ color: '#7d5434', roughness: 0.64 });
+  const doorPanelMat = new THREE.MeshStandardMaterial({ color: '#6b4528', roughness: 0.70 });
+  const doorBrassMat = new THREE.MeshStandardMaterial({ color: '#c4a454', roughness: 0.30, metalness: 0.78 });
+  const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.07, 0.06), woodTrimMat);
+  doorFrameTop.position.set(0, 2.085, 0);
+  const doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.12, 0.06), woodTrimMat);
+  doorFrameL.position.set(-0.475, 1.06, 0);
+  const doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.12, 0.06), woodTrimMat);
+  doorFrameR.position.set(0.475, 1.06, 0);
+  const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.88, 2.05, 0.042), doorWoodMat);
+  doorLeaf.position.set(0, 1.025, 0.005);
+  const upperPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.82, 0.012), doorPanelMat);
+  upperPanel.position.set(0, 1.46, -0.018);
+  const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.012), doorPanelMat);
+  lowerPanel.position.set(0, 0.54, -0.018);
+  const escutcheon = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.008), doorBrassMat);
+  escutcheon.position.set(0.34, 1.00, -0.020);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.018, 0.045), doorBrassMat);
+  lever.position.set(0.30, 1.03, -0.042);
+  doorGroup.add(doorFrameTop, doorFrameL, doorFrameR, doorLeaf, upperPanel, lowerPanel, escutcheon, lever);
+  doorGroup.position.set(-0.78, 0, roomZMax - 0.022);
+  scene.add(addFocusMesh(doorGroup));
+
+  // Framed vintage Friulian Prealps mountain landscape print on front-left solid wall
+  const posterGroup = new THREE.Group();
+  const posterFrame = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.46, 0.022), woodTrimMat);
+  const posterMat = new THREE.MeshStandardMaterial({ map: createAlpsPrintTexture(), roughness: 0.78 });
+  const posterArt = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.40), posterMat);
+  posterArt.position.z = 0.012;
+  posterGroup.add(posterFrame, posterArt);
+  posterGroup.position.set(-0.92, 1.50, roomZMin + 0.016);
+  scene.add(addFocusMesh(posterGroup));
+
+  // Left window wall (x = -1.80) with recessed aperture & shadow casting so sunlight streams strictly through window
+  const winZMin = -1.06;
+  const winZMax = 0.46;
   const winYMin = 0.88;
   const winYMax = 2.34;
-  const winMidX = (winXMin + winXMax) * 0.5;
+  const winMidZ = (winZMin + winZMax) * 0.5;
   const winMidY = (winYMin + winYMax) * 0.5;
-  const winW = winXMax - winXMin;
+  const winW = winZMax - winZMin;
   const winH = winYMax - winYMin;
   const wallThick = 0.34;
+  const leftWallX = -roomW * 0.5;
 
-  const addFrontWallSegment = (x0, x1, y0, y1) => {
-    const w = x1 - x0;
+  const addLeftWallSegment = (z0, z1, y0, y1) => {
+    const d = z1 - z0;
     const h = y1 - y0;
-    if (w <= 0.001 || h <= 0.001) return;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, wallThick), wallPlasterMat);
-    mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, roomZMin - wallThick * 0.5);
+    if (d <= 0.001 || h <= 0.001) return;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(wallThick, h, d), wallPlasterMat);
+    mesh.position.set(leftWallX - wallThick * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     scene.add(addFocusMesh(mesh));
   };
-  addFrontWallSegment(-roomW * 0.5, winXMin, 0, roomH);
-  addFrontWallSegment(winXMax, roomW * 0.5, 0, roomH);
-  addFrontWallSegment(winXMin, winXMax, 0, winYMin);
-  addFrontWallSegment(winXMin, winXMax, winYMax, roomH);
+  addLeftWallSegment(roomZMin - 0.08, winZMin, 0, roomH);
+  addLeftWallSegment(winZMax, roomZMax + 0.08, 0, roomH);
+  addLeftWallSegment(winZMin, winZMax, 0, winYMin);
+  addLeftWallSegment(winZMin, winZMax, winYMax, roomH);
 
-  // Wooden window casing, center mullion, stone sill, side curtains & open green Friulian scuri shutters
+  // Wooden window casing, center mullion, stone sill, side curtains & open green Friulian scuri shutters on LEFT wall
   const sillMat = new THREE.MeshStandardMaterial({ color: '#cfc9bc', roughness: 0.78 });
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.16, 0.06, wallThick + 0.12), sillMat);
-  sill.position.set(winMidX, winYMin + 0.02, roomZMin - wallThick * 0.5 + 0.02);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(wallThick + 0.12, 0.06, winW + 0.16), sillMat);
+  sill.position.set(leftWallX - wallThick * 0.5 + 0.02, winYMin + 0.02, winMidZ);
   sill.receiveShadow = true;
   scene.add(addFocusMesh(sill));
 
-  const frameZ = roomZMin - 0.12;
+  const frameX = leftWallX - 0.12;
   const frameBars = [
-    [winMidX, winYMax - 0.03, winW, 0.06, 0.08],
-    [winMidX, winYMin + 0.06, winW, 0.06, 0.08],
-    [winXMin + 0.03, winMidY, 0.06, winH, 0.08],
-    [winXMax - 0.03, winMidY, 0.06, winH, 0.08],
-    [winMidX, winMidY, 0.055, winH, 0.075],
-    [winMidX, winMidY + 0.22, winW - 0.08, 0.032, 0.04],
+    [winMidZ, winYMax - 0.03, 0.08, 0.06, winW],
+    [winMidZ, winYMin + 0.06, 0.08, 0.06, winW],
+    [winZMin + 0.03, winMidY, 0.08, winH, 0.06],
+    [winZMax - 0.03, winMidY, 0.08, winH, 0.06],
+    [winMidZ, winMidY, 0.075, winH, 0.055],
+    [winMidZ, winMidY + 0.22, 0.04, 0.032, winW - 0.08],
   ];
-  for (const [bx, by, bw, bh, bd] of frameBars) {
+  for (const [bz, by, bw, bh, bd] of frameBars) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), woodTrimMat);
-    bar.position.set(bx, by, frameZ);
+    bar.position.set(frameX, by, bz);
     bar.castShadow = true;
     scene.add(addFocusMesh(bar));
   }
 
-  // Curtain rod & pleated cream side drapes framing the 2nd-floor window
+  // Curtain rod & pleated cream side drapes framing the left-wall 2nd-floor window
   const curtainRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, winW + 0.48, 10), woodTrimMat);
-  curtainRod.rotation.z = Math.PI * 0.5;
-  curtainRod.position.set(winMidX, winYMax + 0.12, roomZMin + 0.08);
-  const leftDrape = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.36, 0.07), curtainMat);
-  leftDrape.position.set(winXMin - 0.06, winMidY - 0.04, roomZMin + 0.07);
-  const rightDrape = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.36, 0.07), curtainMat);
-  rightDrape.position.set(winXMax + 0.06, winMidY - 0.04, roomZMin + 0.07);
-  scene.add(curtainRod, leftDrape, rightDrape);
+  curtainRod.rotation.x = Math.PI * 0.5;
+  curtainRod.position.set(leftWallX + 0.08, winYMax + 0.12, winMidZ);
+  const northDrape = new THREE.Mesh(new THREE.BoxGeometry(0.07, winH + 0.36, 0.22), curtainMat);
+  northDrape.position.set(leftWallX + 0.07, winMidY - 0.04, winZMin - 0.06);
+  const southDrape = new THREE.Mesh(new THREE.BoxGeometry(0.07, winH + 0.36, 0.22), curtainMat);
+  southDrape.position.set(leftWallX + 0.07, winMidY - 0.04, winZMax + 0.06);
+  scene.add(curtainRod, northDrape, southDrape);
 
+  // MeshBasicMaterial avoids impossible unshadowed PointLight specular dots; opacity scales down at night so glass stays crystal-clear
+  const winGlassMat = new THREE.MeshBasicMaterial({
+    color: '#dce8f6',
+    transparent: true,
+    opacity: 0.035,
+    depthWrite: false,
+  });
   const winGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(winW - 0.08, winH - 0.08),
-    new THREE.MeshPhysicalMaterial({
-      color: '#dce8f6',
-      transparent: true,
-      opacity: 0.07,
-      roughness: 0.06,
-      metalness: 0.05,
-      depthWrite: false,
-    })
+    winGlassMat
   );
-  winGlass.position.set(winMidX, winMidY, frameZ);
+  winGlass.position.set(frameX, winMidY, winMidZ);
+  winGlass.rotation.y = Math.PI * 0.5;
   winGlass.raycast = NO_RAYCAST;
   scene.add(winGlass);
 
-  const shutterGeo = new THREE.BoxGeometry(winW * 0.46, winH - 0.04, 0.045);
-  const leftShutter = new THREE.Mesh(shutterGeo, shutterGreenMat);
-  leftShutter.position.set(winXMin - 0.22, winMidY, roomZMin - wallThick - 0.14);
-  leftShutter.rotation.y = 0.48;
-  const rightShutter = new THREE.Mesh(shutterGeo, shutterGreenMat);
-  rightShutter.position.set(winXMax + 0.22, winMidY, roomZMin - wallThick - 0.14);
-  rightShutter.rotation.y = -0.48;
-  scene.add(addFocusMesh(leftShutter), addFocusMesh(rightShutter));
+  const shutterLen = winW * 0.46;
+  const shutterHalf = shutterLen * 0.5;
+  const shutterAng = 0.48;
+  const shutterGeo = new THREE.BoxGeometry(0.045, winH - 0.04, shutterLen);
+  const northShutter = new THREE.Mesh(shutterGeo, shutterGreenMat);
+  northShutter.position.set(
+    leftWallX - wallThick - shutterHalf * Math.sin(shutterAng),
+    winMidY,
+    winZMin - shutterHalf * Math.cos(shutterAng)
+  );
+  northShutter.rotation.y = shutterAng;
+  const southShutter = new THREE.Mesh(shutterGeo, shutterGreenMat);
+  southShutter.position.set(
+    leftWallX - wallThick - shutterHalf * Math.sin(shutterAng),
+    winMidY,
+    winZMax + shutterHalf * Math.cos(shutterAng)
+  );
+  southShutter.rotation.y = -shutterAng;
+  scene.add(addFocusMesh(northShutter), addFocusMesh(southShutter));
 
-  // Cast-iron Italian termosifone radiator beneath window
+  // Cast-iron Italian termosifone radiator beneath left-wall window
   const radMat = new THREE.MeshStandardMaterial({ color: '#dddad2', roughness: 0.48, metalness: 0.2 });
-  const radFinGeo = new THREE.BoxGeometry(0.042, 0.56, 0.11);
+  const radFinGeo = new THREE.BoxGeometry(0.11, 0.56, 0.042);
   const radGroup = new THREE.Group();
   for (let i = 0; i < 11; i += 1) {
     const fin = new THREE.Mesh(radFinGeo, radMat);
-    fin.position.set(winMidX - 0.40 + i * 0.08, 0.42, roomZMin + 0.09);
+    fin.position.set(leftWallX + 0.09, 0.42, winMidZ - 0.40 + i * 0.08);
     radGroup.add(fin);
   }
   scene.add(addFocusMesh(radGroup));
 
   // -------------------------------------------------------------------------
-  // 2. Study Furniture: Bookshelf with MOOD II Big Box + 1994 Wall Calendar
+  // 2. Study Furniture: Right-Wall Bookshelf with MOOD II Manual + 1994 Wall Calendar
   // -------------------------------------------------------------------------
   const shelfGroup = new THREE.Group();
   const shelfMat = new THREE.MeshStandardMaterial({ color: '#6f4c30', roughness: 0.70 });
@@ -347,7 +394,7 @@ export function createComputerScene(renderer) {
     plank.position.set(0, sy, 0);
     shelfGroup.add(plank);
   }
-  // Shared book materials (8 pooled colors instead of ~40 duplicate materials)
+  // Shared book materials (8 pooled colors; row 2 leaves a clean open display bay solely for the grabbable MOOD II manual)
   const bookMats = ['#8a2c24', '#294978', '#2f6845', '#b8822e', '#5a3a6b', '#c6b89a', '#2e5d6b', '#a8442a'].map(
     (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.82 })
   );
@@ -357,7 +404,7 @@ export function createComputerScene(renderer) {
     let bx = -shW * 0.5 + 0.06;
     let idx = row * 7;
     while (bx < shW * 0.5 - 0.14) {
-      if (row === 2 && bx > 0.12) break;
+      if (row === 2 && bx > 0.04) break;
       const bw = 0.026 + (idx % 3) * 0.011;
       const bh = 0.21 + (idx % 4) * 0.028;
       const bk = new THREE.Mesh(unitBookGeo, bookMats[idx % bookMats.length]);
@@ -368,26 +415,38 @@ export function createComputerScene(renderer) {
       idx += 1;
     }
   }
-  const boxFrontMat = new THREE.MeshStandardMaterial({ map: createMood2BoxTexture(), roughness: 0.45 });
-  const boxSideMat = new THREE.MeshStandardMaterial({ color: '#0f2b36', roughness: 0.65 });
-  const mood2Box = new THREE.Mesh(
-    new THREE.BoxGeometry(0.19, 0.25, 0.055),
-    [boxSideMat, boxSideMat, boxSideMat, boxSideMat, boxFrontMat, boxSideMat]
-  );
-  mood2Box.position.set(0.28, shelfLevels[2] + 0.014 + 0.125, 0.03);
-  mood2Box.rotation.y = -0.14;
-  shelfGroup.add(mood2Box);
-
-  shelfGroup.position.set(0.95, 0, roomZMin + 0.20);
+  const shelfX = roomW * 0.5 - shD * 0.5 - 0.01;
+  const shelfZ = -0.14;
+  shelfGroup.position.set(shelfX, 0, shelfZ);
+  shelfGroup.rotation.y = -Math.PI * 0.5;
   scene.add(addFocusMesh(shelfGroup));
 
-  // 1994 Italian wall calendar on right wall (~1.95 m distance)
+  // Pickable flippable "MOOD II: Haze on Earth" manual displayed alone in the row-2 bay (~1.60 m from seated desk eyes -> desktop & mobile reachable!)
+  const manualTiltBack = 0.10;
+  const manualRestQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(Math.PI * 0.5 - manualTiltBack, -Math.PI * 0.5 + 0.14, 0, 'YXZ')
+  );
+  const manualHalfExtentY =
+    MANUAL_PAGE_HEIGHT_M * 0.5 * Math.cos(manualTiltBack) + MANUAL_THICKNESS_M * 0.5 * Math.sin(manualTiltBack);
+  const manualRestPos = new THREE.Vector3(
+    shelfX - 0.06,
+    shelfLevels[2] + 0.014 + manualHalfExtentY + 0.001,
+    shelfZ + 0.26
+  );
+  const mood2Manual = createMood2Manual({
+    restPosition: manualRestPos,
+    restQuaternion: manualRestQuat,
+    initialLang: 'en',
+  });
+  mood2Manual.root.updateMatrixWorld(true);
+  scene.add(addFocusMesh(mood2Manual.root));
+
+  // 1994 Italian wall calendar on front-right solid wall (~1.9 m distance from seated desk)
   const calMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.36, 0.48),
     new THREE.MeshStandardMaterial({ map: createCalendar1994Texture(), roughness: 0.84 })
   );
-  calMesh.position.set(roomW * 0.5 - 0.012, 1.48, -1.25);
-  calMesh.rotation.y = -Math.PI * 0.5;
+  calMesh.position.set(0.86, 1.48, roomZMin + 0.015);
   scene.add(addFocusMesh(calMesh));
 
   // -------------------------------------------------------------------------
@@ -422,28 +481,65 @@ export function createComputerScene(renderer) {
   }
   scene.add(addFocusMesh(deskGroup));
 
-  // Subtle 1990s fabric swivel chair seat/armrests visible when glancing down
+  // Complete 1990s fabric swivel chair (seat, armrests + posts, upholstered backrest, gas lift & 5-star caster base)
   const chairMat = new THREE.MeshStandardMaterial({ color: '#2b3e58', roughness: 0.86 });
+  const chairMetalMat = new THREE.MeshStandardMaterial({ color: '#25282d', roughness: 0.46, metalness: 0.55 });
   const chairGroup = new THREE.Group();
   const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.44), chairMat);
   chairSeat.position.set(0, 0.47, 0.36);
-  for (const ax of [-0.26, 0.26]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.30), darkBezelMat);
-    arm.position.set(ax, 0.64, 0.34);
-    chairGroup.add(arm);
+  chairSeat.castShadow = true;
+  chairSeat.receiveShadow = true;
+  const chairUnderPan = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.025, 0.40), darkBezelMat);
+  chairUnderPan.position.set(0, 0.425, 0.36);
+  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.42, 0.055), chairMat);
+  chairBack.position.set(0, 0.78, 0.565);
+  chairBack.rotation.x = 0.08;
+  chairBack.castShadow = true;
+  const chairBackShell = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.43, 0.016), darkBezelMat);
+  chairBackShell.position.set(0, 0.78, 0.594);
+  chairBackShell.rotation.x = 0.08;
+  const chairSpine = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.34, 0.026), chairMetalMat);
+  chairSpine.position.set(0, 0.56, 0.575);
+  chairSpine.rotation.x = 0.18;
+  const chairStem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.34, 14), chairMetalMat);
+  chairStem.position.set(0, 0.25, 0.36);
+  chairStem.castShadow = true;
+  const casterGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.026, 10);
+  casterGeo.rotateZ(Math.PI * 0.5);
+  const starLegGeo = new THREE.BoxGeometry(0.036, 0.028, 0.27);
+  for (let i = 0; i < 5; i += 1) {
+    const ang = (i / 5) * Math.PI * 2 + 0.3;
+    const leg = new THREE.Mesh(starLegGeo, chairMetalMat);
+    leg.position.set(Math.sin(ang) * 0.135, 0.075, 0.36 + Math.cos(ang) * 0.135);
+    leg.rotation.y = ang;
+    const wheel = new THREE.Mesh(casterGeo, darkBezelMat);
+    wheel.position.set(Math.sin(ang) * 0.255, 0.024, 0.36 + Math.cos(ang) * 0.255);
+    wheel.rotation.y = ang;
+    chairGroup.add(leg, wheel);
   }
-  chairGroup.add(chairSeat);
-  scene.add(chairGroup);
+  for (const ax of [-0.255, 0.255]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.034, 0.30), darkBezelMat);
+    arm.position.set(ax, 0.64, 0.35);
+    arm.castShadow = true;
+    const armPost = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.17, 0.038), chairMetalMat);
+    armPost.position.set(ax, 0.55, 0.37);
+    const armBracket = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.022, 0.038), chairMetalMat);
+    armBracket.position.set(ax * 0.86, 0.455, 0.37);
+    chairGroup.add(arm, armPost, armBracket);
+  }
+  chairGroup.add(chairSeat, chairUnderPan, chairBack, chairBackShell, chairSpine, chairStem);
+  scene.add(addFocusMesh(chairGroup));
 
-  // 486DX2-66 Beige Mini-Tower PC right of CRT
+  // 486DX2-66 Beige Mini-Tower PC right of CRT (detailed front + realistic steel AT rear I/O panel for 360° walking)
   const pcGroup = new THREE.Group();
   const pcW = 0.19;
   const pcH = 0.38;
   const pcD = 0.38;
   const pcFrontMat = new THREE.MeshStandardMaterial({ map: createPcFrontTexture(), roughness: 0.55 });
+  const pcRearMat = new THREE.MeshStandardMaterial({ map: createPcRearTexture(), roughness: 0.48, metalness: 0.28 });
   const pcBody = new THREE.Mesh(
     new THREE.BoxGeometry(pcW, pcH, pcD),
-    [beigePlasticMat, beigePlasticMat, beigePlasticMat, beigePlasticMat, pcFrontMat, beigeTrimMat]
+    [beigePlasticMat, beigePlasticMat, beigePlasticMat, beigePlasticMat, pcFrontMat, pcRearMat]
   );
   pcBody.position.y = pcH * 0.5;
   pcBody.castShadow = true;
@@ -506,29 +602,36 @@ export function createComputerScene(renderer) {
   diskBoxGroup.rotation.y = 0.18;
   scene.add(addFocusMesh(diskBoxGroup));
 
-  // Hollow ceramic espresso mug left-front of desk (visible dark espresso inside rim, zero solid-cap lid)
-  const mugMat = new THREE.MeshStandardMaterial({ color: '#e6dfd2', roughness: 0.34, side: THREE.DoubleSide });
+  // Pickable empty collector ceramic mug ("DILAN CJAN" portrait wrap + dried hot-cocoa bottom ring, centered at y=0 for clean 360° pivot)
+  const mugH = 0.078;
+  const mugHalfH = mugH * 0.5;
+  const mugCreamMat = new THREE.MeshStandardMaterial({ color: '#eee7da', roughness: 0.30 });
+  const mugOuterMat = new THREE.MeshStandardMaterial({ map: createDilanCjanMugTexture(), roughness: 0.28, side: THREE.FrontSide });
+  const mugInnerMat = new THREE.MeshStandardMaterial({ map: createCocoaWallTexture(), roughness: 0.36, side: THREE.BackSide });
+  const mugBottomInMat = new THREE.MeshStandardMaterial({ map: createCocoaBottomTexture(), roughness: 0.52 });
   const mugGroup = new THREE.Group();
-  const mugOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.031, 0.072, 18, 1, true), mugMat);
-  mugOuter.position.y = 0.036;
+  const mugOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, mugH, 24, 1, true), mugOuterMat);
+  mugOuter.rotation.y = -Math.PI * 0.5;
   mugOuter.castShadow = true;
-  const mugBottom = new THREE.Mesh(new THREE.CircleGeometry(0.031, 16), mugMat);
-  mugBottom.rotation.x = -Math.PI * 0.5;
-  mugBottom.position.y = 0.002;
-  const mugRim = new THREE.Mesh(new THREE.TorusGeometry(0.0335, 0.0026, 8, 18), mugMat);
+  const mugInner = new THREE.Mesh(new THREE.CylinderGeometry(0.0335, 0.0295, mugH - 0.002, 24, 1, true), mugInnerMat);
+  const mugBottomIn = new THREE.Mesh(new THREE.CircleGeometry(0.0295, 20), mugBottomInMat);
+  mugBottomIn.rotation.x = -Math.PI * 0.5;
+  mugBottomIn.position.y = -mugHalfH + 0.005;
+  const mugBottomOut = new THREE.Mesh(new THREE.CircleGeometry(0.032, 20), mugCreamMat);
+  mugBottomOut.rotation.x = Math.PI * 0.5;
+  mugBottomOut.position.y = -mugHalfH + 0.001;
+  const mugRim = new THREE.Mesh(new THREE.TorusGeometry(0.0348, 0.0024, 8, 24), mugCreamMat);
   mugRim.rotation.x = Math.PI * 0.5;
-  mugRim.position.y = 0.072;
-  const coffee = new THREE.Mesh(
-    new THREE.CircleGeometry(0.0315, 16),
-    new THREE.MeshStandardMaterial({ color: '#24130a', roughness: 0.22 })
-  );
-  coffee.rotation.x = -Math.PI * 0.5;
-  coffee.position.y = 0.058;
-  const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.005, 8, 12, Math.PI), mugMat);
+  mugRim.position.y = mugHalfH;
+  const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0048, 8, 14, Math.PI), mugCreamMat);
   mugHandle.rotation.z = -Math.PI * 0.5;
-  mugHandle.position.set(0.034, 0.038, 0);
-  mugGroup.add(mugOuter, mugBottom, mugRim, coffee, mugHandle);
-  mugGroup.position.set(-0.40, deskTopY, 0.06);
+  mugHandle.position.set(0.035, 0.002, 0);
+  mugGroup.add(mugOuter, mugInner, mugBottomIn, mugBottomOut, mugRim, mugHandle);
+  const mugRestPos = new THREE.Vector3(-0.40, deskTopY + mugHalfH, 0.06);
+  mugGroup.position.copy(mugRestPos);
+  // Face the "DILAN CJAN" portrait panel cleanly toward the seated desk viewer with handle on the right
+  mugGroup.rotation.y = 0.12;
+  mugGroup.updateMatrixWorld(true);
   scene.add(addFocusMesh(mugGroup));
 
   // Mechanical beige AT keyboard + 2-button ball mouse on cloth pad + clean non-clipping cables
@@ -537,46 +640,96 @@ export function createComputerScene(renderer) {
     new THREE.BoxGeometry(0.45, 0.026, 0.165),
     [beigeTrimMat, beigeTrimMat, kbMat, beigeTrimMat, beigePlasticMat, beigePlasticMat]
   );
-  keyboard.position.set(-0.06, deskTopY + 0.015, -0.05);
+  keyboard.position.set(0.0, deskTopY + 0.015, -0.05);
   keyboard.rotation.x = 0.085;
   keyboard.castShadow = true;
   keyboard.receiveShadow = true;
   scene.add(addFocusMesh(keyboard));
 
-  // Keyboard cord runs strictly through the open 7 cm gap (x ~ 0.185) between CRT pedestal and right speaker, tucking behind 486 PC rear
-  const kbCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.09, deskTopY + 0.014, -0.13),
-    new THREE.Vector3(0.175, deskTopY + 0.005, -0.21),
-    new THREE.Vector3(0.185, deskTopY + 0.005, -0.36),
-    new THREE.Vector3(0.24, deskTopY + 0.005, -0.50),
-    new THREE.Vector3(0.42, deskTopY + 0.006, -0.56),
-  ]);
-  const kbCable = new THREE.Mesh(new THREE.TubeGeometry(kbCurve, 22, 0.0036, 6, false), cableMat);
-  // Mouse cord exits dead-center from mouse front face and routes cleanly through the channel between right speaker & 486 PC chassis
-  const mouseCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.37, deskTopY + 0.013, -0.078),
-    new THREE.Vector3(0.37, deskTopY + 0.008, -0.108),
-    new THREE.Vector3(0.352, deskTopY + 0.005, -0.165),
-    new THREE.Vector3(0.335, deskTopY + 0.005, -0.27),
-    new THREE.Vector3(0.352, deskTopY + 0.005, -0.43),
-    new THREE.Vector3(0.45, deskTopY + 0.006, -0.56),
-  ]);
-  const mouseCable = new THREE.Mesh(new THREE.TubeGeometry(mouseCurve, 26, 0.0028, 6, false), cableMat);
+  // Exact world-space rear PC port helper so KB, Mouse & VGA cables plug dead-center into their painted rear I/O ports
+  pcGroup.updateMatrixWorld(true);
+  const pcRearPortWorld = (canvasX, canvasY, outOffset = 0) => {
+    const localX = (0.5 - canvasX / 256) * pcW;
+    const localY = (1.0 - canvasY / 512) * pcH;
+    return pcGroup.localToWorld(new THREE.Vector3(localX, localY, -pcD * 0.5 - outOffset));
+  };
+  const addRearPlug = (canvasX, canvasY, w, h, d, mat) => {
+    const plug = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    plug.position.set((0.5 - canvasX / 256) * pcW, (1.0 - canvasY / 512) * pcH, -pcD * 0.5 - d * 0.5);
+    pcGroup.add(plug);
+  };
+  const vgaBlueMat = new THREE.MeshStandardMaterial({ color: '#204584', roughness: 0.55 });
+  addRearPlug(54, 198, 0.015, 0.015, 0.022, cableMat);
+  addRearPlug(83, 292, 0.028, 0.013, 0.026, vgaBlueMat);
+  addRearPlug(154, 356, 0.022, 0.012, 0.024, cableMat);
+
+  // Desk-clamped centripetal cable builder so no spline overshoot ever dips into the desk top
+  const buildDeskCable = (points, segments, radius, mat, name) => {
+    const rawCurve = new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.5);
+    const minY = deskTopY + radius + 0.002;
+    const clamped = rawCurve.getPoints(segments).map((pt) => {
+      if (pt.y < minY) pt.y = minY;
+      return pt;
+    });
+    const safeCurve = new THREE.CatmullRomCurve3(clamped, false, 'centripetal', 0.5);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(safeCurve, segments, radius, 6, false), mat);
+    mesh.name = name;
+    return mesh;
+  };
+
+  // Keyboard cord runs cleanly over the desk surface between CRT pedestal & right speaker into the AT 5-pin DIN KB port
+  const kbPort = pcRearPortWorld(54, 198, 0.012);
+  const kbApproach = pcRearPortWorld(54, 198, 0.052);
+  const kbCable = buildDeskCable(
+    [
+      new THREE.Vector3(0.14, deskTopY + 0.014, -0.13),
+      new THREE.Vector3(0.165, deskTopY + 0.008, -0.22),
+      new THREE.Vector3(0.175, deskTopY + 0.008, -0.38),
+      new THREE.Vector3(0.30, deskTopY + 0.010, -0.55),
+      new THREE.Vector3(kbApproach.x - 0.03, deskTopY + 0.065, kbApproach.z - 0.025),
+      kbApproach,
+      kbPort,
+    ],
+    32,
+    0.0034,
+    cableMat,
+    'pc_kb_cable'
+  );
+  // Mouse cord exits mouse front, glides strictly above deskTopY between right speaker & 486 PC, and plugs cleanly into COM1
+  const mousePort = pcRearPortWorld(154, 356, 0.012);
+  const mouseApproach = pcRearPortWorld(154, 356, 0.052);
+  const mouseCable = buildDeskCable(
+    [
+      new THREE.Vector3(0.39, deskTopY + 0.013, -0.108),
+      new THREE.Vector3(0.39, deskTopY + 0.009, -0.145),
+      new THREE.Vector3(0.365, deskTopY + 0.008, -0.20),
+      new THREE.Vector3(0.345, deskTopY + 0.008, -0.31),
+      new THREE.Vector3(0.356, deskTopY + 0.009, -0.47),
+      new THREE.Vector3(mouseApproach.x - 0.02, deskTopY + 0.024, mouseApproach.z - 0.03),
+      new THREE.Vector3(mouseApproach.x, deskTopY + 0.065, mouseApproach.z - 0.015),
+      mouseApproach,
+      mousePort,
+    ],
+    34,
+    0.0028,
+    cableMat,
+    'pc_mouse_cable'
+  );
   scene.add(kbCable, mouseCable);
 
   const padMat = new THREE.MeshStandardMaterial({ color: '#1b3158', roughness: 0.92 });
   const mousePad = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.004, 0.21), padMat);
-  mousePad.position.set(0.37, deskTopY + 0.002, -0.04);
+  mousePad.position.set(0.39, deskTopY + 0.002, -0.07);
   mousePad.receiveShadow = true;
   scene.add(addFocusMesh(mousePad));
 
   const mouseBody = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.026, 0.104), beigePlasticMat);
-  mouseBody.position.set(0.37, deskTopY + 0.017, -0.03);
+  mouseBody.position.set(0.39, deskTopY + 0.017, -0.06);
   mouseBody.castShadow = true;
   const mouseSeam = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.0025, 0.0035), darkBezelMat);
-  mouseSeam.position.set(0.37, deskTopY + 0.030, -0.050);
+  mouseSeam.position.set(0.39, deskTopY + 0.030, -0.080);
   const mouseSplit = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.0025, 0.032), darkBezelMat);
-  mouseSplit.position.set(0.37, deskTopY + 0.030, -0.066);
+  mouseSplit.position.set(0.39, deskTopY + 0.030, -0.096);
   scene.add(addFocusMesh(mouseBody), mouseSeam, mouseSplit);
 
   // Beige 1994 stereo multimedia speakers flanking CRT
@@ -597,7 +750,7 @@ export function createComputerScene(renderer) {
       spkLed.position.set(0.022, 0.024, 0.054);
       spk.add(spkLed);
     }
-    spk.position.set(sx, deskTopY, -0.31);
+    spk.position.set(sx, deskTopY, -0.33);
     spk.rotation.y = sx < 0 ? 0.16 : -0.16;
     scene.add(addFocusMesh(spk));
   }
@@ -616,13 +769,6 @@ export function createComputerScene(renderer) {
   const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.088, 0.026, 20), lampGreenMat);
   lampBase.position.y = 0.013;
   lampBase.castShadow = true;
-  const neckCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.0, 0.024, 0.0),
-    new THREE.Vector3(-0.02, 0.22, -0.02),
-    new THREE.Vector3(0.03, 0.39, 0.02),
-    new THREE.Vector3(0.140, 0.422, 0.074),
-  ]);
-  const lampNeck = new THREE.Mesh(new THREE.TubeGeometry(neckCurve, 18, 0.009, 10, false), lampChromeMat);
 
   const shadeGroup = new THREE.Group();
   shadeGroup.position.set(0.165, 0.355, 0.085);
@@ -641,6 +787,24 @@ export function createComputerScene(renderer) {
   lampBulb.position.set(0, -0.028, 0);
   shadeGroup.add(lampSocket, lampShadeOuter, lampShadeInner, lampBulb);
 
+  // Compute exact socket entry in lampGroup local coordinates so chrome gooseneck joins dead-center into lampSocket with zero gap
+  shadeGroup.updateMatrix();
+  const socketSeat = new THREE.Vector3(0, 0.068, 0).applyMatrix4(shadeGroup.matrix);
+  const socketLeadIn = new THREE.Vector3(0, 0.118, 0).applyMatrix4(shadeGroup.matrix);
+  const neckCurve = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0.0, 0.022, 0.0),
+      new THREE.Vector3(-0.018, 0.22, -0.012),
+      new THREE.Vector3(0.045, 0.42, 0.032),
+      socketLeadIn,
+      socketSeat,
+    ],
+    false,
+    'centripetal',
+    0.5
+  );
+  const lampNeck = new THREE.Mesh(new THREE.TubeGeometry(neckCurve, 24, 0.009, 10, false), lampChromeMat);
+
   lampGroup.add(lampBase, lampNeck, shadeGroup);
   lampGroup.position.set(-0.52, deskTopY, -0.28);
   scene.add(addFocusMesh(lampGroup));
@@ -655,8 +819,8 @@ export function createComputerScene(renderer) {
   deskLampLight.shadow.normalBias = 0.015;
   scene.add(deskLampLight, deskLampLight.target);
 
-  // Subtle reflected warm wood bounce centered directly inside the desk light pool
-  const deskLampBounce = new THREE.PointLight('#ffca88', 0.22, 2.8, 2.0);
+  // Warm reflected wood bounce centered inside desk light pool (rich falloff into dark corners at night)
+  const deskLampBounce = new THREE.PointLight('#ffca88', 0.42, 4.5, 1.8);
   deskLampBounce.position.set(-0.24, deskTopY + 0.07, -0.08);
   scene.add(deskLampBounce);
 
@@ -731,6 +895,30 @@ export function createComputerScene(renderer) {
   rearTubeBox.position.set(0, -0.008, -0.258);
   rearTubeBox.castShadow = true;
   crtHead.add(midHousing, rearTubeBox);
+
+  // Rear CRT vents & VGA/power cable exiting toward 486 PC rear (visible when walking around desk)
+  const rearVentGeo = new THREE.BoxGeometry(0.16, 0.006, 0.005);
+  for (let i = 0; i < 6; i += 1) {
+    const rv = new THREE.Mesh(rearVentGeo, darkBezelMat);
+    rv.position.set(0, 0.045 - i * 0.018, -0.332);
+    crtHead.add(rv);
+  }
+  const vgaPort = pcRearPortWorld(83, 292, 0.014);
+  const vgaApproach = pcRearPortWorld(83, 292, 0.068);
+  const vgaCable = buildDeskCable(
+    [
+      new THREE.Vector3(0.02, deskTopY + 0.21, -0.62),
+      new THREE.Vector3(0.14, deskTopY + 0.09, -0.66),
+      new THREE.Vector3(0.34, deskTopY + 0.11, -0.64),
+      vgaApproach,
+      vgaPort,
+    ],
+    26,
+    0.0044,
+    darkBezelMat,
+    'pc_vga_cable'
+  );
+  scene.add(vgaCable);
 
   const ventGeo = new THREE.BoxGeometry(0.24, 0.004, 0.008);
   for (let i = 0; i < 6; i += 1) {
@@ -829,8 +1017,8 @@ export function createComputerScene(renderer) {
   shutterCap.castShadow = true;
   floppyGroup.add(floppyBody, shutterCap);
 
-  // Resting cleanly in open desk space in front-right of keyboard & clear of mousepad
-  const floppyRestPos = new THREE.Vector3(0.215, deskTopY + 0.0024, 0.105);
+  // Resting naturally in open front-right desk space clear of centered keyboard & mousepad
+  const floppyRestPos = new THREE.Vector3(0.29, deskTopY + 0.0024, 0.095);
   floppyGroup.position.copy(floppyRestPos);
   floppyGroup.rotation.y = -0.14;
   floppyGroup.updateMatrixWorld(true);
@@ -846,25 +1034,85 @@ export function createComputerScene(renderer) {
       halfDepth: 0.026,
       defaultHoldZ: 0.24,
     },
+    {
+      id: 'cocoa_mug',
+      mesh: mugGroup,
+      restPosition: mugRestPos.clone(),
+      restQuaternion: mugGroup.quaternion.clone(),
+      occluderRadius: 0.045,
+      halfDepth: 0.044,
+      defaultHoldZ: 0.26,
+    },
+    mood2Manual.pickable,
   ];
 
   // -------------------------------------------------------------------------
-  // 6. Frustum-Culled 2nd-Floor San Daniele del Friuli Exterior Vista
-  //    Strictly models what is visible through the 2nd-floor window (no occluded street/360-deg waste!)
+  // 6. Clean 2nd-Floor Hilltop Exterior Vista Outside LEFT Window (-X, zero unseen clutter)
   // -------------------------------------------------------------------------
   const STREET_Y = -7.2;
   const exteriorGroup = new THREE.Group();
   const roofMat = new THREE.MeshStandardMaterial({ map: createTerracottaRoofTexture(), roughness: 0.84 });
   const chimneyMat = new THREE.MeshStandardMaterial({ color: '#b89f86', roughness: 0.90 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: '#24272c', roughness: 0.65, metalness: 0.55 });
 
-  // Reuse 3 shared Friulian palazzo façade textures + 2 window-only night emissive maps from downtown_assets.js
+  // Terracotta geranium flowerbox on our 2nd-floor exterior stone sill (-X face)
+  const boxGroup = new THREE.Group();
+  const terraMat = new THREE.MeshStandardMaterial({ color: '#b05638', roughness: 0.84 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: '#3b2b1e', roughness: 0.96 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: '#2b5d31', roughness: 0.86 });
+  const leafDarkMat = new THREE.MeshStandardMaterial({ color: '#204926', roughness: 0.88 });
+  const bloomMat = new THREE.MeshStandardMaterial({ color: '#cc2928', roughness: 0.72 });
+  const bloomLightMat = new THREE.MeshStandardMaterial({ color: '#e44b42', roughness: 0.72 });
+  const flowerTrough = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.13, 0.16), terraMat);
+  flowerTrough.position.y = 0.065;
+  const troughLip = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.022, 0.18), terraMat);
+  troughLip.position.y = 0.125;
+  const soilBed = new THREE.Mesh(new THREE.BoxGeometry(0.63, 0.02, 0.13), soilMat);
+  soilBed.position.y = 0.128;
+  boxGroup.add(flowerTrough, troughLip, soilBed);
+  const leafGeo = new THREE.IcosahedronGeometry(0.036, 1);
+  const bloomGeo = new THREE.IcosahedronGeometry(0.015, 0);
+  for (let i = 0; i < 8; i += 1) {
+    const fx = -0.26 + i * 0.074;
+    const fz = (i % 2 === 0 ? -0.022 : 0.020);
+    const leaf = new THREE.Mesh(leafGeo, i % 2 === 0 ? leafMat : leafDarkMat);
+    leaf.position.set(fx, 0.152 + (i % 3) * 0.010, fz);
+    leaf.scale.set(1.25, 0.65, 1.05);
+    boxGroup.add(leaf);
+    // Tiny 3-floret geranium umbel cluster per sprig
+    for (let k = 0; k < 3; k += 1) {
+      const ang = k * 2.1 + i;
+      const fl = new THREE.Mesh(bloomGeo, k === 0 ? bloomLightMat : bloomMat);
+      fl.position.set(fx + Math.cos(ang) * 0.015, 0.186 + (i % 2) * 0.014 + (k === 1 ? 0.008 : 0), fz + Math.sin(ang) * 0.014);
+      boxGroup.add(fl);
+    }
+  }
+  boxGroup.position.set(leftWallX - wallThick + 0.01, winYMin + 0.05, winMidZ - 0.16);
+  boxGroup.rotation.y = Math.PI * 0.5;
+  exteriorGroup.add(boxGroup);
+
+  // Continuous Friulian Piasentina cobbled village street & piazza beneath all palazzi (zero grass meadow islands!)
+  const townPaveTex = createPiasentinaSidewalkTexture();
+  townPaveTex.repeat.set(16, 18);
+  const townPaveMat = new THREE.MeshStandardMaterial({ map: townPaveTex, color: '#b7b0a2', roughness: 0.92 });
+  const townPiazza = new THREE.Mesh(new THREE.PlaneGeometry(72, 82), townPaveMat);
+  townPiazza.rotation.x = -Math.PI * 0.5;
+  townPiazza.position.set(-28.0, STREET_Y, -2.0);
+  townPiazza.receiveShadow = true;
+  exteriorGroup.add(townPiazza);
+
+  // Reuse 3 shared Friulian palazzo façade textures + 2 window-only night emissive maps (exact 1.5x repeat lock!)
   const palazzoPalette = [
     { base: '#d8b489', shutter: '#2b4a36' },
     { base: '#cfa079', shutter: '#2f4e3c' },
     { base: '#e2cfb1', shutter: '#355440' },
   ];
-  const emissiveMaps = [1, 2].map((seed) => createPalazzoUpperEmissiveTexture(seed));
+  const emissiveMaps = [1, 2].map((seed) => {
+    const emap = createPalazzoUpperEmissiveTexture(seed);
+    emap.wrapS = THREE.RepeatWrapping;
+    emap.wrapT = THREE.RepeatWrapping;
+    emap.repeat.set(1.5, 1.5);
+    return emap;
+  });
   const palazzoMats = palazzoPalette.map((pal, i) => {
     const tex = createPalazzoUpperTexture(pal.base, pal.shutter);
     tex.wrapS = THREE.RepeatWrapping;
@@ -883,14 +1131,21 @@ export function createComputerScene(renderer) {
     };
   });
 
-  // 4 hilltop palazzi strictly positioned inside the 2nd-floor window frustum (zero unseen rear/side buildings)
+  // Historic Friulian borgo street: opposite row + midground palazzo + curving North/South end-cap corner houses (inspired by Bus Stop closure)
   const townSpecs = [
-    { x: -7.4, z: -15.0, w: 6.4, h: 8.6, d: 6.2, matIdx: 0, rotY: 0.06 },
-    { x: -1.1, z: -16.2, w: 5.8, h: 7.5, d: 6.0, matIdx: 1, rotY: -0.04 },
-    { x: -11.8, z: -25.5, w: 7.0, h: 8.1, d: 6.6, matIdx: 2, rotY: 0.12 },
-    { x: -3.2, z: -27.2, w: 6.8, h: 7.8, d: 6.4, matIdx: 0, rotY: -0.03 },
+    // Opposite side of narrow village street
+    { x: -14.2, z: 4.0, w: 6.4, h: 8.6, d: 6.0, matIdx: 2, rotY: Math.PI * 0.5 - 0.08 },
+    { x: -15.0, z: -4.2, w: 6.6, h: 8.2, d: 6.0, matIdx: 0, rotY: Math.PI * 0.5 + 0.05 },
+    { x: -16.4, z: -11.6, w: 6.4, h: 8.0, d: 6.0, matIdx: 1, rotY: Math.PI * 0.5 + 0.12 },
+    // Midground palazzo glimpsed cleanly down central alley toward bell tower
+    { x: -25.5, z: -1.8, w: 6.8, h: 7.8, d: 6.4, matIdx: 2, rotY: Math.PI * 0.5 - 0.05 },
+    // South & North curving cross-street corner palazzi (6.4 m bays keep window shutter aspect ratio 1:1)
+    { x: -12.6, z: 12.6, w: 6.4, h: 8.4, d: 6.2, matIdx: 1, rotY: Math.PI - 0.22 },
+    { x: -6.4, z: 11.2, w: 6.4, h: 8.2, d: 6.2, matIdx: 0, rotY: Math.PI - 0.22 },
+    { x: -13.9, z: -19.8, w: 6.5, h: 8.2, d: 6.2, matIdx: 0, rotY: 0.22 },
   ];
-  for (const spec of townSpecs) {
+  for (let i = 0; i < townSpecs.length; i += 1) {
+    const spec = townSpecs[i];
     const pair = palazzoMats[spec.matIdx];
     const pal = buildHistoricPalazzo({
       width: spec.w,
@@ -900,35 +1155,43 @@ export function createComputerScene(renderer) {
       gableMat: pair.gableMat,
       roofMat,
       chimneyMat,
-      ironMat,
     });
+    pal.name = `borgo_palazzo_${i}`;
     pal.position.set(spec.x, STREET_Y, spec.z);
     pal.rotation.y = spec.rotY;
     exteriorGroup.add(pal);
   }
 
-  // 3 hilltop cypresses framing the terracotta roofs & Campanile
-  const foliageMat = new THREE.MeshStandardMaterial({ color: '#335334', roughness: 0.90 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#4d3929', roughness: 0.92 });
-  const cypressGeo = new THREE.ConeGeometry(0.85, 4.8, 8);
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.24, 1.4, 7);
-  for (const [tx, tz, sc] of [
-    [-10.6, -19.0, 1.15],
-    [-4.6, -20.5, 0.95],
-    [-13.4, -31.5, 1.25],
-  ]) {
-    const tree = new THREE.Group();
-    const tr = new THREE.Mesh(trunkGeo, trunkMat);
-    tr.position.y = 0.7;
-    const crown = new THREE.Mesh(cypressGeo, foliageMat);
-    crown.position.y = 3.5;
-    tree.add(tr, crown);
-    tree.scale.setScalar(sc);
-    tree.position.set(tx, STREET_Y, tz);
-    exteriorGroup.add(tree);
+  // Two distant gliding swallows soaring over terracotta roofs & bell tower (daylight/overcast/dusk)
+  const birdMat = new THREE.MeshBasicMaterial({ color: '#1b1f26', side: THREE.DoubleSide });
+  const wingGeo = new THREE.PlaneGeometry(0.42, 0.11);
+  const birds = [];
+  function updateBirds(tSec) {
+    for (const b of birds) {
+      const a = tSec * 0.34 + b.phase;
+      const nx = -23.5 + Math.cos(a) * b.radiusX;
+      const nz = -4.5 + Math.sin(a) * b.radiusZ;
+      b.group.position.set(nx, b.baseY + Math.sin(a * 2.0) * 0.55, nz);
+      b.group.rotation.y = -a;
+      const flap = Math.sin(tSec * 11.0 + b.phase) * 0.42;
+      b.lWing.rotation.z = flap;
+      b.rWing.rotation.z = -flap;
+    }
   }
+  for (let b = 0; b < 2; b += 1) {
+    const bg = new THREE.Group();
+    bg.name = 'exterior_swallow';
+    const lWing = new THREE.Mesh(wingGeo, birdMat);
+    lWing.position.x = -0.20;
+    const rWing = new THREE.Mesh(wingGeo, birdMat);
+    rWing.position.x = 0.20;
+    bg.add(lWing, rWing);
+    exteriorGroup.add(bg);
+    birds.push({ group: bg, lWing, rWing, phase: b * 3.1, radiusX: 3.8 + b * 1.4, radiusZ: 5.5 + b * 2.2, baseY: 5.2 + b * 1.6 });
+  }
+  updateBirds(0);
 
-  // Iconic San Daniele hilltop stone Campanile (natural unlit stone clock face — never glows at night)
+  // Iconic hilltop stone bell tower framed directly through the left window (natural unlit stone clock face)
   const campanileGroup = new THREE.Group();
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#cfc5b4', roughness: 0.88 });
   const darkArchMat = new THREE.MeshStandardMaterial({ color: '#242321', roughness: 0.92 });
@@ -951,59 +1214,62 @@ export function createComputerScene(renderer) {
   campSpire.rotation.y = Math.PI * 0.25;
   campSpire.position.y = 21.8;
   campanileGroup.add(campShaft, campCornice, campBelfry, campClock, campSpire);
-  campanileGroup.position.set(-7.2, STREET_Y, -31.5);
+  campanileGroup.position.set(-29.5, STREET_Y, -6.2);
+  campanileGroup.rotation.y = Math.PI * 0.5;
   exteriorGroup.add(campanileGroup);
-
-  // 2 distant hilltop terrace streetlamps actually inside the 2nd-floor window sightline at Dusk/Night
-  const haloTex = createGlowHaloTexture();
-  const streetLampBulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffbe66').multiplyScalar(2.8) });
-  const streetLampHaloMat = new THREE.MeshBasicMaterial({
-    map: haloTex,
-    color: new THREE.Color('#ffaa46'),
-    transparent: true,
-    opacity: 0.68,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const streetLampNodes = [];
-  for (const [lx, ly, lz] of [
-    [-8.8, 0.65, -21.0],
-    [-4.5, 0.55, -22.8],
-  ]) {
-    const lampHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), streetLampBulbMat);
-    lampHead.position.set(lx, ly, lz);
-    lampHead.visible = false;
-    const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), streetLampHaloMat);
-    halo.position.set(lx, ly, lz + 0.12);
-    halo.visible = false;
-    halo.raycast = NO_RAYCAST;
-    exteriorGroup.add(lampHead, halo);
-    streetLampNodes.push(lampHead, halo);
-  }
   scene.add(addFocusMesh(exteriorGroup));
 
-  // Window-frustum-only (~120 deg) HDR Sky Arc + Reused Prealps Mountain Arc (zero 360-deg unseen geometry!)
+  // Full closed HDR Sky Sphere + crisp pinpoint night starfield oriented out the LEFT (-X) window
   const skyCanvas = document.createElement('canvas');
   skyCanvas.width = 256;
-  skyCanvas.height = 192;
+  skyCanvas.height = 256;
   const skyCtx = skyCanvas.getContext('2d');
   const skyTex = new THREE.CanvasTexture(skyCanvas);
   skyTex.colorSpace = THREE.SRGBColorSpace;
   const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
-  const skyArc = new THREE.Mesh(
-    new THREE.CylinderGeometry(132, 132, 128, 20, 1, true, Math.PI * 0.68, Math.PI * 0.64),
-    skyMat
-  );
-  skyArc.position.set(0, 18, 0);
-  skyArc.raycast = NO_RAYCAST;
-  scene.add(skyArc);
+  const skySphere = new THREE.Mesh(new THREE.SphereGeometry(142, 24, 16), skyMat);
+  skySphere.raycast = NO_RAYCAST;
+  scene.add(skySphere);
 
+  // Crisp 1-2px pinpoint stars across the -X western/northern sky outside the left window
+  const starCount = 120;
+  const starPositions = new Float32Array(starCount * 3);
+  let starSeed = 19941122;
+  const nextStarRand = () => {
+    starSeed = (starSeed * 1664525 + 1013904223) >>> 0;
+    return starSeed / 4294967296;
+  };
+  for (let i = 0; i < starCount; i += 1) {
+    const az = Math.PI + (nextStarRand() - 0.5) * Math.PI * 1.15;
+    const el = 0.16 + nextStarRand() * 1.05;
+    const r = 136;
+    starPositions[i * 3] = Math.cos(el) * Math.cos(az) * r;
+    starPositions[i * 3 + 1] = Math.sin(el) * r;
+    starPositions[i * 3 + 2] = Math.cos(el) * Math.sin(az) * r;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+  const starMat = new THREE.PointsMaterial({
+    color: '#e6efff',
+    size: 1.8,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.85,
+    fog: false,
+  });
+  const starField = new THREE.Points(starGeo, starMat);
+  starField.visible = false;
+  starField.raycast = NO_RAYCAST;
+  scene.add(starField);
+
+  // High-resolution smooth Prealps panoramic horizon centered on -X; y_bot=-11 places fog skirt right at STREET_Y=-7.2
   const mountainCanvas = document.createElement('canvas');
-  mountainCanvas.width = 512;
-  mountainCanvas.height = 192;
+  mountainCanvas.width = 1536;
+  mountainCanvas.height = 384;
   const mountainCtx = mountainCanvas.getContext('2d');
   const mountainTex = new THREE.CanvasTexture(mountainCanvas);
   mountainTex.colorSpace = THREE.SRGBColorSpace;
+  mountainTex.anisotropy = 4;
   const mountainMat = new THREE.MeshBasicMaterial({
     map: mountainTex,
     transparent: true,
@@ -1012,10 +1278,10 @@ export function createComputerScene(renderer) {
     fog: false,
   });
   const mountainArc = new THREE.Mesh(
-    new THREE.CylinderGeometry(118, 118, 44, 24, 1, true, Math.PI * 0.68, Math.PI * 0.64),
+    new THREE.CylinderGeometry(118, 118, 44, 48, 1, true, Math.PI * 0.925, Math.PI * 1.15),
     mountainMat
   );
-  mountainArc.position.set(0, 7.0, 0);
+  mountainArc.position.set(0, 11.0, 0);
   mountainArc.raycast = NO_RAYCAST;
   scene.add(mountainArc);
 
@@ -1046,8 +1312,8 @@ export function createComputerScene(renderer) {
   scene.add(sunLight, sunLight.target);
 
   const windowLight = new THREE.DirectionalLight('#d4e8ff', 2.2);
-  windowLight.position.set(-2.2, 2.2, -5.2);
-  windowLight.target.position.set(0.2, 0.9, 0.2);
+  windowLight.position.set(-5.2, 2.2, -0.35);
+  windowLight.target.position.set(0.4, 0.9, -0.15);
   scene.add(windowLight, windowLight.target);
 
   // -------------------------------------------------------------------------
@@ -1059,17 +1325,29 @@ export function createComputerScene(renderer) {
     pitch: -0.20,
   };
   const standPose = {
-    position: seatPose.position.clone(),
-    yaw: 0.0,
-    pitch: -0.20,
+    position: new THREE.Vector3(-1.05, 1.48, 0.88),
+    yaw: 0.45,
+    pitch: -0.04,
   };
   const deskPos = new THREE.Vector3(0.0, deskTopY, deskCenterZ);
-  // Generous desk-chair lean bounds: allows leaning forward to ~21 cm from CRT glass (aphakic +17 D near focus!) or back to ~87 cm
+  // Generous desk-chair lean bounds: allows leaning forward to ~23 cm from CRT glass (aphakic +17 D near focus on desktop & mobile pinch!)
   const seatPanBounds = { minX: -0.42, maxX: 0.42, minZ: -0.44, maxZ: 0.22 };
-  const bounds = { minX: -1.65, maxX: 1.65, minZ: -2.85, maxZ: 1.45 };
+  const seatLeanRange = { fwd: 0.42, drop: 0.06 };
+  const bounds = { minX: -roomW * 0.5, maxX: roomW * 0.5, minZ: roomZMin, maxZ: roomZMax };
+  const colliders = [
+    // Desk footprint
+    { minX: -deskW * 0.5 - 0.02, maxX: deskW * 0.5 + 0.02, minZ: deskCenterZ - deskD * 0.5 - 0.02, maxZ: deskCenterZ + deskD * 0.5 + 0.02 },
+    // Swivel chair footprint
+    { minX: -0.32, maxX: 0.32, minZ: 0.10, maxZ: 0.64 },
+    // Right-wall bookshelf footprint
+    { minX: roomW * 0.5 - shD - 0.04, maxX: roomW * 0.5, minZ: shelfZ - shW * 0.5 - 0.02, maxZ: shelfZ + shW * 0.5 + 0.02 },
+    // Left-wall radiator under window (allows walking right up to ~0.50 m from glass)
+    { minX: leftWallX, maxX: leftWallX + 0.22, minZ: winZMin + 0.16, maxZ: winZMax - 0.16 },
+  ];
 
   const playerShadow = createPlayerShadowCaster(scene);
   const floppyTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
+  const mugTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.24, 0, 0));
   const eyeTracker = createEyeOcclusionTracker({
     focusTargets,
     pickables,
@@ -1081,7 +1359,7 @@ export function createComputerScene(renderer) {
       maxZ: deskCenterZ + deskD * 0.5,
     },
     surfaceLiftOffset: 0.010,
-    heldTiltFn: () => floppyTiltQuat,
+    heldTiltFn: (entry) => (entry?.id === 'cocoa_mug' ? mugTiltQuat : floppyTiltQuat),
     heldFocusMaxZ: 0.48,
     heldFocusMaxY: 0.10,
     defaultFocusDistM: CRT_EYE_DISTANCE_M,
@@ -1121,9 +1399,14 @@ export function createComputerScene(renderer) {
   let activeLighting = computeComputerLighting('sunny', true);
   let hddPhase = 0;
   let ledTime = 0;
+  let outdoorTime = 0;
   const forward = new THREE.Vector3();
-  const winDir = new THREE.Vector3(winMidX, winMidY - 1.18, roomZMin - 0.34).normalize();
-  const crtDir = new THREE.Vector3(0, 1.075 - 1.18, -0.31 - 0.34).normalize();
+  const winCenterPos = new THREE.Vector3(leftWallX, winMidY, winMidZ);
+  const crtCenterPos = new THREE.Vector3(0, 1.075, -0.31);
+  const toWin = new THREE.Vector3();
+  const toCrt = new THREE.Vector3();
+  const hazeHillColor = new THREE.Color();
+  const hazeFogColor = new THREE.Color();
 
   function applyLighting(tod, lightsOn) {
     activeLighting = computeComputerLighting(tod, lightsOn);
@@ -1131,11 +1414,15 @@ export function createComputerScene(renderer) {
     skyTex.needsUpdate = true;
     skyMat.color.setScalar(activeLighting.skyGain);
 
+    // Blend distant foothills toward horizon fog so the circular hillside dissolves smoothly into mountainArc
+    hazeHillColor.set(activeLighting.nearHillHex);
+    hazeFogColor.set(activeLighting.fogColor);
+    hazeHillColor.lerp(hazeFogColor, 0.34);
     paintMountainHorizonCanvas(
       mountainCtx,
       mountainCanvas.width,
       mountainCanvas.height,
-      activeLighting.nearHillHex,
+      `#${hazeHillColor.getHexString()}`,
       activeLighting.farPeakHex,
       activeLighting.fogColor
     );
@@ -1167,20 +1454,39 @@ export function createComputerScene(renderer) {
     windowLight.intensity = activeLighting.winInt;
 
     deskLampLight.intensity = activeLighting.lampInt * 0.42;
-    deskLampBounce.intensity = activeLighting.lampOn ? 0.22 : 0.0;
+    deskLampBounce.intensity = activeLighting.lampOn ? (activeLighting.tod === 'night' ? 0.42 : 0.24) : 0.0;
     lampBulbMat.emissiveIntensity = activeLighting.lampEmissive * 0.72;
     lampInnerMat.emissiveIntensity = activeLighting.lampOn ? 1.4 : 0.0;
 
-    const showLamps = activeLighting.streetlightsOn;
-    for (const node of streetLampNodes) {
-      node.visible = showLamps;
+    const isNight = activeLighting.tod === 'night';
+    winGlassMat.color.set(
+      activeLighting.tod === 'sunny'
+        ? '#dce8f6'
+        : activeLighting.tod === 'overcast'
+          ? '#bcc8d4'
+          : activeLighting.tod === 'dusk'
+            ? '#7a8aa0'
+            : '#1b2840'
+    );
+    winGlassMat.opacity =
+      activeLighting.tod === 'sunny'
+        ? 0.035
+        : activeLighting.tod === 'overcast'
+          ? 0.025
+          : activeLighting.tod === 'dusk'
+            ? 0.014
+            : 0.006;
+    starField.visible = isNight;
+    const showBirds = !isNight;
+    for (const b of birds) {
+      b.group.visible = showBirds;
     }
     for (const pair of palazzoMats) {
       pair.wallMat.emissiveIntensity = activeLighting.neighborWindowEmissive;
     }
 
     if (scene.environment) {
-      scene.environmentIntensity = activeLighting.tod === 'night' ? (activeLighting.lampOn ? 0.14 : 0.05) : 0.26;
+      scene.environmentIntensity = activeLighting.tod === 'night' ? (activeLighting.lampOn ? 0.05 : 0.012) : 0.26;
     }
   }
 
@@ -1213,7 +1519,13 @@ export function createComputerScene(renderer) {
     if (!state.settingsOpen) {
       ledTime += step;
       hddPhase += step;
+      outdoorTime += step;
+      // Subtle gliding swallows soaring near the bell tower during daytime/dusk
+      if (tod !== 'night') {
+        updateBirds(outdoorTime);
+      }
     }
+    mood2Manual.update(step, state.language || 'en');
     if (mode === 'standby') {
       const blink = Math.sin(ledTime * 4.0) > 0;
       crtLedMat.color.set('#ffaa28');
@@ -1233,18 +1545,33 @@ export function createComputerScene(renderer) {
     // CRITICAL: playerShadow.update expects (state, camera)
     playerShadow.update(state, camera);
 
-    const winDot = Math.max(0, forward.dot(winDir));
-    const crtDot = Math.max(0, forward.dot(crtDir));
-    const crtFlux = mode === 'standby' ? 0.0 : (mode === 'desktop' ? 0.58 : 0.34) * crtDot * crtDot;
-    const lampFlux = activeLighting.lampOn ? 0.14 : 0.0;
+    // Dynamic indoor <-> 2nd-floor window light adaptation (smooth cone/rod exposure & pupil shift as user walks to window)
+    toWin.copy(winCenterPos).sub(camera.position);
+    const distToWin = toWin.length();
+    if (distToWin > 1e-4) toWin.divideScalar(distToWin);
+    const winDot = Math.max(0, forward.dot(toWin));
+    const winProxRaw = Math.max(0, Math.min(1, (2.60 - distToWin) / 1.90));
+    const winProx = winProxRaw * winProxRaw * (3 - 2 * winProxRaw);
+    const baseAmbient = computeAmbientLight(tod, lightsOn, 'computer');
+    state.ambientLightOverride = computeWindowAmbientLight(baseAmbient, tod, winProx, winDot);
+
+    toCrt.copy(crtCenterPos).sub(camera.position);
+    const distToCrt = toCrt.length();
+    if (distToCrt > 1e-4) toCrt.divideScalar(distToCrt);
+    const crtDot = Math.max(0, forward.dot(toCrt));
+    const crtProx = Math.max(0, Math.min(1, (2.2 - distToCrt) / 1.55));
+    const crtFlux = mode === 'standby' ? 0.0 : (mode === 'desktop' ? 0.58 : 0.34) * crtDot * crtDot * crtProx;
+    const lampFlux = activeLighting.lampOn ? 0.14 * crtProx : 0.0;
+    const winFluxGain = 0.30 + 0.70 * winDot + 0.32 * winProx * winDot;
     state.eyelidLight = Math.min(
       1.0,
-      Math.max(0.05, activeLighting.eyelidWindowFlux * (0.30 + 0.70 * winDot) + crtFlux + lampFlux)
+      Math.max(0.05, activeLighting.eyelidWindowFlux * winFluxGain + crtFlux + lampFlux)
     );
   }
 
   function dispose() {
-    disposeScene(scene, [crtTexture, skyTex, mountainTex, haloTex, ...emissiveMaps], envRT);
+    mood2Manual.dispose();
+    disposeScene(scene, [crtTexture, skyTex, mountainTex, ...emissiveMaps], envRT);
     envRT = null;
   }
 
@@ -1254,16 +1581,17 @@ export function createComputerScene(renderer) {
   return {
     id: 'computer',
     defaultMode: 'seated',
-    canStand: false,
+    canStand: true,
     farClip: COMPUTER_FAR_CLIP,
     seatPanBounds,
+    seatLeanRange,
     bounds,
     scene,
     deskPos,
     seatPose,
     standPose,
     pickables,
-    colliders: [],
+    colliders,
     getWorldClickCue,
     onWorldClick,
     updateScene,

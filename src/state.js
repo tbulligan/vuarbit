@@ -318,6 +318,7 @@ export function createSimState(env) {
     lightsOn: true,
     glareLightOn: true,
     ambientLight: 1.0,
+    ambientLightOverride: null,
     mode: 'seated',
     aimingPickable: false,
     reticleFlipSide: null,
@@ -478,7 +479,11 @@ export function computeMlnAngleDeg(
 export function updateSimState(state, dt) {
   const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
   const s = state.settings || createDefaultVisualSettings();
-  state.ambientLight = computeAmbientLight(state.timeOfDay, state.lightsOn !== false, state.sceneId);
+  const baseAmbient = computeAmbientLight(state.timeOfDay, state.lightsOn !== false, state.sceneId);
+  state.ambientLight = Number.isFinite(state.ambientLightOverride)
+    ? clamp(state.ambientLightOverride, 0.03, 1.0)
+    : baseAmbient;
+  state.ambientLightOverride = null;
   const suppressionActive = hasSuppressionMechanics(s);
   const paused = Boolean(state.settingsOpen);
 
@@ -561,7 +566,7 @@ export function updateSimState(state, dt) {
   }
 
   // Stenopeic squint: heavy manual Hold-C brute-force squint (fades slightly past decompensation) + mild auto-reflex < 17 cm
-  const manualSquint = !paused && !state.compareNormal && !state.eyesClosed && Boolean(state.squinting);
+  const manualSquint = !paused && !state.eyesClosed && Boolean(state.squinting);
   const autoSquint =
     !state.compareNormal &&
     !state.eyesClosed &&

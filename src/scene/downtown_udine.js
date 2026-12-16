@@ -646,11 +646,13 @@ export function createDowntownUdineScene(renderer) {
   crosswalkPool.position.set(3.5, 5.4, -10.8);
   scene.add(shelterPool, crosswalkPool);
 
-  // Procedural textures
+  // Procedural textures (repeat counts scaled cleanly to 196 m road/sidewalk length)
   const sidewalkTex = createPiasentinaSidewalkTexture();
-  const curbTex = createGraniteCurbTexture(64, 1);
+  sidewalkTex.repeat.set(3, 28);
+  const curbTex = createGraniteCurbTexture(98, 1);
   const curbBulbTex = createGraniteCurbTexture(2, 1);
   const asphaltTex = createUrbanAsphaltTexture();
+  asphaltTex.repeat.set(1, 24.5);
   const busBayTex = createBusBayMarkingTexture();
   const pedSignTex = createPedCrossingSignTexture();
   const carPlateTex = createLicensePlateTexture('UD 714285');
@@ -718,7 +720,7 @@ export function createDowntownUdineScene(renderer) {
     roughness: 0.84,
     metalness: 0.04,
   });
-  const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WEST_CURB_X - ROAD_EAST_CURB_X, 144), roadMat);
+  const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_WEST_CURB_X - ROAD_EAST_CURB_X, 196), roadMat);
   roadMesh.rotation.x = -Math.PI * 0.5;
   roadMesh.position.set(3.5, 0.0, 0);
   roadMesh.receiveShadow = true;
@@ -726,7 +728,7 @@ export function createDowntownUdineScene(renderer) {
 
   // Dedicated asphalt apron for West Giardin Grande parallel-parking bay (no cars on sidewalk!)
   const bayMat = new THREE.MeshStandardMaterial({ color: '#33363c', roughness: 0.86, metalness: 0.04 });
-  const bayApron = new THREE.Mesh(new THREE.PlaneGeometry(WEST_BAY_CURB_X - ROAD_WEST_CURB_X + 0.1, 144), bayMat);
+  const bayApron = new THREE.Mesh(new THREE.PlaneGeometry(WEST_BAY_CURB_X - ROAD_WEST_CURB_X + 0.1, 196), bayMat);
   bayApron.rotation.x = -Math.PI * 0.5;
   bayApron.position.set((ROAD_WEST_CURB_X + WEST_BAY_CURB_X) * 0.5, -0.002, 0);
   bayApron.receiveShadow = true;
@@ -755,19 +757,19 @@ export function createDowntownUdineScene(renderer) {
   const longCurbMats = [curbSideMat, curbSideMat, plainStoneMat, plainStoneMat, plainStoneMat, plainStoneMat];
   const bulbCurbMats = [curbBulbSideMat, curbBulbSideMat, plainStoneMat, plainStoneMat, plainStoneMat, plainStoneMat];
 
-  // East Portici sidewalk (extends back under the arcade to X = -5.1)
-  const eastSidewalk = new THREE.Mesh(new THREE.BoxGeometry(5.2, CURB_HEIGHT_M, 128), sidewalkMat);
+  // East Portici sidewalk (extends back under the arcade to X = -5.1 and all the way to horizon closure)
+  const eastSidewalk = new THREE.Mesh(new THREE.BoxGeometry(5.2, CURB_HEIGHT_M, 196), sidewalkMat);
   eastSidewalk.position.set(-2.6, CURB_HEIGHT_M * 0.5, 0);
   eastSidewalk.receiveShadow = true;
-  const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), longCurbMats);
+  const eastCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 196), longCurbMats);
   eastCurb.position.set(-0.09, CURB_HEIGHT_M * 0.5, 0);
   eastCurb.receiveShadow = true;
 
   // West Giardin Grande promenade (X in [9.1, 11.6]) + crosswalk curb bulb-out (X in [7.0, 9.1], Z in [-13.2, -8.4])
-  const westSidewalk = new THREE.Mesh(new THREE.BoxGeometry(2.5, CURB_HEIGHT_M, 128), sidewalkMat);
+  const westSidewalk = new THREE.Mesh(new THREE.BoxGeometry(2.5, CURB_HEIGHT_M, 196), sidewalkMat);
   westSidewalk.position.set(WEST_BAY_CURB_X + 1.25, CURB_HEIGHT_M * 0.5, 0);
   westSidewalk.receiveShadow = true;
-  const westBayCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 128), longCurbMats);
+  const westBayCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, CURB_HEIGHT_M + 0.004, 196), longCurbMats);
   westBayCurb.position.set(WEST_BAY_CURB_X + 0.09, CURB_HEIGHT_M * 0.5, 0);
   westBayCurb.receiveShadow = true;
 
@@ -783,7 +785,7 @@ export function createDowntownUdineScene(renderer) {
 
   // Giardin Grande lawn beyond balustrade
   const lawnMat = new THREE.MeshStandardMaterial({ color: '#557548', roughness: 0.96 });
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(82, 160), lawnMat);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(82, 196), lawnMat);
   lawn.rotation.x = -Math.PI * 0.5;
   lawn.position.set(52, 0.08, 0);
   lawn.receiveShadow = true;
@@ -1032,11 +1034,16 @@ export function createDowntownUdineScene(renderer) {
   }
   const skylineMat = new THREE.MeshStandardMaterial({ color: '#9c968b', roughness: 0.95 });
   for (const endZ of [-84, 84]) {
-    const blockA = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 8), skylineMat);
+    // Grounded foundations extending slightly below road y=0 so distant boulevard closure buildings never float
+    const blockA = new THREE.Mesh(new THREE.BoxGeometry(22, 14.4, 8), skylineMat);
     blockA.position.set(-8, 7.0, endZ);
-    const blockB = new THREE.Mesh(new THREE.BoxGeometry(18, 11, 8), farPalazzoMat2);
+    const roofA = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.8, 8.6), roofMat);
+    roofA.position.set(-8, 14.6, endZ);
+    const blockB = new THREE.Mesh(new THREE.BoxGeometry(18, 11.4, 8), farPalazzoMat2);
     blockB.position.set(14, 5.5, endZ + (endZ < 0 ? -4 : 4));
-    scene.add(blockA, blockB);
+    const roofB = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.8, 8.6), roofMat);
+    roofB.position.set(14, 11.6, endZ + (endZ < 0 ? -4 : 4));
+    scene.add(blockA, roofA, blockB, roofB);
   }
 
   // Marble PIAZZA I° MAGGIO street plaque mounted on the crosswalk portico pier

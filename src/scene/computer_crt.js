@@ -21,6 +21,26 @@ export function getCrtClickDirection(uvX) {
   return u >= 0.5 ? 'next' : 'prev';
 }
 
+const WINDOW_OUTDOOR_LUX = Object.freeze({
+  sunny: 1.0,
+  overcast: 0.62,
+  dusk: 0.22,
+  night: 0.04,
+});
+
+/**
+ * Blend indoor study ambient light toward outdoor window luminance as the user walks to the
+ * 2nd-floor window and looks out, driving realistic cone light adaptation vs slow rod dark adaptation.
+ */
+export function computeWindowAmbientLight(baseAmbient, timeOfDay, winProx = 0, winLook = 0) {
+  const base = Math.max(0.03, Math.min(1.0, Number.isFinite(baseAmbient) ? baseAmbient : 0.5));
+  const prox = Math.max(0, Math.min(1, Number.isFinite(winProx) ? winProx : 0));
+  const look = Math.max(0, Math.min(1, Number.isFinite(winLook) ? winLook : 0));
+  const outdoorLux = WINDOW_OUTDOOR_LUX[timeOfDay] ?? 1.0;
+  const weight = prox * (0.35 + 0.65 * look);
+  return Math.max(0.03, Math.min(1.0, base + (outdoorLux - base) * weight));
+}
+
 /**
  * Pure lighting profile for 2nd-floor San Daniele del Friuli Computer study across Time-of-Day x Desk Lamp (L).
  * Night + Lamp OFF drops room into scotopic contrast so radiant HDR CRT dominates adaptation.
@@ -46,7 +66,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       sunVisible: true,
       sunColor: '#fff1d6',
       sunInt: 3.1,
-      sunPos: [-28, 22, -26],
+      sunPos: [-34, 21, -14],
       winColor: '#d4e8ff',
       winInt: 2.65,
       hemiSky: '#c7ddf6',
@@ -85,7 +105,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       lampInt: lampOn ? 3.0 : 0.0,
       lampEmissive: lampOn ? 3.6 : 0.0,
       streetlightsOn: false,
-      neighborWindowEmissive: 0.12,
+      neighborWindowEmissive: 0.0,
       crtEmissiveScale: 1.02,
       eyelidWindowFlux: 0.44,
     };
@@ -106,7 +126,7 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       sunVisible: true,
       sunColor: '#ff7e42',
       sunInt: 1.15,
-      sunPos: [-42, 6.2, -32],
+      sunPos: [-44, 6.2, -14],
       winColor: '#c97864',
       winInt: 0.58,
       hemiSky: '#68556e',
@@ -134,13 +154,13 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
     fogFar: 118,
     sunVisible: false,
     sunColor: '#6f92cc',
-    sunInt: 0.08,
+    sunInt: 0.025,
     sunPos: [-22, 18, -26],
     winColor: '#233b6b',
-    winInt: 0.11,
+    winInt: 0.02,
     hemiSky: lampOn ? '#564b3e' : '#131d32',
     hemiGround: lampOn ? '#30251a' : '#080c14',
-    hemiInt: lampOn ? 0.24 : 0.045,
+    hemiInt: lampOn ? 0.11 : 0.014,
     lampInt: lampOn ? 3.6 : 0.0,
     lampEmissive: lampOn ? 4.4 : 0.0,
     streetlightsOn: true,

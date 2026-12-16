@@ -336,10 +336,11 @@ export function paintMountainHorizonCanvas(ctx, w, h, nearHex, farHex, fogHex = 
   ctx.clearRect(0, 0, w, h);
 
   // Far high Prealps peaks (Monte Festa / Chiampon / Matajur style jagged ridge)
+  const step = Math.max(2, Math.round(w / 320));
   ctx.fillStyle = farHex;
   ctx.beginPath();
   ctx.moveTo(0, h);
-  for (let x = 0; x <= w; x += 8) {
+  for (let x = 0; x <= w; x += step) {
     const a = (x / w) * Math.PI * 2;
     const ridge =
       0.46 +
@@ -357,7 +358,7 @@ export function paintMountainHorizonCanvas(ctx, w, h, nearHex, farHex, fogHex = 
   ctx.fillStyle = nearHex;
   ctx.beginPath();
   ctx.moveTo(0, h);
-  for (let x = 0; x <= w; x += 8) {
+  for (let x = 0; x <= w; x += step) {
     const a = (x / w) * Math.PI * 2;
     const hill =
       0.28 +

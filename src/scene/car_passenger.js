@@ -771,8 +771,9 @@ export function createCarPassengerScene(renderer = null) {
     const back = new THREE.Mesh(signGeo, signBackMat);
     back.position.set(0, boardY, -0.02);
     back.rotation.y = Math.PI;
-    group.add(post, addFocusMesh(board), back);
-    scene.add(group);
+    group.add(post, board, back);
+    group.visible = false;
+    scene.add(addFocusMesh(group));
     return {
       group,
       s: spec.s,
@@ -880,7 +881,7 @@ export function createCarPassengerScene(renderer = null) {
     return { ...car, relZ: -25 - idx * (160 / oncomingSpecs.length) };
   });
 
-  // P7 pickable 1990s Bonelli-format comic book ("Daryl Cjan — Aganis!") anchored to rolling passenger dash
+  // P7 pickable 1990s Bonelli-format comic book ("Dilan Cjan — Aganis!") anchored to rolling passenger dash
   const comicRestAnchor = new THREE.Object3D();
   comicRestAnchor.position.set(0.44, 0.94 + COMIC_THICKNESS_M * 0.5 + 0.001, -0.43);
   comicRestAnchor.rotation.set(0, -0.22, 0);

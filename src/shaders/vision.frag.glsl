@@ -752,22 +752,40 @@ void main() {
   float retinalVis = 1.0;
   float decomp = smoothstep(0.58, 0.96, uFatigue);
 
-  // Comparison mode (V): healthy 20/20 binocular vision with natural accommodative DoF, falling through cleanly to R eyelid closure
+  // Comparison mode (V): healthy 20/20 binocular vision with natural accommodative DoF & Hold-C squint, falling through cleanly to R eyelid closure
   if (uCompareNormal > 0.5) {
     if (uEyelidClose < 0.995) {
       float depthNorm = linearizeDepth(texture2D(tDepthOD, vUv).x);
       float vergNorm = 1.0 / max(depthNorm, 0.02);
       float dimNorm = 1.0 - clamp(uAmbientLight, 0.0, 1.0);
+      float sqNorm = clamp(uSquint, 0.0, 1.0);
       float brightNorm = smoothstep(0.05, 0.55, clamp(uAmbientLight, 0.0, 1.0));
       float nearRefNorm = smoothstep(0.40, 0.10, depthNorm) * (0.45 + 0.55 * brightNorm);
-      float pupilNorm = max(0.35, (1.0 + 0.45 * smoothstep(0.10, 0.92, dimNorm)) * (1.0 - nearRefNorm * 0.18));
+      float darkDilNorm = 1.0 + 0.45 * smoothstep(0.10, 0.92, dimNorm);
+      float miosisNorm = 1.0 - nearRefNorm * (0.18 + 0.24 * sqNorm);
+      float pupilNormH = max(0.38, darkDilNorm * (1.0 - 0.18 * sqNorm) * miosisNorm);
+      float pupilNormV = max(0.24, darkDilNorm * (1.0 - 0.66 * sqNorm) * miosisNorm);
+      float pupilNorm = 0.5 * (pupilNormH + pupilNormV);
+      vec2 slitNorm = vec2(pupilNormH / max(pupilNorm, 0.05), pupilNormV / max(pupilNorm, 0.05));
       float normDofTol = 0.35 / sqrt(max(pupilNorm, 0.25));
       float normDefocusD = max(0.0, abs(vergNorm - clamp(uAccomVerg, 0.0, 7.5)) - normDofTol);
       float normBlurUV = clamp(normDefocusD * 0.0052 * pupilNorm, 0.0, 0.038);
       vec3 linNorm = sampleOD(
-        vUv, depthNorm, 1.0, normBlurUV, vec2(1.0), 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
+        vUv, depthNorm, 1.0, normBlurUV, slitNorm, 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
       );
+      if (sqNorm > 0.25) {
+        vec3 lashUpN = texture2D(tBlurOD, clamp(vUv + vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
+        vec3 lashDnN = texture2D(tBlurOD, clamp(vUv - vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
+        linNorm += max(vec3(0.0), (lashUpN + lashDnN) * 0.5 - vec3(0.85)) * (sqNorm - 0.25) * 0.28;
+      }
       col = linearToDisplay(linNorm);
+      if (sqNorm > 0.01) {
+        float slitOpenN = mix(0.44, 0.14, sqNorm);
+        float slitFeatherN = mix(0.08, 0.13, sqNorm);
+        float sqEdgeN = smoothstep(slitOpenN, slitOpenN + slitFeatherN, abs(p.y) + 0.05 * (p.x * p.x));
+        float sqDarkN = mix(0.45, 0.94, smoothstep(0.25, 1.0, sqNorm));
+        col *= (1.0 - sqNorm * 0.14) * (1.0 - sqEdgeN * sqNorm * sqDarkN);
+      }
     }
   } else {
 

@@ -925,7 +925,7 @@ export function createExamRoomScene(renderer = null) {
       }
       skyPlane.material.color.setScalar(todPreset.skyGain * 0.8);
 
-      const artHemiInt = lightsOn ? 0.58 : 0.04;
+      const artHemiInt = lightsOn ? 0.58 : 0.008;
       const outdoorHemi = todPreset.hemiInt * 0.55;
       const totalHemi = outdoorHemi + artHemiInt;
       const artFrac = totalHemi > 0 ? artHemiInt / totalHemi : 0.0;
@@ -947,7 +947,7 @@ export function createExamRoomScene(renderer = null) {
       ledPanelMat.emissiveIntensity = lightsOn ? 2.0 : 0.0;
       // Backlit ETDRS lightbox stays photopic & glare-free (strictly below dark HOA floor 1.05) even when room lights are OFF
       etdrsFaceMat.emissiveIntensity = lightsOn ? 0.42 : 0.72;
-      scene.environmentIntensity = 0.04 + todPreset.outdoorLux * 0.16 + (lightsOn ? 0.22 : 0.0);
+      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.16 + (lightsOn ? 0.22 : 0.0);
     }
 
     if (glareOn !== lastGlareOn) {

@@ -137,6 +137,7 @@ import {
   MOOD2_MAP,
   castMood2Ray,
   computeComputerLighting,
+  computeWindowAmbientLight,
   evaluateMood2Camera,
   getCrtClickDirection,
   stepCrtMode,
@@ -1226,7 +1227,7 @@ const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf
 assert.ok(mainSrc.includes('clearUrlQuery'), 'switching preset or saving custom must clear stale URL query so tab reload does not resurrect old link');
 assert.ok(mainSrc.includes('createOpticsRenderer(renderer, sceneApi.scene, waveformData, sceneApi.farClip)'), 'initial scene boot must pass sceneApi.farClip to optics renderer');
 const audioSrc = fs.readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
-assert.ok(audioSrc.includes('0.0009'), 'tinnitus rested baseline must stay gentle (~0.0009) before fatigue buildup');
+assert.ok(audioSrc.includes('0.0018'), 'tinnitus rested baseline must stay gentle (~0.0018) before fatigue buildup');
 // Strict uniform parity between src/shaders/vision.frag.glsl and src/optics.js
 const opticsSrc = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
 const fragUniforms = [...fragSrc.matchAll(/^uniform\s+\w+\s+(\w+);/gm)].map((m) => m[1]).sort();
@@ -1307,7 +1308,7 @@ assert.equal(getSceneById('car_passenger')?.seatedOnly, true);
 assert.equal(getSceneById('bus_stop')?.defaultMode, 'standing');
 assert.equal(getSceneById('bus_stop')?.seatedOnly, false);
 assert.equal(getSceneById('computer')?.defaultMode, 'seated');
-assert.equal(getSceneById('computer')?.seatedOnly, true);
+assert.equal(getSceneById('computer')?.seatedOnly, false);
 assert.equal(getSceneById('nonexistent_scene'), undefined);
 
 const stScene = createSimState();
@@ -1550,7 +1551,7 @@ const gTouchRest = computeTinnitusGain({ isTouchDevice: true, fatigue: 0, muted:
 const gMid = computeTinnitusGain({ isTouchDevice: false, fatigue: 0.5, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
 const gHigh = computeTinnitusGain({ isTouchDevice: false, fatigue: 1.0, muted: false, compareNormal: false, settings: { tinnitus: 1 } });
 const gMax = computeTinnitusGain({ isTouchDevice: true, fatigue: 1.0, muted: false, compareNormal: false, settings: { tinnitus: 2 } });
-assert.ok(Math.abs(gDeskRest - 0.0009) < 1e-6, `desktop rested tinnitus must stay at gentle 0.0009 (got ${gDeskRest})`);
+assert.ok(Math.abs(gDeskRest - 0.0018) < 1e-6, `desktop rested tinnitus must stay at gentle 0.0018 (got ${gDeskRest})`);
 assert.ok(gTouchRest >= 0.003 && gTouchRest <= 0.005, `mobile rested tinnitus must clear phone speaker floor gently (got ${gTouchRest})`);
 assert.ok(gMid > gDeskRest && gHigh > gMid, 'tinnitus gain must rise with fatigue & decompensation');
 assert.ok(gMax <= 0.028 + 1e-9, `tinnitus gain must stay capped <= 0.028 (got ${gMax})`);
@@ -1564,8 +1565,8 @@ assert.ok(mainSrc.includes("window.addEventListener('touchend', unlockAudio") &&
 assert.ok(hudSrc.includes('hud-reticle-tag') && hudSrc.includes('setKeycapText'), 'HUD must render CSP-safe keycap reticle grab tag');
 assert.ok(fragSrc.includes('rNorm = sqrt('), 'vision.frag.glsl must use area-uniform golden-angle floater disk');
 
-// 13. Validate P7 Car Passenger Bonelli-format comic book ("Daryl Cjan — Aganis!")
-assert.equal(COMIC_CHARACTER_NAME, 'DARYL CJAN');
+// 13. Validate P7 Car Passenger Bonelli-format comic book ("Dilan Cjan — Aganis!")
+assert.equal(COMIC_CHARACTER_NAME, 'DILAN CJAN');
 assert.equal(COMIC_ISSUE_TITLE, 'AGANIS!');
 assert.ok(Math.abs(COMIC_PAGE_WIDTH_M - 0.16) < 1e-6 && Math.abs(COMIC_PAGE_HEIGHT_M - 0.21) < 1e-6, 'comic must use 16x21 cm Bonelli format');
 assert.ok(Math.abs(COMIC_SPREAD_WIDTH_M - 0.32) < 1e-6);
@@ -1919,6 +1920,130 @@ for (const lang of LANGUAGES) {
     assert.equal(compApi.getWorldClickCue(rc, stComp), 'prev');
     assert.equal(compApi.onWorldClick(rc, stComp), true);
     assert.equal(stComp.pendingAudioCue, 'crt_prev');
+    assert.equal(compApi.canStand, true, 'Computer scene must support walking');
+    assert.ok(
+      compApi.seatLeanRange?.fwd >= 0.40 && compApi.seatLeanRange?.drop <= 0.08,
+      'Computer seatLeanRange must let mobile pinch-to-lean reach ~23 cm CRT focus without ducking under screen'
+    );
+    assert.ok(compApi.colliders.length >= 4, 'Computer scene must define furniture colliders');
+    // Verify standPose starts strictly clear of walls & all colliders (playerRadius = 0.30)
+    const sp = compApi.standPose.position;
+    assert.ok(
+      sp.x > compApi.bounds.minX + 0.30 && sp.x < compApi.bounds.maxX - 0.30 &&
+      sp.z > compApi.bounds.minZ + 0.30 && sp.z < compApi.bounds.maxZ - 0.30,
+      'Computer standPose must lie inside walkable room bounds'
+    );
+    for (const c of compApi.colliders) {
+      const overlaps = sp.x + 0.30 > c.minX && sp.x - 0.30 < c.maxX && sp.z + 0.30 > c.minZ && sp.z - 0.30 < c.maxZ;
+      assert.equal(overlaps, false, `Computer standPose overlaps collider ${JSON.stringify(c)}`);
+    }
+    assert.deepEqual(
+      compApi.pickables.map((p) => p.id),
+      ['floppy_mood2', 'cocoa_mug', 'mood2_manual'],
+      'Computer scene must expose floppy, empty cocoa mug, and shelf MOOD II manual'
+    );
+    // Verify MOOD II shelf manual rests flush on shelf plank (zero clip), is reachable while seated (mobile & desktop), behaves like comic (anchorToHead: false), flips & repaints cleanly
+    const manualPick = compApi.pickables.find((p) => p.id === 'mood2_manual');
+    assert.equal(manualPick.anchorToHead, false, 'MOOD II manual must behave like comic (anchorToHead: false)');
+    const seatedDistToManual = compApi.seatPose.position.distanceTo(manualPick.restPosition);
+    assert.ok(seatedDistToManual <= 1.85, `MOOD II manual must be within 1.85 m seated reach, got ${seatedDistToManual.toFixed(2)} m`);
+    const manualBox = new THREE.Box3().setFromObject(manualPick.mesh);
+    assert.ok(manualBox.min.y >= 0.8735, `MOOD II manual must sit flush on shelf plank (>=0.874), got min.y=${manualBox.min.y}`);
+    assert.equal(/campanile|pocket lantern|san daniele/i.test(t('en', 'manual.p1.body2') + t('en', 'manual.p2.tip')), false);
+    assert.ok(/silver fir/i.test(t('en', 'manual.p1.body2')) && /AGANE\b/.test(t('en', 'manual.p3.e1')) && /F5 \/ F9/.test(t('en', 'manual.p2.k7')));
+    assert.ok(computerAssetsSrc.includes('createDilanCjanMugTexture') && !computerAssetsSrc.includes('createMood2BoxTexture'));
+    assert.ok(!computerAssetsSrc.includes('PREALPI · 1994'), 'framed Alps print must have no 1994 caption');
+    for (const cableName of ['pc_kb_cable', 'pc_mouse_cable', 'pc_vga_cable']) {
+      const cableObj = compApi.scene.getObjectByName(cableName);
+      assert.ok(cableObj, `missing ${cableName}`);
+      const cBox = new THREE.Box3().setFromObject(cableObj);
+      assert.ok(cBox.min.y >= 0.739, `${cableName} must not clip desk top (y>=0.74), got min.y=${cBox.min.y}`);
+    }
+    const rightPt = manualPick.mesh.localToWorld(new THREE.Vector3(0.05, 0, 0));
+    const leftPt = manualPick.mesh.localToWorld(new THREE.Vector3(-0.05, 0, 0));
+    assert.equal(manualPick.getFlipSideForHit({ point: rightPt }), 'next');
+    assert.equal(manualPick.onPrimaryClick({ point: rightPt }, stComp), true);
+    assert.equal(stComp.pendingAudioCue, 'page_next');
+    for (const lang of LANGUAGES) {
+      stComp.language = lang;
+      compApi.updateScene(0.05, stComp, cam);
+    }
+    stComp.language = 'en';
+    assert.equal(manualPick.onPrimaryClick({ point: leftPt }, stComp), true);
+    assert.equal(stComp.pendingAudioCue, 'page_prev');
+    // Verify manual stays steady in hands when head pitches up/down while standing (comic feel, not glued to face)
+    stComp.mode = 'standing';
+    stComp.holding = 'mood2_manual';
+    stComp.heldOffset = { x: 0, y: -0.09, z: 0.26 };
+    cam.position.set(1.05, 1.48, -2.25);
+    cam.rotation.set(0, 0, 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+    for (let i = 0; i < 4; i += 1) compApi.updateScene(0.1, stComp, cam);
+    const heldQuatBefore = manualPick.mesh.quaternion.clone();
+    cam.rotation.set(0.45, 0.35, 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+    compApi.updateScene(0.1, stComp, cam);
+    assert.ok(manualPick.mesh.quaternion.angleTo(heldQuatBefore) < 1e-4, 'held manual must stay steady when head looks around');
+    stComp.holding = null;
+    manualPick.onDrop(true);
+
+    // Verify swallows never spawn at (0,0,0) inside the room before updateScene runs
+    const compFresh = createComputerScene(null);
+    let birdCount = 0;
+    compFresh.scene.traverse((obj) => {
+      if (obj.name === 'exterior_swallow') {
+        birdCount += 1;
+        assert.ok(obj.position.x < -15, `exterior swallow must initialize outdoors (-X), got x=${obj.position.x}`);
+      }
+    });
+    assert.equal(birdCount, 2, 'Computer scene must create 2 exterior swallows');
+    compFresh.dispose();
+
+    // Verify dynamic indoor <-> left-wall window light adaptation when walking to the 2nd-floor window
+    assert.ok(
+      computeWindowAmbientLight(0.55, 'sunny', 1.0, 1.0) > 0.95 &&
+      computeWindowAmbientLight(0.37, 'night', 1.0, 1.0) < 0.08,
+      'window light adaptation must ramp up in daylight and drop at night'
+    );
+    cam.position.set(-1.30, 1.48, -0.30);
+    cam.rotation.set(0, Math.PI * 0.5, 0, 'YXZ');
+    cam.updateMatrixWorld(true);
+    stComp.timeOfDay = 'sunny';
+    stComp.lightsOn = false;
+    compApi.updateScene(0.05, stComp, cam);
+    assert.ok(stComp.ambientLightOverride > 0.85, `standing at sunlit left window must raise ambient override, got ${stComp.ambientLightOverride}`);
+    updateSimState(stComp, 0.05);
+    assert.ok(stComp.ambientLight > 0.85 && stComp.ambientLightOverride === null, 'updateSimState must apply & clear ambientLightOverride');
+    stComp.timeOfDay = 'night';
+    stComp.lightsOn = true;
+    compApi.updateScene(0.05, stComp, cam);
+    assert.ok(stComp.ambientLightOverride < 0.12, `standing at night left window must drop ambient override, got ${stComp.ambientLightOverride}`);
+
+    // Verify Squint (C) works even in Compare (V) mode and Night+OFF stays genuinely dark
+    const stCompareSq = createSimState();
+    stCompareSq.compareNormal = true;
+    stCompareSq.squinting = true;
+    for (let i = 0; i < 20; i += 1) updateSimState(stCompareSq, 0.05);
+    assert.ok(stCompareSq.squint > 0.95, `Squint (C) must work in Compare (V) mode, got ${stCompareSq.squint}`);
+    assert.ok(fragSrc.includes('float sqNorm = clamp(uSquint, 0.0, 1.0);'), 'vision.frag.glsl must apply squint slit in Compare mode');
+    const clNightDark = computeComputerLighting('night', false);
+    assert.ok(clNightDark.hemiInt <= 0.02 && clNightDark.winInt <= 0.025 && clNightDark.sunInt <= 0.03, 'Night+OFF computer study must stay genuinely dark');
+
+    // Regression: Car Passenger hidden route signs must never hijack focusDistM to ~0.18 m after scene matrix update
+    const { createCarPassengerScene } = await import('../src/scene/car_passenger.js');
+    const carApi = createCarPassengerScene(null);
+    const stCar = createSimState();
+    stCar.sceneId = 'car_passenger';
+    const carCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, carApi.farClip);
+    carCam.position.copy(carApi.seatPose.position);
+    carCam.rotation.set(carApi.seatPose.pitch, carApi.seatPose.yaw, 0, 'YXZ');
+    carCam.updateMatrixWorld(true);
+    carApi.updateScene(0.05, stCar, carCam);
+    carApi.scene.updateMatrixWorld(true);
+    carApi.updateScene(0.05, stCar, carCam);
+    assert.ok(stCar.focusDistM >= 15.0, `Car Passenger road gaze must focus at distance (>=15 m), got ${stCar.focusDistM}`);
+    carApi.dispose();
+
     compApi.dispose();
   } finally {
     globalThis.document = prevDocument;
