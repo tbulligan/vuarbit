@@ -1,11 +1,14 @@
 /**
- * Pure Friulian moraine-hill curving road spline, coherent Udine -> San Daniele signage,
+ * Pure Friulian moraine-hill curving road spline, coherent regional signage,
  * traffic headway, and day/night glare lighting math for P4 Car Passenger.
  * Zero DOM or Three.js dependencies so Node unit tests verify directly.
  */
 
 export const CAR_CRUISE_SPEED_MPS = 18.0; // ~65 km/h Friulian provincial road (SR 464 / SP 49)
-export const ONCOMING_CLOSING_SPEED_MPS = 34.0; // combined relative speed (~122 km/h)
+export const ONCOMING_CLOSING_SPEED_MPS = 34.0; // nominal combined relative speed (~122 km/h)
+export const ONCOMING_SPAWN_Z = -132.0; // behind fog.far (<=108 m) so spawns dissolve cleanly from fog
+export const ONCOMING_DESPAWN_Z = 18.0;
+export const ONCOMING_MIN_GAP_M = 22.0; // minimum headway so faster oncoming vehicles never clip slower ones
 export const ROAD_LOOP_LEN_M = 320.0; // full scenic loop with left & right sweeping moraine bends
 export const ROAD_Z_MIN = -140.0;
 export const ROAD_Z_MAX = ROAD_Z_MIN + ROAD_LOOP_LEN_M;
@@ -24,7 +27,7 @@ export function wrapLoopZ(z, zMin = ROAD_Z_MIN, loopLen = ROAD_LOOP_LEN_M) {
 }
 
 /**
- * Periodic global centerline X(s) for the Udine -> Fagagna -> San Daniele moraine road.
+ * Periodic global centerline X(s) for the Fagagna -> San Daniele moraine road.
  * Curves left smoothly around s ~ 80 m (curvature < 0) and right around s ~ 240 m (curvature > 0).
  */
 export function roadGlobalX(s) {
@@ -101,7 +104,7 @@ export function computeSteeringWheelAngle(s0) {
 }
 
 /**
- * Coherent Udine -> Fagagna -> San Daniele del Friuli provincial route signs (s in [0, 320 m)),
+ * Coherent Fagagna -> San Daniele del Friuli provincial route signs (s in [0, 320 m)),
  * placed strictly in sync with the physical left bend (s ~ 75..125 m) and right bend (s ~ 225..275 m).
  */
 export const FRIULI_ROUTE_SIGNS = Object.freeze([
@@ -128,6 +131,104 @@ export function computeLeadCarZ(simTime) {
   return -23.0 + Math.sin(t * 0.35) * 3.0;
 }
 
+const oncomingOrderScratch = [];
+
+function nextUnitRand(rng) {
+  const v = typeof rng === 'function' ? rng() : Math.random();
+  return Number.isFinite(v) ? Math.min(0.999999, Math.max(0, v)) : 0.5;
+}
+
+/**
+ * Sample irregular rural oncoming headway (meters): mix of tight 2-3 car platoons,
+ * typical solitary vehicles, and longer dark stretches with zero oncoming traffic.
+ */
+export function sampleOncomingGapM(rng = Math.random) {
+  const r = nextUnitRand(rng);
+  if (r < 0.32) return 24.0 + nextUnitRand(rng) * 24.0; // platoon follower (~0.7..1.4 s)
+  if (r < 0.75) return 62.0 + nextUnitRand(rng) * 82.0; // normal rural gap (~1.8..4.2 s)
+  return 165.0 + nextUnitRand(rng) * 145.0; // quiet dark stretch (~4.8..9.1 s)
+}
+
+/**
+ * Sample oncoming vehicle closing speed (m/s) around nominal ONCOMING_CLOSING_SPEED_MPS.
+ */
+export function sampleOncomingSpeedMps(rng = Math.random) {
+  return ONCOMING_CLOSING_SPEED_MPS - 4.5 + nextUnitRand(rng) * 9.0; // ~29.5..38.5 m/s
+}
+
+/**
+ * Create initial irregular oncoming traffic slots spaced behind the initial approaching vehicle.
+ */
+export function createOncomingTrafficState(count = 4, rng = Math.random, paletteLen = 8) {
+  const safeCount = Math.max(1, Math.floor(count));
+  const safePal = Math.max(1, Math.floor(paletteLen));
+  const slots = [];
+  let z = -(34.0 + nextUnitRand(rng) * 34.0);
+  for (let i = 0; i < safeCount; i += 1) {
+    if (i > 0) z -= sampleOncomingGapM(rng);
+    slots.push({
+      relZ: z,
+      speedMps: sampleOncomingSpeedMps(rng),
+      laneJitterX: (nextUnitRand(rng) - 0.5) * 0.22,
+      colorIdx: Math.floor(nextUnitRand(rng) * safePal),
+      respawned: false,
+    });
+  }
+  return slots;
+}
+
+/**
+ * Advance irregular oncoming traffic with zero-GC anti-clipping headway enforcement and non-metronomic respawns.
+ */
+export function stepOncomingTraffic(slots, dt, rng = Math.random, paletteLen = 8) {
+  const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+  const safePal = Math.max(1, Math.floor(paletteLen));
+  const n = slots.length;
+  for (let i = 0; i < n; i += 1) {
+    const s = slots[i];
+    s.respawned = false;
+    s.relZ += s.speedMps * step;
+  }
+
+  // Enforce safe headway front-to-back (highest relZ is closest/leading) via zero-GC insertion sort
+  oncomingOrderScratch.length = n;
+  for (let i = 0; i < n; i += 1) oncomingOrderScratch[i] = i;
+  for (let i = 1; i < n; i += 1) {
+    const key = oncomingOrderScratch[i];
+    const keyZ = slots[key].relZ;
+    let j = i - 1;
+    while (j >= 0 && slots[oncomingOrderScratch[j]].relZ < keyZ) {
+      oncomingOrderScratch[j + 1] = oncomingOrderScratch[j];
+      j -= 1;
+    }
+    oncomingOrderScratch[j + 1] = key;
+  }
+  for (let k = 1; k < n; k += 1) {
+    const ahead = slots[oncomingOrderScratch[k - 1]];
+    const behind = slots[oncomingOrderScratch[k]];
+    const maxZ = ahead.relZ - ONCOMING_MIN_GAP_M;
+    if (behind.relZ > maxZ) {
+      behind.relZ = maxZ;
+      if (behind.speedMps > ahead.speedMps) behind.speedMps = ahead.speedMps;
+    }
+  }
+
+  for (let i = 0; i < n; i += 1) {
+    const s = slots[i];
+    if (s.relZ <= ONCOMING_DESPAWN_Z) continue;
+    let furthestZ = ONCOMING_SPAWN_Z;
+    for (let j = 0; j < n; j += 1) {
+      if (j !== i && slots[j].relZ < furthestZ) furthestZ = slots[j].relZ;
+    }
+    s.relZ = furthestZ - sampleOncomingGapM(rng);
+    s.speedMps = sampleOncomingSpeedMps(rng);
+    s.laneJitterX = (nextUnitRand(rng) - 0.5) * 0.22;
+    const nextColor = Math.floor(nextUnitRand(rng) * safePal);
+    s.colorIdx = nextColor === s.colorIdx ? (nextColor + 1) % safePal : nextColor;
+    s.respawned = true;
+  }
+}
+
 const ROAD_LIGHTING_PROFILES = Object.freeze({
   sunny: Object.freeze({
     fogColor: '#b9d6ef',
@@ -147,6 +248,7 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     headlightEmissive: 0.6,
     taillightEmissive: 1.4,
     ownBeamIntensity: 0.0,
+    ownBeamPoolOpacity: 0.0,
     dashEmissive: 0.15,
     houseWindowEmissive: 0.0,
     mirrorColor: '#7b8c9d',
@@ -168,7 +270,8 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     wetness: 0.40,
     headlightEmissive: 3.4,
     taillightEmissive: 3.2,
-    ownBeamIntensity: 1.2,
+    ownBeamIntensity: 4.0,
+    ownBeamPoolOpacity: 0.04,
     dashEmissive: 0.35,
     houseWindowEmissive: 0.4,
     mirrorColor: '#586470',
@@ -190,7 +293,8 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     wetness: 0.75,
     headlightEmissive: 12.5,
     taillightEmissive: 7.2,
-    ownBeamIntensity: 4.5,
+    ownBeamIntensity: 16.0,
+    ownBeamPoolOpacity: 0.11,
     dashEmissive: 0.65,
     houseWindowEmissive: 2.2,
     mirrorColor: '#262b38',
@@ -212,7 +316,8 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     wetness: 0.90,
     headlightEmissive: 15.0,
     taillightEmissive: 8.5,
-    ownBeamIntensity: 7.5,
+    ownBeamIntensity: 32.0,
+    ownBeamPoolOpacity: 0.16,
     dashEmissive: 0.78,
     houseWindowEmissive: 2.8,
     mirrorColor: '#101520',

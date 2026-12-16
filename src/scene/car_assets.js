@@ -204,7 +204,7 @@ export function createCenterConsoleTexture() {
 }
 
 /**
- * Coherent Friuli (Udine -> Fagagna -> San Daniele del Friuli) Italian road sign textures.
+ * Coherent Friuli (Fagagna -> San Daniele del Friuli) Italian road sign textures.
  */
 export function createRoadSignTexture(kind) {
   if (kind === 'speed_70' || kind === 'speed_50') {
@@ -308,7 +308,7 @@ export function createRoadSignTexture(kind) {
     });
   }
 
-  // Italian blue provincial directional signs (consistent northbound Udine -> San Daniele route)
+  // Italian blue provincial directional signs (consistent northbound Fagagna -> San Daniele route)
   const lines =
     kind === 'dir_fagagna'
       ? ['SAN DANIELE  12 km', 'FAGAGNA       4 km']
@@ -411,4 +411,100 @@ export function createRoadsideGroundTexture(repeatX = 4, repeatY = 12) {
     repeatX,
     repeatY
   );
+}
+
+/**
+ * 1990s European (ECE R20) asymmetric halogen low-beam ground illumination pattern.
+ * Canvas bottom (y = h) maps near front bumper (z = -2 m), top (y = 0) maps far reach (z = -50 m),
+ * with car centerline at u = 0.478 (plane spans X = -5.5..+6.0 m) and 15-deg right-verge kick-up.
+ */
+export function createHeadlightPoolTexture() {
+  return makeCanvasTexture(256, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Paint neutral-white ECE low-beam lobes (tinted once by warm-halogen material color).
+    // Wide soft near-field fan lights full lane + verge right past the hood; twin lamp cores sit at ~+/-0.74 m so
+    // beams read as two overlapping car lamps without an exaggerated dark trench down the center.
+    ctx.globalCompositeOperation = 'lighter';
+    const drawLobe = (cxFrac, cyFrac, rxFrac, ryFrac, rotRad, stops) => {
+      ctx.save();
+      ctx.translate(w * cxFrac, h * cyFrac);
+      ctx.rotate(rotRad);
+      ctx.scale(w * rxFrac, h * ryFrac);
+      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const [stop, color] of stops) rg.addColorStop(stop, color);
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Wide soft near-hood lateral spill covering centerline to right white line & grass shoulder
+    drawLobe(0.50, 0.84, 0.34, 0.15, 0.0, [
+      [0.0, 'rgba(255, 255, 255, 0.24)'],
+      [0.52, 'rgba(255, 255, 255, 0.12)'],
+      [0.82, 'rgba(255, 255, 255, 0.04)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+
+    // Left halogen core + forward throw (shorter cutoff on oncoming left lane)
+    drawLobe(0.415, 0.82, 0.080, 0.15, -0.04, [
+      [0.0, 'rgba(255, 255, 255, 0.34)'],
+      [0.48, 'rgba(255, 255, 255, 0.15)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+    drawLobe(0.408, 0.70, 0.115, 0.23, -0.04, [
+      [0.0, 'rgba(255, 255, 255, 0.32)'],
+      [0.45, 'rgba(255, 255, 255, 0.15)'],
+      [0.80, 'rgba(255, 255, 255, 0.03)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+
+    // Right halogen core + main forward throw down our lane
+    drawLobe(0.544, 0.81, 0.082, 0.16, 0.04, [
+      [0.0, 'rgba(255, 255, 255, 0.38)'],
+      [0.48, 'rgba(255, 255, 255, 0.17)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+    drawLobe(0.554, 0.64, 0.125, 0.31, 0.04, [
+      [0.0, 'rgba(255, 255, 255, 0.36)'],
+      [0.45, 'rgba(255, 255, 255, 0.17)'],
+      [0.80, 'rgba(255, 255, 255, 0.04)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+
+    // Soft far-field merge where the twin beams naturally intersect down the road (~18..36 m)
+    drawLobe(0.495, 0.55, 0.19, 0.21, 0.02, [
+      [0.0, 'rgba(255, 255, 255, 0.22)'],
+      [0.52, 'rgba(255, 255, 255, 0.09)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+
+    // Asymmetric ECE right-shoulder kick-up illuminating white edge line & right delineators farther ahead
+    drawLobe(0.655, 0.44, 0.16, 0.35, 0.08, [
+      [0.0, 'rgba(255, 255, 255, 0.26)'],
+      [0.46, 'rgba(255, 255, 255, 0.12)'],
+      [0.82, 'rgba(255, 255, 255, 0.03)'],
+      [1.0, 'rgba(255, 255, 255, 0.0)'],
+    ]);
+
+    // Feather all 4 canvas edges to zero so mesh borders are never visible on dark asphalt
+    ctx.globalCompositeOperation = 'destination-in';
+    const vertMask = ctx.createLinearGradient(0, 0, 0, h);
+    vertMask.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+    vertMask.addColorStop(0.14, 'rgba(255,255,255,1.0)');
+    vertMask.addColorStop(0.90, 'rgba(255,255,255,1.0)');
+    vertMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = vertMask;
+    ctx.fillRect(0, 0, w, h);
+
+    const horizMask = ctx.createLinearGradient(0, 0, w, 0);
+    horizMask.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+    horizMask.addColorStop(0.12, 'rgba(255,255,255,1.0)');
+    horizMask.addColorStop(0.88, 'rgba(255,255,255,1.0)');
+    horizMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = horizMask;
+    ctx.fillRect(0, 0, w, h);
+  });
 }

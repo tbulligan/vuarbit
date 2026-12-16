@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TIME_OF_DAY_PRESETS } from '../state.js';
 import {
   NO_RAYCAST,
   createEyeOcclusionTracker,
   createGlowHaloTexture,
   createLicensePlateTexture,
+  createRoomEnv,
+  createStarField,
   createWetStreakTexture,
   disposeScene,
 } from './scene_utils.js';
@@ -14,17 +15,19 @@ import {
   CAR_CRUISE_SPEED_MPS,
   CAR_FAR_CLIP,
   FRIULI_ROUTE_SIGNS,
-  ONCOMING_CLOSING_SPEED_MPS,
   ROAD_LOOP_LEN_M,
   computeLeadCarZ,
   computeRoadHeadingRad,
   computeRoadLighting,
   computeRoadRelativeOffset,
   computeSteeringWheelAngle,
+  createOncomingTrafficState,
+  stepOncomingTraffic,
   wrapLoopZ,
 } from './car_math.js';
 import {
   createCenterConsoleTexture,
+  createHeadlightPoolTexture,
   createInstrumentClusterTexture,
   createRoadAsphaltTexture,
   createRoadSignTexture,
@@ -93,8 +96,9 @@ function updateWetStreakRibbon(ribbon, lateralX, centerZ, travelDist, opacity, f
 }
 
 function computeEmbankmentY(lateralX) {
-  if (lateralX > 3.2) return -0.04 + (lateralX - 3.2) * 0.045;
-  if (lateralX < -7.2) return -0.04 + (-7.2 - lateralX) * 0.035;
+  // Continuous piecewise-linear slope anchored at road edges (+2.25 / -6.15) so 2-seg ground ribbons & headlight pool match with zero step/clipping
+  if (lateralX > 2.25) return (lateralX - 2.25) * 0.041;
+  if (lateralX < -6.15) return (-6.15 - lateralX) * 0.034;
   return 0;
 }
 
@@ -279,19 +283,131 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
   handR.position.set(0.172, 0.02, 0.015);
   wheelPivot.add(wheelRim, wheelHub, wheelSpokeH, wheelSpokeV, handL, handR);
 
-  // Driver torso, forearms, and head on left (X = -0.38)
+  // Driver torso, forearms, and articulated head with facial anatomy on left (X = -0.38)
+  const scleraMat = new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.45 });
+  const irisMat = new THREE.MeshStandardMaterial({ color: '#221c17', roughness: 0.30 });
+  const mouthMat = new THREE.MeshStandardMaterial({ color: '#8f544b', roughness: 0.72 });
+
   const driverTorso = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.22), jacketMat);
   driverTorso.position.set(-0.38, 0.92, 0.18);
+
+  const driverHeadGroup = new THREE.Group();
+  driverHeadGroup.position.set(-0.38, 1.22, 0.18);
+  const driverNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.043, 0.10, 10), skinMat);
+  driverNeck.position.set(0, -0.095, 0);
   const driverHead = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), skinMat);
-  driverHead.position.set(-0.38, 1.22, 0.18);
-  const driverHair = new THREE.Mesh(new THREE.SphereGeometry(0.098, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-  driverHair.position.set(-0.38, 1.23, 0.19);
-  for (const ax of [-0.15, 0.15]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.36, 8), jacketMat);
-    arm.position.set(-0.37 + ax, 0.93, 0.0);
-    arm.rotation.x = Math.PI * 0.46;
-    cabin.add(arm);
+  const earGeo = new THREE.SphereGeometry(0.020, 8, 6);
+  const lEar = new THREE.Mesh(earGeo, skinMat);
+  lEar.position.set(-0.094, -0.002, 0.004);
+  lEar.scale.set(0.45, 1.0, 0.75);
+  const rEar = new THREE.Mesh(earGeo, skinMat);
+  rEar.position.set(0.094, -0.002, 0.004);
+  rEar.scale.set(0.45, 1.0, 0.75);
+  const scleraGeo = new THREE.SphereGeometry(0.015, 8, 6);
+  const lSclera = new THREE.Mesh(scleraGeo, scleraMat);
+  lSclera.position.set(-0.032, 0.012, -0.088);
+  lSclera.scale.set(1.0, 0.86, 0.42);
+  const rSclera = new THREE.Mesh(scleraGeo, scleraMat);
+  rSclera.position.set(0.032, 0.012, -0.088);
+  rSclera.scale.set(1.0, 0.86, 0.42);
+  const eyeGeo = new THREE.SphereGeometry(0.0068, 8, 6);
+  const lEye = new THREE.Mesh(eyeGeo, irisMat);
+  lEye.position.set(-0.032, 0.012, -0.091);
+  lEye.scale.set(1.0, 1.0, 0.55);
+  const rEye = new THREE.Mesh(eyeGeo, irisMat);
+  rEye.position.set(0.032, 0.012, -0.091);
+  rEye.scale.set(1.0, 1.0, 0.55);
+  const browGeo = new THREE.BoxGeometry(0.028, 0.006, 0.008);
+  const lBrow = new THREE.Mesh(browGeo, hairMat);
+  lBrow.position.set(-0.032, 0.028, -0.086);
+  const rBrow = new THREE.Mesh(browGeo, hairMat);
+  rBrow.position.set(0.032, 0.028, -0.086);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), skinMat);
+  nose.position.set(0, -0.004, -0.096);
+  nose.scale.set(0.75, 1.15, 1.35);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.0040, 0.0032), mouthMat);
+  mouth.position.set(0, -0.034, -0.0880);
+  mouth.rotation.x = -0.34;
+  const driverHair = new THREE.Mesh(new THREE.SphereGeometry(0.098, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+  driverHair.position.set(0, 0.008, 0.010);
+  driverHair.rotation.x = 0.24;
+  driverHeadGroup.name = 'driver_head';
+  driverHeadGroup.add(driverNeck, driverHead, lEar, rEar, lSclera, rSclera, lEye, rEye, lBrow, rBrow, nose, mouth, driverHair);
+
+  // Articulated shoulder -> elbow -> wrist sleeves linked dynamically to wheelPivot's hands
+  // CylinderGeometry(radiusTop, radiusBottom): +Y points from -> to, so radiusTop is distal (elbow / wrist)
+  const driverArms = new THREE.Group();
+  driverArms.name = 'driver_arms';
+  const shoulderCapGeo = new THREE.SphereGeometry(0.044, 10, 8);
+  const elbowCapGeo = new THREE.SphereGeometry(0.033, 10, 8);
+  const upperArmGeo = new THREE.CylinderGeometry(0.032, 0.040, 1.0, 12);
+  const forearmGeo = new THREE.CylinderGeometry(0.023, 0.031, 1.0, 12);
+  const armRigs = [
+    { side: -1, shoulder: new THREE.Vector3(-0.545, 1.075, 0.17), handMesh: handL },
+    { side: 1, shoulder: new THREE.Vector3(-0.215, 1.075, 0.17), handMesh: handR },
+  ].map((spec) => {
+    const cap = new THREE.Mesh(shoulderCapGeo, jacketMat);
+    cap.position.copy(spec.shoulder);
+    const upper = new THREE.Mesh(upperArmGeo, jacketMat);
+    const elbow = new THREE.Mesh(elbowCapGeo, jacketMat);
+    const forearm = new THREE.Mesh(forearmGeo, jacketMat);
+    driverArms.add(cap, upper, elbow, forearm);
+    return { ...spec, upper, elbow, forearm };
+  });
+
+  // Simple seated driver legs (thighs on cushion + shins into pedal footwell)
+  const pantsMat = new THREE.MeshStandardMaterial({ color: '#222b36', roughness: 0.90 });
+  const driverLegs = new THREE.Group();
+  driverLegs.name = 'driver_legs';
+  const thighGeo = new THREE.BoxGeometry(0.118, 0.105, 0.36);
+  const shinGeo = new THREE.BoxGeometry(0.10, 0.28, 0.10);
+  for (const lx of [-0.092, 0.092]) {
+    const thigh = new THREE.Mesh(thighGeo, pantsMat);
+    thigh.position.set(-0.38 + lx, 0.585, 0.02);
+    const shin = new THREE.Mesh(shinGeo, pantsMat);
+    shin.position.set(-0.38 + lx, 0.49, -0.19);
+    shin.rotation.x = 0.28;
+    driverLegs.add(thigh, shin);
   }
+
+  const armYUp = new THREE.Vector3(0, 1, 0);
+  const armHandPos = new THREE.Vector3();
+  const armWristPos = new THREE.Vector3();
+  const armElbowPos = new THREE.Vector3();
+  const armSegVec = new THREE.Vector3();
+  const armSegDir = new THREE.Vector3();
+  function orientLimbSegment(mesh, from, to) {
+    armSegVec.subVectors(to, from);
+    const len = armSegVec.length();
+    if (len < 1e-4) return;
+    mesh.position.addVectors(from, to).multiplyScalar(0.5);
+    mesh.scale.set(1, len, 1);
+    armSegDir.copy(armSegVec).divideScalar(len);
+    mesh.quaternion.setFromUnitVectors(armYUp, armSegDir);
+  }
+  function syncDriverArms() {
+    wheelPivot.updateMatrix();
+    for (const rig of armRigs) {
+      armHandPos.copy(rig.handMesh.position).applyMatrix4(wheelPivot.matrix);
+      armElbowPos.set(
+        (rig.shoulder.x + armHandPos.x) * 0.5 + rig.side * 0.032,
+        Math.min(rig.shoulder.y, armHandPos.y) - 0.065,
+        rig.shoulder.z * 0.55 + armHandPos.z * 0.45
+      );
+      rig.elbow.position.copy(armElbowPos);
+      orientLimbSegment(rig.upper, rig.shoulder, armElbowPos);
+      // Stop cuff cleanly at wrist (1.8 cm before hand center) so sleeve meets palm with zero sawtooth overlap
+      armSegVec.subVectors(armHandPos, armElbowPos);
+      const forearmLen = armSegVec.length();
+      if (forearmLen > 0.03) {
+        armWristPos.copy(armHandPos).addScaledVector(armSegVec, -0.018 / forearmLen);
+        orientLimbSegment(rig.forearm, armElbowPos, armWristPos);
+      } else {
+        orientLimbSegment(rig.forearm, armElbowPos, armHandPos);
+      }
+    }
+  }
+  syncDriverArms();
 
   // Sloped left & right A-pillars framing the windshield (+0.56 tilts top backward to roof header)
   const pillarGeo = new THREE.BoxGeometry(0.075, 0.74, 0.085);
@@ -410,15 +526,16 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
     gloveLid,
     gloveLatch,
     centerConsole,
-    consoleFace,
+    addFocusMesh(consoleFace),
     gearStick,
     gearKnob,
-    binnacle,
-    dashFace,
-    wheelPivot,
-    driverTorso,
-    driverHead,
-    driverHair,
+    addFocusMesh(binnacle),
+    addFocusMesh(dashFace),
+    addFocusMesh(wheelPivot),
+    addFocusMesh(driverTorso),
+    addFocusMesh(driverHeadGroup),
+    addFocusMesh(driverArms),
+    addFocusMesh(driverLegs),
     addFocusMesh(pillarL),
     addFocusMesh(pillarR),
     roof,
@@ -428,8 +545,8 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
     bPillarR,
     cPillarL,
     cPillarR,
-    driverSeatBack,
-    driverHeadrest,
+    addFocusMesh(driverSeatBack),
+    addFocusMesh(driverHeadrest),
     driverSeatCushion,
     passSeatBack,
     passHeadrest,
@@ -439,7 +556,7 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
     parcelShelf,
     rearBulkhead,
     mirrorStem,
-    mirrorCase,
+    addFocusMesh(mirrorCase),
     mirrorGlass,
     addFocusMesh(doorR),
     doorL,
@@ -454,7 +571,7 @@ function buildCabinInterior(dashTex, consoleTex, addFocusMesh) {
     handle
   );
 
-  return { cabin, wheelPivot, dashFaceMat, consoleFaceMat, mirrorMat, glassMat };
+  return { cabin, wheelPivot, driverHeadGroup, syncDriverArms, dashFaceMat, consoleFaceMat, mirrorMat, glassMat };
 }
 
 function buildTree(variant, shared) {
@@ -535,7 +652,7 @@ function deformRibbon(ribbon, travelDist) {
 }
 
 /**
- * Build P4 Car Passenger Scene: Friuli moraine-hills road (Udine -> Fagagna -> San Daniele del Friuli)
+ * Build P4 Car Passenger Scene: Friuli moraine-hills road (Fagagna -> San Daniele del Friuli)
  * with curving & rolling 3D road, Julian Prealps horizon, coherent signage, wet-road HDR glare, and traffic.
  */
 export function createCarPassengerScene(renderer = null) {
@@ -543,16 +660,7 @@ export function createCarPassengerScene(renderer = null) {
   scene.background = new THREE.Color('#b9d6ef');
   scene.fog = new THREE.Fog('#b9d6ef', 56, 136);
 
-  let envRT = null;
-  if (renderer) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    envRT = pmrem.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.28;
-    roomEnv.dispose();
-    pmrem.dispose();
-  }
+  const envRT = createRoomEnv(scene, renderer, 0.28, 0.04);
 
   const focusTargets = [];
   const addFocusMesh = (mesh) => {
@@ -602,6 +710,22 @@ export function createCarPassengerScene(renderer = null) {
   sunDisk.renderOrder = -2;
   horizonPivot.add(sunDisk);
 
+  // Rural Friulian night sky stars rotating smoothly with road heading behind the Prealps ridge
+  // Concentrate elevation in [0.09..0.72 rad] so stars appear cleanly through windshield, right window, and low-angle left driver window (max ~0.26 rad)
+  const starField = createStarField({
+    count: 220,
+    radius: 124,
+    azCenter: 0,
+    azSpan: Math.PI * 2,
+    minEl: 0.09,
+    maxEl: 0.72,
+    size: 1.7,
+    opacity: 0.78,
+    seed: 19940915,
+    renderOrder: -2,
+  });
+  horizonPivot.add(starField);
+
   const mtnCanvas = document.createElement('canvas');
   mtnCanvas.width = 1024;
   mtnCanvas.height = 256;
@@ -643,17 +767,23 @@ export function createCarPassengerScene(renderer = null) {
   sunLight.shadow.normalBias = 0.04;
   scene.add(sunLight);
 
+  // Asymmetric 1990s European (ECE) warm-halogen low beams: left shorter/lower to spare oncoming drivers,
+  // right reaching farther along the right verge, delineators, and provincial road signs.
+  const ownBeamSpecs = [
+    { bx: -0.62, tx: -0.75, ty: 0.15, tz: -24.0, angle: Math.PI * 0.18, penumbra: 0.76, decay: 1.25, dist: 56, scale: 0.85 },
+    { bx: 0.62, tx: 1.35, ty: 0.65, tz: -30.0, angle: Math.PI * 0.21, penumbra: 0.72, decay: 1.20, dist: 64, scale: 1.15 },
+  ];
   const ownBeamTargets = [];
-  const ownBeams = [-0.62, 0.62].map((bx) => {
-    const spot = new THREE.SpotLight('#fff6e5', 0, 58, Math.PI * 0.25, 0.58, 1.32);
-    spot.position.set(bx, 0.68, -1.85);
+  const ownBeams = ownBeamSpecs.map((spec) => {
+    const spot = new THREE.SpotLight('#ffe4b5', 0, spec.dist, spec.angle, spec.penumbra, spec.decay);
+    spot.position.set(spec.bx, 0.68, -1.85);
     const tgt = new THREE.Object3D();
-    tgt.position.set(bx * 0.6, 0.0, -24.0);
+    tgt.position.set(spec.tx, spec.ty, spec.tz);
     scene.add(tgt);
     spot.target = tgt;
     scene.add(spot);
-    ownBeamTargets.push(tgt);
-    return spot;
+    ownBeamTargets.push({ tgt, spec });
+    return { spot, scale: spec.scale };
   });
 
   const oncomingFlashLight = new THREE.PointLight('#fff4de', 0, 34, 1.6);
@@ -671,15 +801,46 @@ export function createCarPassengerScene(renderer = null) {
   const roadTileM = 16.0;
   const roadLenM = 168.0; // spans Z: [-152, +16]
   const roadTex = createRoadAsphaltTexture(roadLenM / roadTileM);
-  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.62, metalness: 0.04 });
+  // Zero envMapIntensity on road/ground prevents RoomEnvironment's indoor studio softboxes from casting fake specular streaks on wet asphalt
+  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.0 });
   const roadRibbon = createDeformableRibbon(8.4, roadLenM, 2, 56, -1.95, -68, null);
   const roadMesh = new THREE.Mesh(roadRibbon.geo, roadMat);
   roadMesh.receiveShadow = true;
   roadMesh.frustumCulled = false;
   scene.add(addFocusMesh(roadMesh));
 
+  // Road-and-verge draping warm-halogen low-beam ground pool (compensates for grazing Lambertian loss on asphalt)
+  const ownBeamPoolTex = createHeadlightPoolTexture();
+  const ownBeamPoolGeo = new THREE.PlaneGeometry(11.5, 48.0, 12, 28);
+  ownBeamPoolGeo.rotateX(-Math.PI / 2);
+  ownBeamPoolGeo.translate(0.25, 0, -26.0);
+  const ownBeamPoolPos = ownBeamPoolGeo.attributes.position;
+  const ownBeamPoolBaseX = new Float32Array(ownBeamPoolPos.count);
+  const ownBeamPoolBaseZ = new Float32Array(ownBeamPoolPos.count);
+  for (let i = 0; i < ownBeamPoolPos.count; i += 1) {
+    ownBeamPoolBaseX[i] = ownBeamPoolPos.getX(i);
+    ownBeamPoolBaseZ[i] = ownBeamPoolPos.getZ(i);
+  }
+  const ownBeamPoolMat = new THREE.MeshBasicMaterial({
+    map: ownBeamPoolTex,
+    color: '#ffebd0',
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const ownBeamPoolMesh = new THREE.Mesh(ownBeamPoolGeo, ownBeamPoolMat);
+  ownBeamPoolMesh.frustumCulled = false;
+  ownBeamPoolMesh.visible = false;
+  ownBeamPoolMesh.raycast = NO_RAYCAST;
+  scene.add(ownBeamPoolMesh);
+
   const groundTex = createRoadsideGroundTexture(4, roadLenM / roadTileM);
-  const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.94 });
+  const groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.94, envMapIntensity: 0.0 });
   const groundRightRibbon = createDeformableRibbon(42, roadLenM, 2, 56, 23.25, -68, computeEmbankmentY);
   const groundRight = new THREE.Mesh(groundRightRibbon.geo, groundMat);
   groundRight.receiveShadow = true;
@@ -693,7 +854,7 @@ export function createCarPassengerScene(renderer = null) {
   // --- PASSENGER CABIN ---
   const dashTex = createInstrumentClusterTexture();
   const consoleTex = createCenterConsoleTexture();
-  const { cabin, wheelPivot, dashFaceMat, consoleFaceMat, mirrorMat, glassMat } = buildCabinInterior(
+  const { cabin, wheelPivot, driverHeadGroup, syncDriverArms, dashFaceMat, consoleFaceMat, mirrorMat, glassMat } = buildCabinInterior(
     dashTex,
     consoleTex,
     addFocusMesh
@@ -864,9 +1025,12 @@ export function createCarPassengerScene(renderer = null) {
     { col: '#2e4a62', kind: 'hatch' },
     { col: '#3d454d', kind: 'sedan' },
   ];
+  const oncomingTraffic = createOncomingTrafficState(oncomingSpecs.length, Math.random, ITALIAN_CAR_PALETTE.length);
   const oncomingCars = oncomingSpecs.map((spec, idx) => {
+    const slot = oncomingTraffic[idx];
+    const initColor = spec.kind === 'van' ? spec.col : ITALIAN_CAR_PALETTE[slot.colorIdx];
     const car = buildTrafficVehicle({
-      bodyColor: spec.col,
+      bodyColor: initColor,
       kind: spec.kind,
       facingViewer: true,
       headlightMat,
@@ -878,7 +1042,7 @@ export function createCarPassengerScene(renderer = null) {
       scene,
     });
     scene.add(addFocusMesh(car.group));
-    return { ...car, kind: spec.kind, colorIdx: idx, relZ: -25 - idx * (160 / oncomingSpecs.length) };
+    return { ...car, kind: spec.kind, slot };
   });
 
   // P7 pickable 1990s Bonelli-format comic book ("Dilan Cjan — Aganis!") anchored to rolling passenger dash
@@ -977,13 +1141,10 @@ export function createCarPassengerScene(renderer = null) {
       roadTex.offset.y = (roadTex.offset.y + uvDelta) % 1.0;
       groundTex.offset.y = (groundTex.offset.y + uvDelta) % 1.0;
 
-      const oncomingDz = ONCOMING_CLOSING_SPEED_MPS * step;
+      stepOncomingTraffic(oncomingTraffic, step, Math.random, ITALIAN_CAR_PALETTE.length);
       for (const oc of oncomingCars) {
-        const prevZ = oc.relZ;
-        oc.relZ = wrapLoopZ(prevZ + oncomingDz, -142.0, 160.0);
-        if (oc.relZ < prevZ && oc.kind !== 'van') {
-          oc.colorIdx = (oc.colorIdx + 2) % ITALIAN_CAR_PALETTE.length;
-          oc.bodyMat.color.set(ITALIAN_CAR_PALETTE[oc.colorIdx]);
+        if (oc.slot.respawned && oc.kind !== 'van') {
+          oc.bodyMat.color.set(ITALIAN_CAR_PALETTE[oc.slot.colorIdx]);
         }
       }
       worldDirty = true;
@@ -1014,6 +1175,7 @@ export function createCarPassengerScene(renderer = null) {
       mtnTex.needsUpdate = true;
 
       sunDisk.visible = currentRoadLight.sunVisible;
+      starField.visible = todId === 'night';
       sunDisk.position.set(currentRoadLight.sunPos[0], currentRoadLight.sunPos[1], currentRoadLight.sunPos[2]);
       sunDiskMat.emissiveIntensity = currentRoadLight.sunEmissive;
 
@@ -1041,12 +1203,14 @@ export function createCarPassengerScene(renderer = null) {
       glassMat.opacity = 0.005 + todPreset.outdoorLux * 0.032;
 
       for (const b of ownBeams) {
-        b.intensity = currentRoadLight.ownBeamIntensity;
+        b.spot.intensity = currentRoadLight.ownBeamIntensity * b.scale;
       }
+      ownBeamPoolMat.opacity = currentRoadLight.ownBeamPoolOpacity;
+      ownBeamPoolMesh.visible = currentRoadLight.ownBeamPoolOpacity > 0.002;
 
       reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : 0.2;
       reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : 0.15;
-      scene.environmentIntensity = (todId === 'night' ? 0.055 : 0.018) + todPreset.outdoorLux * 0.28;
+      scene.environmentIntensity = (todId === 'night' ? 0.015 : 0.018) + todPreset.outdoorLux * 0.28;
     }
 
     if (worldDirty) {
@@ -1061,6 +1225,8 @@ export function createCarPassengerScene(renderer = null) {
       const steerAng = computeSteeringWheelAngle(travelDist);
       lastSteerAng = steerAng;
       wheelPivot.rotation.z = steerAng;
+      syncDriverArms();
+      driverHeadGroup.rotation.y = steerAng * 0.25;
       cabin.rotation.z = -steerAng * 0.022;
       cabin.updateMatrixWorld(true);
       comicRestAnchor.getWorldPosition(comicBook.pickable.restPosition);
@@ -1100,12 +1266,12 @@ export function createCarPassengerScene(renderer = null) {
       closestOncomingX = -3.9;
       closestOncomingY = 0;
       for (const oc of oncomingCars) {
-        const z = oc.relZ;
+        const z = oc.slot.relZ;
         const vis = z > -118.0 && z < 16.0;
         oc.group.visible = vis;
         if (!vis) continue;
         const off = computeRoadRelativeOffset(z, travelDist);
-        const wx = -3.90 + off.dx;
+        const wx = -3.90 + oc.slot.laneJitterX + off.dx;
         oc.group.position.set(wx, off.dy, z);
         oc.group.rotation.set(off.pitch, off.yaw, 0, 'YXZ');
         // Smoothly scale additive headlight halos down to 0 before current fog.far so distant cars never pop bright dots
@@ -1120,10 +1286,31 @@ export function createCarPassengerScene(renderer = null) {
         }
       }
 
-      // Aim own low-beam headlights gently into upcoming curve
-      const beamOff = computeRoadRelativeOffset(-24.0, travelDist);
-      for (let i = 0; i < ownBeamTargets.length; i += 1) {
-        ownBeamTargets[i].position.set((i === 0 ? -0.4 : 0.4) + beamOff.dx, beamOff.dy, -24.0);
+      // Keep 1990s fixed low beams aligned to chassis -Z while tracking crest/dip pitch so beams sweep authentically on curves
+      for (const { tgt, spec } of ownBeamTargets) {
+        const beamOff = computeRoadRelativeOffset(spec.tz, travelDist);
+        tgt.position.set(spec.tx, spec.ty + beamOff.dy, spec.tz);
+      }
+
+      // Drape own headlight ground pool over curved road & flanking embankments along fixed chassis -Z heading
+      if (ownBeamPoolMesh.visible) {
+        const count = ownBeamPoolPos.count;
+        let lastZ = Infinity;
+        let cachedDx = 0;
+        let cachedDy = 0;
+        for (let i = 0; i < count; i += 1) {
+          const bz = ownBeamPoolBaseZ[i];
+          if (bz !== lastZ) {
+            lastZ = bz;
+            const off = computeRoadRelativeOffset(bz, travelDist);
+            cachedDx = off.dx;
+            cachedDy = off.dy;
+          }
+          const bx = ownBeamPoolBaseX[i];
+          const roadRelX = bx - cachedDx;
+          ownBeamPoolPos.setXYZ(i, bx, cachedDy + computeEmbankmentY(roadRelX) + 0.032, bz);
+        }
+        ownBeamPoolPos.needsUpdate = true;
       }
 
       // Update road-conforming wet reflections (follows roadGlobalX/Y spline to eliminate hill-clipping & Z-fighting flicker)
@@ -1135,7 +1322,7 @@ export function createCarPassengerScene(renderer = null) {
       }
       for (const oc of oncomingCars) {
         for (const wr of oc.wetRibbons) {
-          updateWetStreakRibbon(wr.ribbon, -3.90 + wr.lx, oc.relZ + wr.zOffset, travelDist, wetHeadOp, fogFar);
+          updateWetStreakRibbon(wr.ribbon, -3.90 + oc.slot.laneJitterX + wr.lx, oc.slot.relZ + wr.zOffset, travelDist, wetHeadOp, fogFar);
         }
       }
 
@@ -1171,6 +1358,9 @@ export function createCarPassengerScene(renderer = null) {
           Math.max(6.0, sunWorldDir.y * 52),
           sunTarget.position.z + sunWorldDir.z * 52
         );
+      } else {
+        // Park overhead/behind at night/overcast so faint moonlight never throws a fake forward specular stripe down the wet road
+        sunLight.position.set(14, 38, 24);
       }
 
       worldDirty = false;
@@ -1208,7 +1398,7 @@ export function createCarPassengerScene(renderer = null) {
     comicBook.dispose();
     disposeScene(
       scene,
-      [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex],
+      [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex, ownBeamPoolTex],
       envRT
     );
   }

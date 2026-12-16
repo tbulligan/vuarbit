@@ -14,9 +14,9 @@ export function createPersonAssets() {
       eye: new THREE.SphereGeometry(0.0078, 8, 6),
       nose: new THREE.BoxGeometry(0.014, 0.023, 0.018),
       brow: new THREE.BoxGeometry(0.027, 0.0058, 0.009),
-      mouthBar: new THREE.BoxGeometry(0.027, 0.0044, 0.008),
-      mouthSmile: new THREE.TorusGeometry(0.018, 0.0028, 8, 14, Math.PI * 0.62),
-      mouthWarm: new THREE.TorusGeometry(0.021, 0.0029, 8, 14, Math.PI * 0.68),
+      mouthBar: new THREE.BoxGeometry(0.025, 0.0040, 0.0032),
+      mouthSmile: new THREE.TorusGeometry(0.017, 0.0020, 8, 14, Math.PI * 0.60),
+      mouthWarm: new THREE.TorusGeometry(0.020, 0.0020, 8, 14, Math.PI * 0.66),
       hairCap: new THREE.SphereGeometry(0.108, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
       hairBackShort: new THREE.BoxGeometry(0.16, 0.08, 0.055),
       hairBobSide: new THREE.BoxGeometry(0.042, 0.155, 0.11),
@@ -130,21 +130,23 @@ export function createStylizedPerson(shirtColor, pantsColor, hairColor, seated =
   nose.position.set(0, 0.081, -0.101);
   headPivot.add(lEar, rEar, lSclera, rSclera, lEye, rEye, lBrow, rBrow, nose);
 
-  // Single clean anatomical mouth expression per face (no stacked mouth meshes)
+  // Single clean flush mouth per face (hugs r=0.102 head sphere within ~1 mm so lips never protrude in side profile)
   if (expression === 'warm') {
     const smile = new THREE.Mesh(geos.mouthWarm, sharedMouthMat);
-    smile.position.set(0, 0.072, -0.0985);
-    smile.rotation.z = Math.PI + (Math.PI - Math.PI * 0.68) * 0.5;
-    smile.scale.set(1.0, 0.84, 1.0);
+    smile.position.set(0, 0.072, -0.0976);
+    smile.rotation.set(-0.10, 0, Math.PI + (Math.PI - Math.PI * 0.66) * 0.5);
+    smile.scale.set(1.0, 0.84, 0.50);
     headPivot.add(smile);
   } else if (expression === 'smile') {
     const smile = new THREE.Mesh(geos.mouthSmile, sharedMouthMat);
-    smile.position.set(0, 0.071, -0.0985);
-    smile.rotation.z = Math.PI + (Math.PI - Math.PI * 0.62) * 0.5;
+    smile.position.set(0, 0.071, -0.0975);
+    smile.rotation.set(-0.11, 0, Math.PI + (Math.PI - Math.PI * 0.60) * 0.5);
+    smile.scale.set(1.0, 1.0, 0.50);
     headPivot.add(smile);
   } else {
     const mouth = new THREE.Mesh(geos.mouthBar, sharedMouthMat);
-    mouth.position.set(0, 0.056, -0.098);
+    mouth.position.set(0, 0.056, -0.0956);
+    mouth.rotation.x = -0.34;
     if (expression === 'focused') mouth.scale.x = 0.84;
     headPivot.add(mouth);
   }
