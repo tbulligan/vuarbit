@@ -38,6 +38,22 @@ const FULLSCREEN_VERT = /* glsl */ `
   }
 `;
 
+// Exact 4x4 box pre-downsample (4 bilinear taps on full-res OD -> quarter-res) eliminates 2D plaid aliasing on tiny HDR lights
+const DOWN_FRAG = /* glsl */ `
+  uniform sampler2D tSource;
+  uniform vec2 uTexel;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 d = uTexel;
+    vec3 c = texture2D(tSource, clamp(vUv + vec2(-d.x, -d.y), vec2(0.001), vec2(0.999))).rgb
+           + texture2D(tSource, clamp(vUv + vec2( d.x, -d.y), vec2(0.001), vec2(0.999))).rgb
+           + texture2D(tSource, clamp(vUv + vec2(-d.x,  d.y), vec2(0.001), vec2(0.999))).rgb
+           + texture2D(tSource, clamp(vUv + vec2( d.x,  d.y), vec2(0.001), vec2(0.999))).rgb;
+    gl_FragColor = vec4(c * 0.25, 1.0);
+  }
+`;
+
 // Fast 15-tap separable Gaussian on quarter-res OD target for smooth, leak-free +13 D aphakic/CoC blur
 const BLUR_FRAG = /* glsl */ `
   uniform sampler2D tSource;
@@ -135,8 +151,12 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const blurStepUV = 0.0042;
   const blurStepH = new THREE.Vector2(blurStepUV / aspect, 0);
   const blurStepV = new THREE.Vector2(0, blurStepUV);
-  const blurUniforms = {
+  const downUniforms = {
     tSource: { value: rtOD.texture },
+    uTexel: { value: new THREE.Vector2(1 / initW, 1 / initH) },
+  };
+  const blurUniforms = {
+    tSource: { value: rtBlurV.texture },
     uStep: { value: blurStepH },
   };
 
@@ -212,6 +232,16 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
 
   const quadGeo = new THREE.PlaneGeometry(2, 2);
   const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  const downMat = new THREE.ShaderMaterial({
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: DOWN_FRAG,
+    uniforms: downUniforms,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const downScene = new THREE.Scene();
+  downScene.add(new THREE.Mesh(quadGeo, downMat));
 
   const blurMat = new THREE.ShaderMaterial({
     vertexShader: FULLSCREEN_VERT,
@@ -430,7 +460,10 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     // Quarter-res Gaussian blur feeds aphakic/CoC bokeh, accommodative DoF (incl. Normal/Compare), pathologies & phosphene edge-gating
     const needBlur = (state.eyelidClose || 0) < 0.995;
     if (needBlur) {
-      blurUniforms.tSource.value = rtOD.texture;
+      renderer.setRenderTarget(rtBlurV);
+      renderer.render(downScene, quadCamera);
+
+      blurUniforms.tSource.value = rtBlurV.texture;
       blurUniforms.uStep.value = blurStepH;
       renderer.setRenderTarget(rtBlurH);
       renderer.render(blurScene, quadCamera);
@@ -591,6 +624,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     rtBlurV.setSize(nextBlurW, nextBlurH);
     rtNonDom.setSize(nextBlurW, nextBlurH);
     blurStepH.set(blurStepUV / newAspect, 0);
+    downUniforms.uTexel.value.set(1 / bw, 1 / bh);
     uniforms.uAspect.value = newAspect;
     uniforms.uResolution.value.set(bw, bh);
   }
@@ -601,6 +635,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     rtBlurV.dispose();
     rtNonDom.dispose();
     quadGeo.dispose();
+    downMat.dispose();
     blurMat.dispose();
     quadMaterial.dispose();
   }

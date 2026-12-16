@@ -264,7 +264,7 @@ vec3 sampleOD(
     vec3 acc = vec3(0.0);
     float wSum = 0.0;
     const int MAX_TAPS = 16;
-    int tapCount = fineBlurUV > 0.0035 ? 16 : 12;
+    int tapCount = (fineBlurUV + astBlurUV) > 0.0035 ? 16 : 12;
     float fTaps = float(tapCount);
     float bokehFlat = smoothstep(0.15, 0.40, depthCocShare);
     for (int i = 0; i < MAX_TAPS; i++) {
@@ -273,7 +273,10 @@ vec3 sampleOD(
       float r = sqrt((fi + 0.5) / fTaps);
       float theta = fi * 2.39996323 + angleSeed;
       vec2 disk = vec2(cos(theta), sin(theta)) * r;
-      vec2 off = (disk * slitAspect) * fineBlurUV + astDir * (disk.x * astBlurUV) + perpDir * (disk.y * astBlurUV * 0.25) + vec2(disk.x * motionSmearUV, 0.0);
+      float dAst = dot(disk, astDir);
+      float dPerp = dot(disk, perpDir);
+      vec2 astOff = astDir * (dAst * astBlurUV) + perpDir * (dPerp * astBlurUV * 0.25);
+      vec2 off = (disk * fineBlurUV + astOff) * slitAspect + vec2(disk.x * motionSmearUV, 0.0);
       vec2 tapUv = clamp(baseUv + off * invAspect, vec2(0.001), vec2(0.999));
       // Smooth Gaussian PSF for intrinsic acuity blur (kills uniform-disk ringing); flat CoC disc for 3D optical defocus
       float w = mix(exp(-2.2 * r * r), 1.0, bokehFlat);
@@ -305,7 +308,7 @@ vec3 sampleOD(
 
   // Subtle directional 123-deg astigmatism micro-edge artifact (damped when heavy +13 D blur already dominates)
   if (heavyBlurMix < 0.85 && astBlurUV > 0.0001) {
-    vec2 astEdgeOff = astDir * astBlurUV * invAspect;
+    vec2 astEdgeOff = astDir * astBlurUV * slitAspect * invAspect;
     vec3 astGhost = 0.5 * (
       texture2D(tColorOD, clamp(baseUv + astEdgeOff, vec2(0.001), vec2(0.999))).rgb +
       texture2D(tColorOD, clamp(baseUv - astEdgeOff, vec2(0.001), vec2(0.999))).rgb
@@ -322,7 +325,7 @@ vec3 sampleOD(
     // 1. Continuous IGN-jittered directional astigmatic light streaks along meridian (outer tail uses tBlurOD -> zero dotted headlights)
     const int STREAK_STEPS = 8;
     for (int s = 0; s < STREAK_STEPS; s++) {
-      float t = (float(s) + 0.35 + jitter * 0.65) / float(STREAK_STEPS);
+      float t = (float(s) + jitter) / float(STREAK_STEPS);
       float rad = 0.0025 + t * t * 0.036;
       float w = exp(-t * 2.45) * 0.072;
       vec2 dA = astDir * rad * invAspect;
@@ -406,7 +409,7 @@ vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, 
     vec3 flareOS = vec3(0.0);
     const int OS_STREAKS = 8;
     for (int s = 0; s < OS_STREAKS; s++) {
-      float t = (float(s) + 0.35 + jitter * 0.65) / float(OS_STREAKS);
+      float t = (float(s) + jitter) / float(OS_STREAKS);
       float rad = 0.0025 + t * t * 0.036;
       float w = exp(-t * 2.4) * 0.078;
       vec2 dA = astDirOS * rad * invAspect;
@@ -777,7 +780,7 @@ void main() {
       vec2 slitNorm = vec2(pupilNormH / max(pupilNorm, 0.05), pupilNormV / max(pupilNorm, 0.05));
       float normDofTol = 0.35 / sqrt(max(pupilNorm, 0.25));
       float normDefocusD = max(0.0, abs(vergNorm - clamp(uAccomVerg, 0.0, 7.5)) - normDofTol);
-      float normBlurUV = clamp(normDefocusD * 0.0052 * pupilNorm, 0.0, 0.038);
+      float normBlurUV = clamp(normDefocusD * 0.0022 * pupilNorm, 0.0, 0.038);
       vec3 linNorm = sampleOD(
         vUv, depthNorm, 1.0, normBlurUV, slitNorm, 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
       );
@@ -1024,7 +1027,7 @@ void main() {
     // Monofocal pseudophakic IOL has zero ciliary accommodation: lock strictly to fixed Conoid midpoint (circle of least confusion)
     float activeFocusD = isIol > 0.5 ? (minFocusD + residualAstigD * 0.25) : clamp(uAccomVerg, minFocusD, maxFocusD);
     float refDefocusD = (1.0 - eyeIsAphakic) * max(0.0, abs(objVergence - activeFocusD) - refDofTol);
-    float refBlur = clamp(refDefocusD * 0.0052 * pupilScale, 0.0, 0.038);
+    float refBlur = clamp(refDefocusD * 0.0022 * pupilScale, 0.0, 0.038);
     float veil = eyeIsAphakic * smoothstep(0.45, 0.96, uEyelidLight) * (0.032 + decomp * 0.035);
 
     // Conoid of Sturm meridian flip: blur stretches along principal axis far of midpoint, turns circular at circle of least confusion, flips 90 deg near
@@ -1050,7 +1053,8 @@ void main() {
     // Scale aphakic CoC once by pupilScale (no double-counting); slitAspect sharpens vertically while preserving horizontal blur
     float aphakicCocBlur = aphakicCocD * 0.0060 * absPowerRatio * pupilScale;
     float depthCocBlur = aphakicCocBlur + refBlur;
-    float correctedBlur = clamp(baseAcuityBlur + opticalDefocusBlur + periphBlur + aphakicCocBlur + bifocalLine * 0.0032, 0.0, 0.038);
+    float opticalBlurTotal = opticalDefocusBlur + periphBlur + aphakicCocBlur + bifocalLine * 0.0032;
+    float correctedBlur = clamp(length(vec2(baseAcuityBlur, opticalBlurTotal)), 0.0, 0.038);
     // Bare aphakic +13 D blur applies only to an aphakic eye outside corrective lenses (phakic eye outside rim stays clear)
     float aphakicBlur = eyeIsAphakic * mix(0.044, 0.026, sq * (0.45 + 0.55 * nearReflex));
     float inCorrection = mix(1.0, inLens, eyeIsAphakic);
@@ -1217,9 +1221,9 @@ void main() {
       float osMinFocusD = uMyopiaD + uOsExtraMyopiaD + effSpecPowerD;
       float osEffAccAmp = mix(accAmp, min(accAmp, 1.5), smoothstep(0.0, -1.0, osMinFocusD));
       float osMaxFocusD = osMinFocusD + osEffAccAmp + uOsResidualCylD * 0.5;
-      float activeOsFocusD = clamp(uAccomVerg, osMinFocusD, osMaxFocusD);
+      float activeOsFocusD = isIol > 0.5 ? (osMinFocusD + uOsResidualCylD * 0.25) : clamp(uAccomVerg, osMinFocusD, osMaxFocusD);
       float osRefDefocusD = (1.0 - eyeIsAphakic) * max(0.0, abs(osVerg - activeOsFocusD) - refDofTol);
-      float osRefBlur = clamp(osRefDefocusD * 0.0052 * pupilScale, 0.0, 0.038);
+      float osRefBlur = clamp(osRefDefocusD * 0.0022 * pupilScale, 0.0, 0.038);
       float osCylBlur = (1.0 - eyeIsAphakic) * uOsResidualCylD * 0.0012 * pupilScale;
       // Binocular diplopia: crisp distinct fake image in dominant lens; true VOS 0.15 blur in left-only lens or monocular OS fallback
       float binocOsBlur = mix(uAcuityBlurDom * 1.4, uAcuityBlurDom * 2.0, focusClamped);

@@ -1270,7 +1270,21 @@ assert.ok(carSceneSrc.includes('dashBounceLight') && carSceneSrc.includes('cabin
 const downtownSceneSrc = fs.readFileSync(new URL('../src/scene/downtown.js', import.meta.url), 'utf8');
 assert.ok(downtownSceneSrc.includes('closedShopTint') && downtownSceneSrc.includes('sm.color.set(closedShopTint)'), 'Bus Stop must darken recessed portico shopfronts when Shop & Shelter Lights are OFF at dusk/night');
 assert.ok(fragSrc.includes('float opticalDefocusBlur = refBlur') && fragSrc.includes('isIol > 0.5 ? (minFocusD + residualAstigD * 0.25)'), 'shader must keep healthy DoF bokeh out of lowAcuityDrop and lock monofocal IOL to fixed Conoid midpoint');
-assert.ok(fragSrc.includes('clamp(uAccomVerg, 0.0, 7.5)') && fragSrc.includes('normDefocusD * 0.0052 * pupilNorm'), 'Compare (V) DoF must match Normal Vision blur scale & near-point clamp');
+assert.ok(
+  fragSrc.includes('clamp(uAccomVerg, 0.0, 7.5)') &&
+    fragSrc.includes('normDefocusD * 0.0022 * pupilNorm') &&
+    fragSrc.includes('refDefocusD * 0.0022 * pupilScale') &&
+    fragSrc.includes('osRefDefocusD * 0.0022 * pupilScale'),
+  'Compare (V) DoF must match Normal Vision OD/OS refractive CoC scale & near-point clamp'
+);
+assert.ok(
+  fragSrc.includes('dot(disk, astDir)') &&
+    fragSrc.includes('dot(disk, perpDir)') &&
+    fragSrc.includes('length(vec2(baseAcuityBlur, opticalBlurTotal))') &&
+    fragSrc.includes('(fineBlurUV + astBlurUV) > 0.0035') &&
+    fragSrc.includes('isIol > 0.5 ? (osMinFocusD + uOsResidualCylD * 0.25)'),
+  'sampleOD must project astigmatism onto orthonormal (astDir, perpDir) basis, include astBlurUV in 16-tap threshold, combine acuity/defocus in quadrature, and lock OS monofocal IOL focus'
+);
 assert.ok(fragSrc.includes('wideAlb'), 'albinism glare must use wide blurred bright-scene scatter instead of lifting pitch-black shadows');
 const examSceneSrc = fs.readFileSync(new URL('../src/scene/exam_room.js', import.meta.url), 'utf8');
 assert.ok(examSceneSrc.includes('glareFlux'), 'exam room glare lamp must contribute to state.eyelidLight');
@@ -1317,6 +1331,7 @@ const fragUniforms = [...fragSrc.matchAll(/^uniform\s+\w+\s+(\w+);/gm)].map((m) 
 const optUniformBlock = opticsSrc.slice(opticsSrc.indexOf('const uniforms = {'), opticsSrc.indexOf('const quadGeo'));
 const optUniforms = [...optUniformBlock.matchAll(/^\s+(\w+):\s*\{/gm)].map((m) => m[1]).sort();
 assert.deepEqual(fragUniforms, optUniforms, 'vision.frag.glsl and optics.js uniforms must stay in exact 1:1 parity');
+assert.ok(opticsSrc.includes('DOWN_FRAG') && opticsSrc.includes('downMat.dispose()'), 'optics.js must box-downsample rtOD before quarter-res Gaussian blur and dispose downMat');
 assert.ok(fragSrc.includes('uFloaterLag') && fragSrc.includes('uFloaterLagSlow') && fragSrc.includes('edgeSoft') && fragSrc.includes('lumaGate') && fragSrc.includes('retinalVis') && fragSrc.includes('kOnset'), 'floaters must use 2-layer vitreous lag, depth/pupil edge softness, luminance gating, retinal masking, and VDM onset');
 assert.ok(fragSrc.includes('isSunglasses') && fragSrc.includes('sunFilter') && fragSrc.includes('shapeWrap'), 'shader must support wrap-around tinted sunglasses filter and albinism glare attenuation');
 assert.ok(fragSrc.includes('vec3(0.05, 0.62, 0.33)'), 'achromatopsia must use scotopic rod Purkinje luminance weights');
