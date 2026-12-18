@@ -119,9 +119,43 @@ export function detectTouchDevice(env) {
 }
 
 /**
- * Automatic pixel-ratio cap: crisp 1.75x on desktop/large displays, 1.25x on touch or compact viewports.
+ * Pure Meta Quest / Oculus Browser detection (Quest reports desktop fine pointer despite mobile XR GPU).
+ */
+export function detectQuestBrowser(env) {
+  let ua = '';
+  if (env && typeof env === 'object') {
+    ua = typeof env.userAgent === 'string' ? env.userAgent : '';
+  } else if (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string') {
+    ua = navigator.userAgent;
+  }
+  return /OculusBrowser|\bMeta\s+Quest\b|\bQuest\s+(?:2|3S?|Pro)\b/i.test(ua);
+}
+
+const QUEST_FLAT_MAX_PIXELS = 1_150_000;
+
+/**
+ * Automatic pixel-ratio cap: crisp 1.75x on desktop/large displays, 1.25x on touch/compact viewports,
+ * and <= 1.0x capped to ~1.15 MP on Quest Browser flat panel so resizing never starves XR passthrough.
  */
 export function computeAutoDprCap(env) {
+  if (detectQuestBrowser(env)) {
+    const hasEnv = Boolean(env && typeof env === 'object');
+    const w = hasEnv
+      ? Number(env.width) || 0
+      : typeof window !== 'undefined'
+        ? window.innerWidth || 0
+        : 0;
+    const h = hasEnv
+      ? Number(env.height) || 0
+      : typeof window !== 'undefined'
+        ? window.innerHeight || 0
+        : 0;
+    const area = w * h;
+    if (area > QUEST_FLAT_MAX_PIXELS) {
+      return clamp(Math.sqrt(QUEST_FLAT_MAX_PIXELS / area), 0.65, 1.0);
+    }
+    return 1.0;
+  }
   if (detectTouchDevice(env)) return 1.25;
   const minDim =
     env && typeof env === 'object' && Number.isFinite(env.minScreenDim)

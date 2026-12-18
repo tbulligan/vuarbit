@@ -61,6 +61,7 @@ uniform float uOsExtraMyopiaD;
 uniform float uOsResidualCylD;
 uniform float uIolHalo;
 uniform float uDazzle;
+uniform float uFastOptics;
 
 varying vec2 vUv;
 
@@ -214,15 +215,18 @@ vec3 sampleIolHalo(vec2 baseUv, float iolHalo, bool useNonDom) {
   vec2 invAspect = vec2(1.0 / uAspect, 1.0);
   vec3 ringAcc = vec3(0.0);
   const int IOL_TAPS = 8;
+  int iolTaps = uFastOptics > 0.5 ? 4 : IOL_TAPS;
+  float fIolTaps = float(iolTaps);
   float ringR = 0.0155;
   for (int k = 0; k < IOL_TAPS; k++) {
-    float ang = float(k) * (6.2831853 / float(IOL_TAPS));
+    if (k >= iolTaps) break;
+    float ang = float(k) * (6.2831853 / fIolTaps);
     vec2 uvR = clamp(baseUv + vec2(cos(ang), sin(ang)) * ringR * invAspect, vec2(0.003), vec2(0.997));
     vec3 cR = texture2D(tBlurOD, uvR).rgb;
     float bR = pow(smoothstep(iolLo * 0.65, iolHi * 0.90, dot(cR, vec3(0.2126, 0.7152, 0.0722))), 1.5);
     ringAcc += cR * bR;
   }
-  return (ringAcc * (0.20 / float(IOL_TAPS)) + iolGlow * gB * 0.14) * iolHalo;
+  return (ringAcc * (0.20 / fIolTaps) + iolGlow * gB * 0.14) * iolHalo;
 }
 
 // Realism OD sampling (intrinsic VOD 0.7 BCVA + depth-guarded 12/16-tap adaptive CoC + smooth quarter-res +13 D blur)
@@ -264,7 +268,7 @@ vec3 sampleOD(
     vec3 acc = vec3(0.0);
     float wSum = 0.0;
     const int MAX_TAPS = 16;
-    int tapCount = (fineBlurUV + astBlurUV) > 0.0035 ? 16 : 12;
+    int tapCount = uFastOptics > 0.5 ? 8 : ((fineBlurUV + astBlurUV) > 0.0035 ? 16 : 12);
     float fTaps = float(tapCount);
     float bokehFlat = smoothstep(0.15, 0.40, depthCocShare);
     for (int i = 0; i < MAX_TAPS; i++) {
@@ -324,17 +328,21 @@ vec3 sampleOD(
     vec3 flare = vec3(0.0);
     // 1. Continuous IGN-jittered directional astigmatic light streaks along meridian (outer tail uses tBlurOD -> zero dotted headlights)
     const int STREAK_STEPS = 8;
+    int streakSteps = uFastOptics > 0.5 ? 4 : STREAK_STEPS;
+    float streakGain = float(STREAK_STEPS) / float(streakSteps);
+    int streakBlurCut = uFastOptics > 0.5 ? 1 : 2;
     for (int s = 0; s < STREAK_STEPS; s++) {
-      float t = (float(s) + jitter) / float(STREAK_STEPS);
+      if (s >= streakSteps) break;
+      float t = (float(s) + jitter) / float(streakSteps);
       float rad = 0.0025 + t * t * 0.036;
-      float w = exp(-t * 2.45) * 0.072;
+      float w = exp(-t * 2.45) * 0.072 * streakGain;
       vec2 dA = astDir * rad * invAspect;
       vec2 uvP = clamp(baseUv + dA, vec2(0.003), vec2(0.997));
       vec2 uvN = clamp(baseUv - dA, vec2(0.003), vec2(0.997));
-      vec3 cPos = s >= 2 ? texture2D(tBlurOD, uvP).rgb : texture2D(tColorOD, uvP).rgb;
-      vec3 cNeg = s >= 2 ? texture2D(tBlurOD, uvN).rgb : texture2D(tColorOD, uvN).rgb;
-      float loS = s >= 2 ? hoaLo * 0.55 : hoaLo;
-      float hiS = s >= 2 ? hoaHi * 0.85 : hoaHi;
+      vec3 cPos = s >= streakBlurCut ? texture2D(tBlurOD, uvP).rgb : texture2D(tColorOD, uvP).rgb;
+      vec3 cNeg = s >= streakBlurCut ? texture2D(tBlurOD, uvN).rgb : texture2D(tColorOD, uvN).rgb;
+      float loS = s >= streakBlurCut ? hoaLo * 0.55 : hoaLo;
+      float hiS = s >= streakBlurCut ? hoaHi * 0.85 : hoaHi;
       float bPos = pow(smoothstep(loS, hiS, dot(cPos, vec3(0.2126, 0.7152, 0.0722))), 1.5);
       float bNeg = pow(smoothstep(loS, hiS, dot(cNeg, vec3(0.2126, 0.7152, 0.0722))), 1.5);
       flare += (cPos * bPos + cNeg * bNeg) * w;
@@ -345,11 +353,15 @@ vec3 sampleOD(
     flare += haloBase * haloB * 0.24;
 
     vec2 comaAxis = normalize(astDir + vec2(0.28, -0.46));
-    for (int j = 0; j < 3; j++) {
-      float ct = (float(j) + 0.4 + jitter * 0.6) / 3.0;
+    const int COMA_STEPS = 3;
+    int comaSteps = uFastOptics > 0.5 ? 2 : COMA_STEPS;
+    float comaGain = float(COMA_STEPS) / float(comaSteps);
+    for (int j = 0; j < COMA_STEPS; j++) {
+      if (j >= comaSteps) break;
+      float ct = (float(j) + 0.4 + jitter * 0.6) / float(comaSteps);
       vec3 comaCol = texture2D(tColorOD, clamp(baseUv + comaAxis * (0.004 + ct * 0.020) * invAspect, vec2(0.001), vec2(0.999))).rgb;
       float comaB = pow(smoothstep(hoaLo, hoaHi, dot(comaCol, vec3(0.2126, 0.7152, 0.0722))), 1.5);
-      flare += comaCol * comaB * exp(-ct * 2.0) * 0.065;
+      flare += comaCol * comaB * exp(-ct * 2.0) * 0.065 * comaGain;
     }
 
     col += flare * hoaStrength;
@@ -384,16 +396,19 @@ vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, 
 
     if (heavyBlurMix < 0.995) {
       const int TAPS = 8;
+      int osTaps = uFastOptics > 0.5 ? 4 : TAPS;
+      float fOsTaps = float(osTaps);
       float rx = fineBlurUV + motionSmearUV;
       float ry = fineBlurUV;
       for (int i = 0; i < TAPS; i++) {
+        if (i >= osTaps) break;
         float fi = float(i);
-        float r = sqrt((fi + 0.5) / float(TAPS));
+        float r = sqrt((fi + 0.5) / fOsTaps);
         float theta = fi * 2.39996323 + angleSeed;
         vec2 off = vec2(cos(theta) * rx, sin(theta) * ry) * r;
         col += texture2D(tColorOD, clamp(baseUv + off * invAspect, vec2(0.002), vec2(0.998))).rgb;
       }
-      col /= float(TAPS);
+      col /= fOsTaps;
     }
     if (heavyBlurMix > 0.005) {
       vec3 heavy = texture2D(tBlurOD, clamp(baseUv, vec2(0.003), vec2(0.997))).rgb;
@@ -408,17 +423,21 @@ vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, 
     float jitter = fract(angleSeed * 0.15915494);
     vec3 flareOS = vec3(0.0);
     const int OS_STREAKS = 8;
+    int osStreaks = uFastOptics > 0.5 ? 4 : OS_STREAKS;
+    float osStreakGain = float(OS_STREAKS) / float(osStreaks);
+    int osBlurCut = uFastOptics > 0.5 ? 1 : 2;
     for (int s = 0; s < OS_STREAKS; s++) {
-      float t = (float(s) + jitter) / float(OS_STREAKS);
+      if (s >= osStreaks) break;
+      float t = (float(s) + jitter) / float(osStreaks);
       float rad = 0.0025 + t * t * 0.036;
-      float w = exp(-t * 2.4) * 0.078;
+      float w = exp(-t * 2.4) * 0.078 * osStreakGain;
       vec2 dA = astDirOS * rad * invAspect;
       vec2 uvP = clamp(baseUv + dA, vec2(0.003), vec2(0.997));
       vec2 uvN = clamp(baseUv - dA, vec2(0.003), vec2(0.997));
-      vec3 cPos = uHasNonDomRT > 0.5 ? texture2D(tColorNonDom, uvP).rgb : (s >= 2 ? texture2D(tBlurOD, uvP).rgb : texture2D(tColorOD, uvP).rgb);
-      vec3 cNeg = uHasNonDomRT > 0.5 ? texture2D(tColorNonDom, uvN).rgb : (s >= 2 ? texture2D(tBlurOD, uvN).rgb : texture2D(tColorOD, uvN).rgb);
-      float loS = (uHasNonDomRT < 0.5 && s >= 2) ? hoaLo * 0.55 : hoaLo;
-      float hiS = (uHasNonDomRT < 0.5 && s >= 2) ? hoaHi * 0.85 : hoaHi;
+      vec3 cPos = uHasNonDomRT > 0.5 ? texture2D(tColorNonDom, uvP).rgb : (s >= osBlurCut ? texture2D(tBlurOD, uvP).rgb : texture2D(tColorOD, uvP).rgb);
+      vec3 cNeg = uHasNonDomRT > 0.5 ? texture2D(tColorNonDom, uvN).rgb : (s >= osBlurCut ? texture2D(tBlurOD, uvN).rgb : texture2D(tColorOD, uvN).rgb);
+      float loS = (uHasNonDomRT < 0.5 && s >= osBlurCut) ? hoaLo * 0.55 : hoaLo;
+      float hiS = (uHasNonDomRT < 0.5 && s >= osBlurCut) ? hoaHi * 0.85 : hoaHi;
       float bPos = pow(smoothstep(loS, hiS, dot(cPos, vec3(0.2126, 0.7152, 0.0722))), 1.5);
       float bNeg = pow(smoothstep(loS, hiS, dot(cNeg, vec3(0.2126, 0.7152, 0.0722))), 1.5);
       flareOS += (cPos * bPos + cNeg * bNeg) * w;
@@ -443,6 +462,33 @@ vec3 sampleBlurEye(vec2 uv, bool useNonDom) {
   return useNonDom ? texture2D(tColorNonDom, cUv).rgb : texture2D(tBlurOD, cUv).rgb;
 }
 
+// Radial intraocular glare scatter over tBlurOD: 2-ring 8-tap on desktop/mobile, 1-ring 4-tap at matched mean radius on Quest
+vec3 sampleScatterBlur(vec2 uv, float spread, float centerW, float inW, float outW, vec2 invAspect, bool useNonDom) {
+  vec3 center = sampleBlurEye(uv, useNonDom);
+  if (uFastOptics > 0.5) {
+    float sFast = spread * 0.48;
+    vec3 ringFast =
+      sampleBlurEye(uv + vec2( sFast,  sFast) * invAspect, useNonDom) +
+      sampleBlurEye(uv + vec2(-sFast,  sFast) * invAspect, useNonDom) +
+      sampleBlurEye(uv + vec2( sFast, -sFast) * invAspect, useNonDom) +
+      sampleBlurEye(uv + vec2(-sFast, -sFast) * invAspect, useNonDom);
+    return center * centerW + ringFast * (inW + outW);
+  }
+  float sIn = spread * 0.50;
+  float sDiag = spread * 0.7071068;
+  vec3 ringIn =
+    sampleBlurEye(uv + vec2( sIn,  0.0) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2(-sIn,  0.0) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2( 0.0,  sIn) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2( 0.0, -sIn) * invAspect, useNonDom);
+  vec3 ringOut =
+    sampleBlurEye(uv + vec2( sDiag,  sDiag) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2(-sDiag,  sDiag) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2( sDiag, -sDiag) * invAspect, useNonDom) +
+    sampleBlurEye(uv + vec2(-sDiag, -sDiag) * invAspect, useNonDom);
+  return center * centerW + ringIn * inW + ringOut * outW;
+}
+
 vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, vec3 specMult, vec3 specAdd, inout float retinalVis) {
   vec2 invAspect = vec2(1.0 / uAspect, 1.0);
   // Absorptive amber-brown sunglasses filter on world light, then physical spectacle frame/ledge/hand, then intraocular & retinal pathologies
@@ -451,21 +497,8 @@ vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useN
 
   // 1. Cataracts: wide forward disability-glare scatter (deterministic 2-ring 8-tap over tBlurOD -> smooth radial halo, zero noise/clover), monocular polyplopia, contrast loss, brunescence
   if (uCataract > 0.005) {
-    vec3 blurCenter = sampleBlurEye(uv, useNonDom) * sunTint;
     float spread = 0.014 + 0.020 * uCataract;
-    float sIn = spread * 0.50;
-    float sDiag = spread * 0.7071068;
-    vec3 ringIn =
-      sampleBlurEye(uv + vec2( sIn,  0.0) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-sIn,  0.0) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( 0.0,  sIn) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( 0.0, -sIn) * invAspect, useNonDom);
-    vec3 ringOut =
-      sampleBlurEye(uv + vec2( sDiag,  sDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-sDiag,  sDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( sDiag, -sDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-sDiag, -sDiag) * invAspect, useNonDom);
-    vec3 wideScatter = blurCenter * 0.24 + (ringIn * 0.12 + ringOut * 0.07) * sunTint;
+    vec3 wideScatter = sampleScatterBlur(uv, spread, 0.24, 0.12, 0.07, invAspect, useNonDom) * sunTint;
     // Mature / hypermature cataract (>84%): collapse spatial form into diffuse light-direction perception
     float lpMix = smoothstep(0.84, 1.0, uCataract);
     if (lpMix > 0.005) {
@@ -473,12 +506,17 @@ vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useN
         sampleBlurEye(uv + vec2( 0.09,  0.00) * invAspect, useNonDom) +
         sampleBlurEye(uv + vec2(-0.09,  0.00) * invAspect, useNonDom) +
         sampleBlurEye(uv + vec2( 0.00,  0.09) * invAspect, useNonDom) +
-        sampleBlurEye(uv + vec2( 0.00, -0.09) * invAspect, useNonDom) +
-        sampleBlurEye(uv + vec2( 0.14,  0.14) * invAspect, useNonDom) +
-        sampleBlurEye(uv + vec2(-0.14,  0.14) * invAspect, useNonDom) +
-        sampleBlurEye(uv + vec2( 0.14, -0.14) * invAspect, useNonDom) +
-        sampleBlurEye(uv + vec2(-0.14, -0.14) * invAspect, useNonDom);
-      wideScatter = mix(wideScatter, (lpDiffuse * 0.125) * sunTint, lpMix * 0.92);
+        sampleBlurEye(uv + vec2( 0.00, -0.09) * invAspect, useNonDom);
+      if (uFastOptics > 0.5) {
+        wideScatter = mix(wideScatter, (lpDiffuse * 0.25) * sunTint, lpMix * 0.92);
+      } else {
+        lpDiffuse +=
+          sampleBlurEye(uv + vec2( 0.14,  0.14) * invAspect, useNonDom) +
+          sampleBlurEye(uv + vec2(-0.14,  0.14) * invAspect, useNonDom) +
+          sampleBlurEye(uv + vec2( 0.14, -0.14) * invAspect, useNonDom) +
+          sampleBlurEye(uv + vec2(-0.14, -0.14) * invAspect, useNonDom);
+        wideScatter = mix(wideScatter, (lpDiffuse * 0.125) * sunTint, lpMix * 0.92);
+      }
     }
     float scatterLuma = dot(wideScatter, vec3(0.2126, 0.7152, 0.0722));
     float glareLo = mix(0.14, 0.32, clamp(uAmbientLight, 0.0, 1.0));
@@ -504,21 +542,8 @@ vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useN
   float photoDrive = max(uAlbinism, achromPhoto);
   if (photoDrive > 0.005) {
     float effAlb = photoDrive * (1.0 - 0.78 * sunFilter);
-    vec3 albBlur = sampleBlurEye(uv, useNonDom) * sunTint;
     float albSpread = 0.016 + 0.018 * photoDrive;
-    float aIn = albSpread * 0.50;
-    float aDiag = albSpread * 0.7071068;
-    vec3 albIn =
-      sampleBlurEye(uv + vec2( aIn,  0.0) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-aIn,  0.0) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( 0.0,  aIn) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( 0.0, -aIn) * invAspect, useNonDom);
-    vec3 albOut =
-      sampleBlurEye(uv + vec2( aDiag,  aDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-aDiag,  aDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2( aDiag, -aDiag) * invAspect, useNonDom) +
-      sampleBlurEye(uv + vec2(-aDiag, -aDiag) * invAspect, useNonDom);
-    vec3 wideAlb = albBlur * 0.30 + (albIn * 0.115 + albOut * 0.06) * sunTint;
+    vec3 wideAlb = sampleScatterBlur(uv, albSpread, 0.30, 0.115, 0.06, invAspect, useNonDom) * sunTint;
     float wideLuma = dot(wideAlb, vec3(0.2126, 0.7152, 0.0722));
     float brightScatter = smoothstep(0.10, 0.85, wideLuma);
     float brightEnv = smoothstep(0.28, 0.88, clamp(uAmbientLight, 0.0, 1.0));

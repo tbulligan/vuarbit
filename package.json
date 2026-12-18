@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:xr": "VUARBIT_HTTPS=1 vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tests/sim_checks.mjs"

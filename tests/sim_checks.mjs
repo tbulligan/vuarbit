@@ -33,6 +33,7 @@ import {
   cycleTimeOfDay,
   createSimState,
   detectTouchDevice,
+  detectQuestBrowser,
   computeAutoDprCap,
   filterPointerLockDelta,
   applyLookDelta,
@@ -1360,6 +1361,92 @@ assert.equal(stTouch.isTouchDevice, true);
 assert.equal(computeAutoDprCap({ maxTouchPoints: 5, coarsePointer: true, finePointer: false, minScreenDim: 800 }), 1.25, 'touch devices must auto-cap DPR to 1.25x');
 assert.equal(computeAutoDprCap({ maxTouchPoints: 0, coarsePointer: false, finePointer: true, minScreenDim: 500 }), 1.25, 'compact viewports <=640px must auto-cap DPR to 1.25x');
 assert.equal(computeAutoDprCap({ maxTouchPoints: 10, coarsePointer: false, finePointer: true, minScreenDim: 1080 }), 1.75, 'desktop & hybrid laptops must auto-cap DPR to 1.75x');
+// Quest Browser detection & DPR cap (must not match desktop, Pixel/Android phones, or tablets)
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3S) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/34.0 Chrome/128.0 VR Safari/537.36' }),
+  true,
+  'Quest Browser UA must be detected'
+);
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 12L; Quest 3) AppleWebKit/537.36' }),
+  true,
+  'Quest 3 model token must be detected'
+);
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9a) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' }),
+  false,
+  'Pixel 9a mobile UA must not match Quest'
+);
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1' }),
+  false,
+  'iPad tablet UA must not match Quest'
+);
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36' }),
+  false,
+  'desktop Chrome UA must not match Quest'
+);
+assert.equal(
+  detectQuestBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 14; QuestionPhone) AppleWebKit/537.36' }),
+  false,
+  'substring Question must not match Quest'
+);
+assert.equal(
+  computeAutoDprCap({
+    maxTouchPoints: 2,
+    coarsePointer: false,
+    finePointer: true,
+    minScreenDim: 720,
+    width: 1280,
+    height: 720,
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3S) OculusBrowser/34.0',
+  }),
+  1.0,
+  'Quest Browser default window <=1.15 MP must auto-cap DPR to 1.0x'
+);
+{
+  const bigQuestDpr = computeAutoDprCap({
+    maxTouchPoints: 2,
+    coarsePointer: false,
+    finePointer: true,
+    width: 1541,
+    height: 997,
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3S) OculusBrowser/34.0',
+  });
+  assert.ok(
+    bigQuestDpr > 0.85 && bigQuestDpr < 0.88 && 1541 * 997 * bigQuestDpr * bigQuestDpr <= 1_150_500,
+    `enlarged Quest window must scale DPR down to ~1.15 MP budget (got ${bigQuestDpr})`
+  );
+  const hugeQuestDpr = computeAutoDprCap({
+    width: 3000,
+    height: 2000,
+    userAgent: 'OculusBrowser/34.0',
+  });
+  assert.equal(hugeQuestDpr, 0.65, 'huge Quest window DPR must clamp at 0.65 floor');
+}
+assert.equal(
+  detectQuestBrowser({}),
+  false,
+  'explicit env object without userAgent must not leak global navigator'
+);
+{
+  const opticsSrc = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
+  const fragSrc = fs.readFileSync(new URL('../src/shaders/vision.frag.glsl', import.meta.url), 'utf8');
+  assert.ok(
+    opticsSrc.includes('const isQuest = detectQuestBrowser();') &&
+      opticsSrc.includes('const odSamples = isQuest ? 0 : 4;') &&
+      opticsSrc.includes('const shadowInterval = isQuest ? 6 : 2;') &&
+      opticsSrc.includes('uFastOptics: { value: isQuest ? 1.0 : 0.0 }'),
+    'optics.js must gate Quest MSAA-off, shadow throttle, and uFastOptics strictly on detectQuestBrowser()'
+  );
+  assert.ok(
+    fragSrc.includes('uniform float uFastOptics;') &&
+      fragSrc.includes('vec3 sampleScatterBlur(') &&
+      !/for\s*\(\s*int\s+\w+\s*=\s*0;\s*\w+\s*<\s*(?:iolTaps|tapCount|streakSteps|comaSteps|osTaps|osStreaks)\b/.test(fragSrc),
+    'vision.frag.glsl must declare uFastOptics, share sampleScatterBlur, and keep constant GLSL loop bounds'
+  );
+}
 const stDesk = createSimState({ maxTouchPoints: 10, coarsePointer: false, finePointer: true });
 assert.equal(stDesk.isTouchDevice, false);
 

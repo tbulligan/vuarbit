@@ -2,6 +2,7 @@
 node_modules/
 dist/
 .vite/
+.certs/
 
 # Media & personal reference files (strict privacy rule)
 *.mp4

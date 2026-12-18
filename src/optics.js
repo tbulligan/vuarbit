@@ -5,6 +5,7 @@ import {
   computeEffectiveLensPower,
   computeMlnAngleDeg,
   computeMlnFreqScale,
+  detectQuestBrowser,
 } from './state.js';
 import {
   createDefaultVisualSettings,
@@ -140,8 +141,11 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     Boolean(renderer.extensions?.has('EXT_color_buffer_float'));
   const rtType = useHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-  // 4x WebGL2 MSAA on dominant OD target + quarter-res separable blur & non-dominant stereo eye targets
-  const rtOD = createEyeRenderTarget(initW, initH, 4, rtType);
+  // 4x WebGL2 MSAA on desktop/mobile OD target; Quest Browser / Adreno 740 disables MSAA (corrupts DepthTexture resolve + stalls XR compositor)
+  const isQuest = detectQuestBrowser();
+  const odSamples = isQuest ? 0 : 4;
+  const shadowInterval = isQuest ? 6 : 2;
+  const rtOD = createEyeRenderTarget(initW, initH, odSamples, rtType);
   const blurW = Math.max(1, Math.floor(initW * 0.25));
   const blurH = Math.max(1, Math.floor(initH * 0.25));
   const rtBlurH = createBlurRenderTarget(blurW, blurH, rtType);
@@ -228,6 +232,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uOsResidualCylD: { value: 0.0 },
     uIolHalo: { value: 0.0 },
     uDazzle: { value: 0.0 },
+    uFastOptics: { value: isQuest ? 1.0 : 0.0 },
   };
 
   const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -401,7 +406,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       lastShadowLights = shadowLights;
       renderer.shadowMap.needsUpdate = true;
     } else if (!state.settingsOpen) {
-      if (shadowFrame % 2 === 0) {
+      if (shadowFrame % shadowInterval === 0) {
         renderer.shadowMap.needsUpdate = true;
       }
       shadowFrame += 1;
