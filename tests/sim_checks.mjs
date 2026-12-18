@@ -35,6 +35,10 @@ import {
   detectTouchDevice,
   detectQuestBrowser,
   computeAutoDprCap,
+  computeXrProjectionParams,
+  computeXrEyeSuppression,
+  applyStickDeadzone,
+  stepSnapTurn,
   filterPointerLockDelta,
   applyLookDelta,
   computeOcclusionFromDistance,
@@ -1442,10 +1446,89 @@ assert.equal(
   );
   assert.ok(
     fragSrc.includes('uniform float uFastOptics;') &&
+      fragSrc.includes('uniform float uXrEye;') &&
+      fragSrc.includes('uniform vec2 uProjCenter;') &&
+      fragSrc.includes('uniform float uFovScale;') &&
+      fragSrc.includes('uniform float uEyeSuppression;') &&
       fragSrc.includes('vec3 sampleScatterBlur(') &&
       !/for\s*\(\s*int\s+\w+\s*=\s*0;\s*\w+\s*<\s*(?:iolTaps|tapCount|streakSteps|comaSteps|osTaps|osStreaks)\b/.test(fragSrc),
-    'vision.frag.glsl must declare uFastOptics, share sampleScatterBlur, and keep constant GLSL loop bounds'
+    'vision.frag.glsl must declare uFastOptics + WebXR stereo uniforms, share sampleScatterBlur, and keep constant GLSL loop bounds'
   );
+  // WebXR stereo projection math, cortical suppression, and Quest Touch stick/snap-turn helpers
+  const refTan = Math.tan((62 * Math.PI) / 360);
+  const symProj = new Float32Array(16);
+  symProj[5] = 1 / refTan;
+  const pSym = computeXrProjectionParams(symProj, refTan);
+  assert.ok(
+    Math.abs(pSym.projCenterX - 0.5) < 1e-6 &&
+      Math.abs(pSym.projCenterY - 0.5) < 1e-6 &&
+      Math.abs(pSym.fovScale - 1.0) < 1e-6,
+    'symmetric 62 deg desktop frustum must map to center (0.5, 0.5) and fovScale 1.0'
+  );
+  // Asymmetric Quest-like right eye (~96 deg VFOV, wider temporally so m8 > 0 shifts optical axis left of 0.5)
+  const asymProj = new Float32Array(16);
+  asymProj[5] = 1 / Math.tan((96 * Math.PI) / 360);
+  asymProj[8] = 0.14;
+  asymProj[9] = -0.04;
+  const pAsym = computeXrProjectionParams(asymProj, refTan);
+  assert.ok(
+    pAsym.fovScale > 1.7 && pAsym.fovScale < 2.0 && pAsym.projCenterX < 0.44 && pAsym.projCenterY > 0.51,
+    `asymmetric 96 deg right-eye frustum must scale FOV & shift optical axis nasally (got ${JSON.stringify(pAsym)})`
+  );
+  assert.deepEqual(computeXrProjectionParams(null), { projCenterX: 0.5, projCenterY: 0.5, fovScale: 1.0 });
+
+  assert.equal(computeXrEyeSuppression(1.0, true, true, false), 0, 'dominant eye must never be suppressed in VR');
+  assert.equal(computeXrEyeSuppression(1.0, true, false, true), 0, 'Compare Normal must disable VR eye suppression');
+  assert.equal(computeXrEyeSuppression(1.0, false, false, false), 0, 'no diplopia must have zero VR eye suppression');
+  assert.ok(
+    Math.abs(computeXrEyeSuppression(1.0, true, false, false) - 0.62) < 1e-9 &&
+      Math.abs(computeXrEyeSuppression(0.5, true, false, false) - 0.31) < 1e-9,
+    'non-dominant strabismic VR eye must smoothly suppress up to 0.62 with focusStrength'
+  );
+
+  assert.equal(applyStickDeadzone(0.10), 0, 'stick inside deadzone must return 0');
+  assert.equal(applyStickDeadzone(-0.18), 0, 'stick at deadzone edge must return 0');
+  assert.ok(Math.abs(applyStickDeadzone(1.0) - 1.0) < 1e-9 && Math.abs(applyStickDeadzone(-1.0) + 1.0) < 1e-9);
+  assert.ok(applyStickDeadzone(0.59) > 0.49 && applyStickDeadzone(0.59) < 0.51, 'stick deadzone must rescale smoothly');
+
+  const snapR = stepSnapTurn(0.8, false);
+  assert.ok(snapR.latched && snapR.deltaYaw < -0.5, 'right stick push must trigger negative yaw snap-turn and latch');
+  const snapHold = stepSnapTurn(0.8, snapR.latched);
+  assert.ok(snapHold.latched && snapHold.deltaYaw === 0, 'held right stick must not repeat snap-turn while latched');
+  const snapRel = stepSnapTurn(0.1, snapHold.latched);
+  assert.ok(!snapRel.latched && snapRel.deltaYaw === 0, 'stick returning inside release threshold must unlatch');
+  const snapL = stepSnapTurn(-0.8, snapRel.latched);
+  assert.ok(snapL.latched && snapL.deltaYaw > 0.5, 'left stick push must trigger positive yaw snap-turn');
+
+  // Contract checks for WebXR session manager, optics stereo pipeline, main loop, and localized VR keys
+  const xrSrc = fs.readFileSync(new URL('../src/xr.js', import.meta.url), 'utf8');
+  const mainSrcXr = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.ok(
+    xrSrc.includes("isSessionSupported('immersive-vr')") &&
+      xrSrc.includes('rigCamera') &&
+      xrSrc.includes("addEventListener?.('sessionend', onSessionEnd)") &&
+      xrSrc.includes('acquiredSession.end()') &&
+      xrSrc.includes('prevHmdYaw += snap.deltaYaw') &&
+      xrSrc.includes('setFoveation') &&
+      xrSrc.includes('setFramebufferScaleFactor'),
+    'xr.js must probe immersive-vr, use isolated rigCamera, hook renderer.xr sessionend, clean up failed sessions, filter snap-turn gaze velocity, and enable foveation + framebuffer scale'
+  );
+  assert.ok(
+    opticsSrc.includes('function renderXr(dt, state)') &&
+      opticsSrc.includes('renderer.shadowMap.needsUpdate = false;') &&
+      opticsSrc.includes('return { odCamera, render, renderXr, resize, setScene, dispose };'),
+    'optics.js must export renderXr with single shared shadow pass per stereo frame'
+  );
+  assert.ok(
+    mainSrcXr.includes('renderer.setAnimationLoop(frame)') &&
+      mainSrcXr.includes('optics.renderXr(dt, state)'),
+    'main.js must drive frame loop via renderer.setAnimationLoop and dispatch renderXr when presenting'
+  );
+  for (const lang of LANGUAGES) {
+    assert.ok(TRANSLATIONS[lang]['hud.vr.enter'], `${lang} must define hud.vr.enter`);
+    assert.ok(TRANSLATIONS[lang]['hud.vr.exit'], `${lang} must define hud.vr.exit`);
+    assert.ok(TRANSLATIONS[lang]['toast.vrError'], `${lang} must define toast.vrError`);
+  }
 }
 const stDesk = createSimState({ maxTouchPoints: 10, coarsePointer: false, finePointer: true });
 assert.equal(stDesk.isTouchDevice, false);
@@ -2501,9 +2584,13 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     stHud.pointerLocked = true;
     stHud.fatigue = 0.2;
     let restToggleCount = 0;
+    let vrToggleCount = 0;
     const hud = createHud(root, stHud, {
       onRestToggle: () => {
         restToggleCount += 1;
+      },
+      onVrToggle: () => {
+        vrToggleCount += 1;
       },
     });
     const findByClass = (node, cls) => {
@@ -2521,9 +2608,23 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
     const toast = findByClass(root, 'hud-toast');
     const mobileRest = findByClass(root, 'hud-mobile-rest');
     const fsBtn = findByClass(root, 'hud-fs-btn');
+    const vrBtn = findByClass(root, 'hud-vr-btn');
     const rotateTitle = findByClass(root, 'rotate-title');
 
     hud.update(stHud);
+    assert.ok(vrBtn.classList.contains('is-hidden'), 'VR button must stay hidden on non-WebXR browsers');
+    stHud.xrSupported = true;
+    hud.update(stHud);
+    assert.ok(!vrBtn.classList.contains('is-hidden') && vrBtn.textContent === 'Enter VR', 'VR button must show when xrSupported is true');
+    vrBtn.click();
+    assert.equal(vrToggleCount, 1, 'VR button click must invoke onVrToggle');
+    stHud.xrPresenting = true;
+    hud.update(stHud);
+    assert.ok(vrBtn.classList.contains('is-active') && vrBtn.textContent === 'Exit VR', 'VR button must reflect presenting state');
+    stHud.xrPresenting = false;
+    stHud.xrSupported = false;
+    hud.update(stHud);
+    assert.ok(vrBtn.classList.contains('is-hidden'), 'VR button must hide again when xrSupported is false');
     assert.ok(focusPill.classList.contains('is-on') && !focusPill.classList.contains('is-strained'));
     assert.ok(fatigueChip.classList.contains('is-low') && fatiguePct.textContent === '20%');
     assert.ok(cue.classList.contains('is-hidden'));

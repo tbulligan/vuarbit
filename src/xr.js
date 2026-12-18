@@ -86,6 +86,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local');
     renderer.xr.setFramebufferScaleFactor?.(XR_FRAMEBUFFER_SCALE);
+    renderer.xr.addEventListener?.('sessionend', onSessionEnd);
   }
 
   function resetButtonState() {
@@ -169,10 +170,8 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   }
 
   function onSessionEnd() {
-    if (activeSession) {
-      activeSession.removeEventListener('end', onSessionEnd);
-      activeSession = null;
-    }
+    activeSession = null;
+    if (!presenting && !state.xrPresenting) return;
     presenting = false;
     state.xrPresenting = false;
     state.squinting = false;
@@ -187,18 +186,18 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   async function enterVr() {
     if (disposed || entering || presenting || !supported || !navigator.xr) return false;
     entering = true;
+    let acquiredSession = null;
     try {
-      const session = await navigator.xr.requestSession('immersive-vr', {
+      acquiredSession = await navigator.xr.requestSession('immersive-vr', {
         optionalFeatures: ['local', 'local-floor', 'bounded-floor'],
       });
       if (disposed) {
-        await session.end().catch(() => {});
+        await acquiredSession.end().catch(() => {});
         return false;
       }
-      activeSession = session;
-      session.addEventListener('end', onSessionEnd);
+      activeSession = acquiredSession;
+      await renderer.xr.setSession(acquiredSession);
       renderer.xr.setFoveation?.(1.0);
-      await renderer.xr.setSession(session);
       presenting = true;
       state.xrPresenting = true;
       resetButtonState();
@@ -209,10 +208,10 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
       callbacks.onSessionStart?.();
       return true;
     } catch {
-      if (activeSession) {
-        activeSession.removeEventListener('end', onSessionEnd);
-        activeSession = null;
+      if (acquiredSession) {
+        await acquiredSession.end().catch(() => {});
       }
+      activeSession = null;
       presenting = false;
       state.xrPresenting = false;
       callbacks.onSessionError?.();
@@ -328,6 +327,9 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     snapLatched = snap.latched;
     if (snap.deltaYaw !== 0) {
       rigYaw += snap.deltaYaw;
+      if (hasPrevHmd) {
+        prevHmdYaw += snap.deltaYaw;
+      }
     }
     const ry = applyStickDeadzone(rStick.y);
     if (ry !== 0) {
@@ -464,8 +466,8 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
 
   function dispose() {
     disposed = true;
+    renderer?.xr?.removeEventListener?.('sessionend', onSessionEnd);
     if (activeSession) {
-      activeSession.removeEventListener('end', onSessionEnd);
       activeSession.end().catch(() => {});
       activeSession = null;
     }

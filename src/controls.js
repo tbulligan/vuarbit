@@ -314,7 +314,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       state.eyeYaw = 0;
       state.eyePitch = 0;
     } else {
-      if (activeSceneApi.canStand === false || state.isTouchDevice) return;
+      if (activeSceneApi.canStand === false || (state.isTouchDevice && !state.xrPresenting)) return;
       placeBackHeldObject(true);
       state.mode = 'standing';
       state.lean = 0;
