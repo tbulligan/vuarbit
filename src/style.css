@@ -310,10 +310,46 @@ body {
   z-index: 20;
 }
 
-.hud-fs-btn {
+.hud-top-right {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 16;
+}
+
+.hud-vr-btn {
+  min-height: 32px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 211, 140, 0.56);
+  background: rgba(24, 20, 14, 0.78);
+  backdrop-filter: blur(6px);
+  color: #f7deb0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.hud-vr-btn:hover {
+  background: rgba(245, 211, 140, 0.22);
+  border-color: rgba(245, 211, 140, 0.80);
+}
+
+.hud-vr-btn.is-active {
+  background: rgba(245, 211, 140, 0.28);
+  border-color: rgba(245, 211, 140, 0.86);
+}
+
+.hud-fs-btn {
   min-width: 34px;
   min-height: 32px;
   padding: 3px 9px;
@@ -329,7 +365,6 @@ body {
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
-  z-index: 12;
 }
 
 .hud-fs-btn:hover {

@@ -88,6 +88,7 @@ import { createOpticsRenderer } from './optics.js';
 import { createTinnitusAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createSettingsDrawer } from './settings.js';
+import { createXrManager } from './xr.js';
 
 // Explicit allow-list dynamic scene loaders (ES import() natively caches resolved modules)
 const SCENE_LOADERS = {
@@ -182,10 +183,10 @@ async function init() {
   let sceneApi = null;
   let optics = null;
   let controls = null;
+  let xr = null;
   let audio = null;
   let settings = null;
   let hud = null;
-  let rafId = 0;
   let disposed = false;
 
   function applyLanguage(lang, persist = true) {
@@ -249,6 +250,15 @@ async function init() {
         state.focusing = hasSuppressionMechanics(state.settings);
       }
     },
+    onVrToggle() {
+      if (!xr) return;
+      unlockAudio();
+      if (xr.isPresenting()) {
+        xr.exitVr();
+      } else {
+        xr.enterVr();
+      }
+    },
   });
 
   const unlockAudio = () => {
@@ -263,7 +273,7 @@ async function init() {
   };
 
   const onResize = () => {
-    if (!renderer || !optics) return;
+    if (!renderer || !optics || xr?.isPresenting()) return;
     const dprCap = computeAutoDprCap();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -273,12 +283,13 @@ async function init() {
   window.addEventListener('pagehide', (e) => {
     if (e.persisted) return;
     disposed = true;
-    cancelAnimationFrame(rafId);
+    renderer?.setAnimationLoop(null);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('touchend', unlockAudio, true);
     window.removeEventListener('click', unlockAudio, true);
     window.removeEventListener('keydown', unlockAudio, true);
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    xr?.dispose();
     controls?.dispose();
     optics?.dispose();
     sceneApi?.dispose?.();
@@ -343,16 +354,40 @@ async function init() {
       },
     });
     audio = createTinnitusAudio();
+    xr = createXrManager(renderer, state, sceneApi, controls, {
+      onSupportChange(ok) {
+        state.xrSupported = Boolean(ok);
+        hud?.update(state);
+      },
+      onSessionStart() {
+        state.settingsOpen = false;
+        document.exitPointerLock?.();
+        settings?.sync(state);
+        hud?.update(state);
+        unlockAudio();
+      },
+      onSessionEnd() {
+        onResize();
+        state.settingsOpen = true;
+        settings?.sync(state, true);
+        hud?.update(state);
+      },
+      onSessionError() {
+        hud?.notify(t(state.language, 'toast.vrError'));
+      },
+    });
     // Warm-compile shaders and render initial 3D frame behind welcome card before enabling start click
     controls.update(0.016, optics.odCamera);
     sceneApi.updateScene(0.016, state, optics.odCamera);
     optics.render(0.016, state);
   } catch {
+    xr?.dispose();
     controls?.dispose();
     optics?.dispose();
     sceneApi?.dispose?.();
     audio?.dispose();
     renderer?.dispose();
+    xr = null;
     controls = null;
     optics = null;
     sceneApi = null;
@@ -388,6 +423,7 @@ async function init() {
       state.squint = 0;
       controls.setScene(nextSceneApi);
       optics.setScene(nextSceneApi.scene, nextSceneApi.farClip);
+      xr?.setScene(nextSceneApi);
       prevSceneApi.dispose?.();
     } catch {
       if (loadToken === sceneLoadSeq) {
@@ -518,10 +554,20 @@ async function init() {
 
   let lastTime = performance.now();
 
-  function frame(now) {
-    rafId = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-    lastTime = now;
+  function frame(now, xrFrame) {
+    if (disposed) return;
+    const tNow = Number.isFinite(now) ? now : performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
+    lastTime = tNow;
+
+    if (xr?.isPresenting()) {
+      xr.update(dt, xrFrame, optics.odCamera);
+      sceneApi.updateScene(dt, state, optics.odCamera);
+      updateSimState(state, dt);
+      optics.renderXr(dt, state);
+      audio.update(state);
+      return;
+    }
 
     controls.update(dt, optics.odCamera);
     sceneApi.updateScene(dt, state, optics.odCamera);
@@ -532,7 +578,7 @@ async function init() {
     settings.sync(state);
   }
 
-  rafId = requestAnimationFrame(frame);
+  renderer.setAnimationLoop(frame);
 }
 
 init();

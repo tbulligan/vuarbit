@@ -124,7 +124,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   diegeticCue.setAttribute('role', 'status');
   diegeticCue.setAttribute('aria-live', 'polite');
 
-  // Top-right fullscreen toggle pill (shown only when browser supports Fullscreen API, e.g. Android/desktop)
+  // Top-right action strip: WebXR Enter VR pill (shown only on supported headsets) + Fullscreen pill
+  const topRightActions = makeEl('div', 'hud-top-right');
+  const vrBtn = makeEl('button', 'hud-vr-btn is-hidden', 'VR');
+  vrBtn.type = 'button';
+  vrBtn.setAttribute('aria-pressed', 'false');
+
   const canFullscreen = Boolean(
     typeof document !== 'undefined' &&
       (document.fullscreenEnabled || document.webkitFullscreenEnabled)
@@ -132,6 +137,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const fullscreenBtn = makeEl('button', 'hud-fs-btn is-hidden', '⛶');
   fullscreenBtn.type = 'button';
   fullscreenBtn.setAttribute('aria-pressed', 'false');
+  topRightActions.replaceChildren(vrBtn, fullscreenBtn);
 
   const isDocFullscreen = () =>
     Boolean(typeof document !== 'undefined' && (document.fullscreenElement || document.webkitFullscreenElement));
@@ -267,6 +273,11 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const onMobileRest = () => callbacks.onRestToggle?.();
   const onMobileGlasses = () => callbacks.onGlassesToggle?.();
   const onMobileGrab = () => callbacks.onGrabToggle?.();
+  const onVrClick = (e) => {
+    e.stopPropagation();
+    entered = true;
+    callbacks.onVrToggle?.();
+  };
   const onFullscreenClick = (e) => {
     e.stopPropagation();
     if (isDocFullscreen()) {
@@ -294,6 +305,10 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   mutePill.addEventListener('pointerdown', stopBarEvent);
   mutePill.addEventListener('mousedown', stopBarEvent);
   mutePill.addEventListener('click', onMuteClick);
+  vrBtn.addEventListener('touchstart', stopBarEvent, { passive: true });
+  vrBtn.addEventListener('pointerdown', stopBarEvent);
+  vrBtn.addEventListener('mousedown', stopBarEvent);
+  vrBtn.addEventListener('click', onVrClick);
   fullscreenBtn.addEventListener('touchstart', stopBarEvent, { passive: true });
   fullscreenBtn.addEventListener('pointerdown', stopBarEvent);
   fullscreenBtn.addEventListener('mousedown', stopBarEvent);
@@ -386,7 +401,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
 
   rootElement.replaceChildren(
     topStack,
-    fullscreenBtn,
+    topRightActions,
     toast,
     diegeticCue,
     controlsLegend,
@@ -548,6 +563,17 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     controlsLegend.classList.toggle('is-hidden', !state.hudVisible || isTouch);
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
     fullscreenBtn.classList.toggle('is-hidden', !canFullscreen || !entered || Boolean(state.settingsOpen));
+    const showVrBtn = Boolean(state.xrSupported) && !state.sceneLoading && !state.initError && !state.settingsOpen;
+    vrBtn.classList.toggle('is-hidden', !showVrBtn);
+    const vrActive = Boolean(state.xrPresenting);
+    const vrLabel = t(lang, vrActive ? 'hud.vr.exit' : 'hud.vr.enter');
+    if (vrBtn.textContent !== vrLabel) {
+      vrBtn.textContent = vrLabel;
+      vrBtn.setAttribute('aria-label', vrLabel);
+      vrBtn.title = vrLabel;
+    }
+    vrBtn.classList.toggle('is-active', vrActive);
+    vrBtn.setAttribute('aria-pressed', vrActive ? 'true' : 'false');
     const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
     const aimingGrab = !resting && !state.holding && Boolean(state.aimingPickable);
     const flipSide = !resting ? state.reticleFlipSide || null : null;
@@ -728,6 +754,10 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mutePill.removeEventListener('pointerdown', stopBarEvent);
     mutePill.removeEventListener('mousedown', stopBarEvent);
     mutePill.removeEventListener('click', onMuteClick);
+    vrBtn.removeEventListener('touchstart', stopBarEvent);
+    vrBtn.removeEventListener('pointerdown', stopBarEvent);
+    vrBtn.removeEventListener('mousedown', stopBarEvent);
+    vrBtn.removeEventListener('click', onVrClick);
     fullscreenBtn.removeEventListener('touchstart', stopBarEvent);
     fullscreenBtn.removeEventListener('pointerdown', stopBarEvent);
     fullscreenBtn.removeEventListener('mousedown', stopBarEvent);

@@ -163,6 +163,32 @@ export function computeXrEyeSuppression(focusStrength, hasDiplopia, isDominantEy
 }
 
 /**
+ * Radial/axis deadzone with smooth linear rescaling to [-1, 1] for VR controller thumbsticks.
+ */
+export function applyStickDeadzone(v, deadzone = 0.18) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  const dz = clamp(Number.isFinite(deadzone) ? deadzone : 0.18, 0, 0.9);
+  const mag = Math.abs(n);
+  if (mag <= dz) return 0;
+  return Math.sign(n) * clamp((mag - dz) / (1 - dz), 0, 1);
+}
+
+/**
+ * Hysteresis snap-turn state step for VR right thumbstick X (positive right = negative Three.js yaw).
+ */
+export function stepSnapTurn(axisX, latched, snapRad = Math.PI / 6, engage = 0.62, release = 0.30) {
+  const x = Number.isFinite(axisX) ? axisX : 0;
+  if (!latched && Math.abs(x) >= engage) {
+    return { deltaYaw: x > 0 ? -snapRad : snapRad, latched: true };
+  }
+  if (latched && Math.abs(x) <= release) {
+    return { deltaYaw: 0, latched: false };
+  }
+  return { deltaYaw: 0, latched: Boolean(latched) };
+}
+
+/**
  * Automatic pixel-ratio cap: crisp 1.75x on desktop/large displays, 1.25x on touch/compact viewports,
  * and <= 1.0x capped to ~1.15 MP on Quest Browser flat panel so resizing never starves XR passthrough.
  */
@@ -382,6 +408,8 @@ export function createSimState(env) {
   return {
     language: detectDefaultLanguage(),
     isTouchDevice,
+    xrSupported: false,
+    xrPresenting: false,
     sceneId: 'classroom',
     sceneLoading: false,
     personaId: 'vuarbit_frut',

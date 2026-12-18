@@ -265,17 +265,40 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
   function tryTogglePickup(camera, fromTouch = false) {
     if (state.holding) {
       placeBackHeldObject();
-      return;
+      return true;
     }
 
     const chosen = findAimedPickable(camera);
     if (chosen) {
       grabPickable(chosen, fromTouch);
+      return true;
     }
+    return false;
   }
 
-  function toggleGrab() {
-    tryTogglePickup(latestCamera, true);
+  function toggleGrab(cameraOverride = null) {
+    return tryTogglePickup(cameraOverride || latestCamera, true);
+  }
+
+  function triggerPrimaryAction(cameraOverride = null) {
+    const cam = cameraOverride || latestCamera;
+    if (!cam || state.settingsOpen || state.eyesClosed || (state.eyelidClose || 0) > 0.15) return false;
+    if (state.holding) {
+      const heldItem = activeSceneApi.pickables.find((p) => p.id === state.holding);
+      if (heldItem?.onPrimaryClick) {
+        const hit = raycastHeldMesh(cam, heldItem);
+        if (hit) {
+          heldItem.onPrimaryClick(hit, state);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (activeSceneApi.onWorldClick) {
+      setDominantEyeRay(cam, 0.02, 2.2);
+      return Boolean(activeSceneApi.onWorldClick(raycaster, state));
+    }
+    return false;
   }
 
   function toggleSeatMode() {
@@ -1030,5 +1053,5 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     window.removeEventListener('blur', onBlur);
   }
 
-  return { update, setScene, toggleSeatMode, toggleGrab, dispose };
+  return { update, setScene, toggleSeatMode, toggleGrab, triggerPrimaryAction, dispose };
 }
