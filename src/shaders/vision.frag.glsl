@@ -62,6 +62,10 @@ uniform float uOsResidualCylD;
 uniform float uIolHalo;
 uniform float uDazzle;
 uniform float uFastOptics;
+uniform float uXrEye;
+uniform vec2 uProjCenter;
+uniform float uFovScale;
+uniform float uEyeSuppression;
 
 varying vec2 vUv;
 
@@ -212,7 +216,7 @@ vec3 sampleIolHalo(vec2 baseUv, float iolHalo, bool useNonDom) {
     return iolGlow * gB * 0.22 * iolHalo;
   }
 
-  vec2 invAspect = vec2(1.0 / uAspect, 1.0);
+  vec2 invAspect = vec2(1.0 / uAspect, 1.0) / max(uFovScale, 0.5);
   vec3 ringAcc = vec3(0.0);
   const int IOL_TAPS = 8;
   int iolTaps = uFastOptics > 0.5 ? 4 : IOL_TAPS;
@@ -246,7 +250,7 @@ vec3 sampleOD(
   float veilAmount,
   float angleSeed
 ) {
-  vec2 invAspect = vec2(1.0 / uAspect, 1.0);
+  vec2 invAspect = vec2(1.0 / uAspect, 1.0) / max(uFovScale, 0.5);
   vec2 perpDir = vec2(-astDir.y, astDir.x);
   vec2 cUv = clamp(baseUv, vec2(0.001), vec2(0.999));
   vec3 col = texture2D(tColorOD, cUv).rgb;
@@ -490,7 +494,7 @@ vec3 sampleScatterBlur(vec2 uv, float spread, float centerW, float inW, float ou
 }
 
 vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, vec3 specMult, vec3 specAdd, inout float retinalVis) {
-  vec2 invAspect = vec2(1.0 / uAspect, 1.0);
+  vec2 invAspect = vec2(1.0 / uAspect, 1.0) / max(uFovScale, 0.5);
   // Absorptive amber-brown sunglasses filter on world light, then physical spectacle frame/ledge/hand, then intraocular & retinal pathologies
   vec3 sunTint = mix(vec3(1.0), vec3(0.34, 0.27, 0.14), sunFilter);
   linCol = linCol * sunTint * specMult + specAdd;
@@ -586,7 +590,7 @@ vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useN
 
   // 4. Crabb (2013) Glaucoma: organic patchy Bjerrum arcuate + nasal-step perceptual filling-in; 100% = total blindness (NLP)
   if (uGlaucoma > 0.005) {
-    float domSign = mix(1.0, -1.0, step(0.5, uDomIsOS));
+    float domSign = abs(uXrEye) > 0.5 ? uXrEye : mix(1.0, -1.0, step(0.5, uDomIsOS));
     float nasalX = -pFovea.x * domSign;
     float r = length(pFovea);
     float gAng = r > 1e-4 ? atan(pFovea.y, pFovea.x) : 0.0;
@@ -779,9 +783,12 @@ void main() {
   vec2 px = vUv * uResolution;
   float noiseAngle = ign(px) * 6.2831853;
 
-  // Aspect-normalized screen space centered at (0, 0), height = 1.0
-  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-  vec2 pFovea = p - uMlnOffsetUV * vec2(uAspect, 1.0) * 0.45;
+  // Aspect-normalized angular space centered at optical axis (height = 1.0 per 62 deg VFOV; scaled in VR)
+  float isXr = step(0.5, abs(uXrEye));
+  float fovScale = max(uFovScale, 0.5);
+  float invFovScale = 1.0 / fovScale;
+  vec2 p = (vUv - uProjCenter) * vec2(uAspect, 1.0) * fovScale;
+  vec2 pFovea = p - uMlnOffsetUV * vec2(mix(uAspect, 1.0, isXr), 1.0) * 0.45;
   vec2 sampleUv = vUv;
   vec3 col = vec3(0.0);
   float retinalVis = 1.0;
@@ -818,7 +825,8 @@ void main() {
       if (sqNorm > 0.01) {
         float slitOpenN = mix(0.44, 0.14, sqNorm);
         float slitFeatherN = mix(0.08, 0.13, sqNorm);
-        float sqEdgeN = smoothstep(slitOpenN, slitOpenN + slitFeatherN, abs(p.y) + 0.05 * (p.x * p.x));
+        vec2 pLidN = p * invFovScale;
+        float sqEdgeN = smoothstep(slitOpenN, slitOpenN + slitFeatherN, abs(pLidN.y) + 0.05 * (pLidN.x * pLidN.x));
         float sqDarkN = mix(0.45, 0.94, smoothstep(0.25, 1.0, sqNorm));
         col *= (1.0 - sqNorm * 0.14) * (1.0 - sqEdgeN * sqNorm * sqDarkN);
       }
@@ -880,13 +888,25 @@ void main() {
 
   float dL = shapeRound > 0.5 ? sdCircle(pFrame, cL, lensR) : sdRoundedBox(pFrame - cL, boxHalf, boxRad);
   float dR = shapeRound > 0.5 ? sdCircle(pFrame, cR, lensR) : sdRoundedBox(pFrame - cR, boxHalf, boxRad);
+  // In stereo VR, each eye views its own monocular lens centered on its optical axis with bridge on the nasal side
+  vec2 cEye = vec2(0.0, cL.y);
+  float dEye = shapeRound > 0.5 ? sdCircle(pFrame, cEye, lensR) : sdRoundedBox(pFrame - cEye, boxHalf, boxRad);
   // Smooth round-frame nose-bridge arch (avoids sharp heart-cusp & protruding bar)
-  float dLenses = shapeRound > 0.5 ? smin(dL, dR, 0.065) : min(dL, dR);
+  float dLenses2D = shapeRound > 0.5 ? smin(dL, dR, 0.065) : min(dL, dR);
+  float dLenses = mix(dLenses2D, dEye, isXr);
 
   float bridgeY = 0.085;
   float bridgeHalfW = 0.048;
   float bridgeR = 0.007;
-  float dBridge = sdSegment(pFrame, vec2(-bridgeHalfW, bridgeY), vec2(bridgeHalfW, bridgeY)) - bridgeR;
+  float nasalDirXr = -uXrEye;
+  float eyeHalfW = shapeRound > 0.5 ? lensR : boxHalf.x;
+  float dBridge2D = sdSegment(pFrame, vec2(-bridgeHalfW, bridgeY), vec2(bridgeHalfW, bridgeY)) - bridgeR;
+  float dBridgeXr = sdSegment(
+    pFrame,
+    vec2(nasalDirXr * eyeHalfW, bridgeY),
+    vec2(nasalDirXr * (eyeHalfW + bridgeHalfW * 2.0), bridgeY)
+  ) - bridgeR;
+  float dBridge = mix(dBridge2D, dBridgeXr, isXr);
   float rimThickness = shapeWrap > 0.5
     ? 0.028
     : (shapeRound > 0.5
@@ -900,11 +920,11 @@ void main() {
   // Soft out-of-focus frame & lens edge (12 mm from eye -> deeply defocused, never razor-sharp)
   float rimBlur = isAphakic > 0.5 ? 0.022 : 0.011;
   float inLens = glassesOn * (1.0 - smoothstep(-0.009, 0.009, dLenses));
-  // Dominant eye (OD or OS via uDomIsOS) + central binocular overlap vs non-dominant-only lens
+  // Dominant eye (OD or OS via uDomIsOS) + central binocular overlap vs non-dominant-only lens (0 in VR where each eye has its own acuity)
   float inLeftLens = glassesOn * (1.0 - smoothstep(-0.016, 0.016, dL));
   float inRightLens = glassesOn * (1.0 - smoothstep(-0.016, 0.016, dR));
   float inDomLens = mix(inRightLens, inLeftLens, step(0.5, uDomIsOS));
-  float inNonDomOnly = inLens * (1.0 - inDomLens);
+  float inNonDomOnly = mix(inLens * (1.0 - inDomLens), 0.0, isXr);
   // Semi-rimless keeps metallic browline on upper half + lower glass glint; Rimless shows slim bridge + full glass-edge glint
   float upperHalfMask = smoothstep(-0.04, 0.04, pFrame.y);
   float rimMask = glassesOn * (1.0 - smoothstep(-rimBlur, rimBlur, rimBand)) * mix(1.0, upperHalfMask, shapeSemiRim);
@@ -923,7 +943,8 @@ void main() {
   float hasModernBifocal = isModernBifocal * smoothstep(0.15, 0.45, uNearAddD);
   float dSegL = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cL.x + 0.16, -0.20), vec2(0.25, 0.125), 0.09));
   float dSegR = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(cR.x - 0.16, -0.20), vec2(0.25, 0.125), 0.09));
-  float dSeg = min(dSegL, dSegR);
+  float dSegXr = max(pFrame.y - (-0.075), sdRoundedBox(pFrame - vec2(nasalDirXr * 0.05, -0.20), vec2(0.25, 0.125), 0.09));
+  float dSeg = mix(min(dSegL, dSegR), dSegXr, isXr);
   float inModernBifocal = inLens * hasModernBifocal * (1.0 - smoothstep(-0.008, 0.008, dSeg));
   float dSegLine = inLens * hasModernBifocal * (1.0 - smoothstep(0.0, 0.013, abs(dSeg)));
 
@@ -944,7 +965,7 @@ void main() {
   vec2 pOpt = pFrame - vec2(0.0, -0.02);
   float rLen = length(pOpt);
   float r2 = dot(pOpt, pOpt);
-  float rLens = clamp(min(length(pFrame - cL), length(pFrame - cR)) / lensR, 0.0, 1.2);
+  float rLens = clamp(mix(min(length(pFrame - cL), length(pFrame - cR)), length(pFrame - cEye), isXr) / lensR, 0.0, 1.2);
   float periphFactor = isAphakic * smoothstep(0.42, 0.98, rLens);
   float effModernD = inLens * isModernLens * (uEffLensPowerD + uNearAddD * max(isModernNearOpt, palBlend));
   // Prentice's rule (Delta = c * D): off-axis gaze behind high-power spectacle lenses bends rays proportionally
@@ -959,7 +980,7 @@ void main() {
     float pincushion = 1.0 + (0.24 * powerRatio) * r2;
     vec2 pMag = (pOpt / max(0.55, mag * pincushion)) + vec2(0.0, -0.02) - uEyeOffset - vec2(0.0, slideDropY) - prenticeShift;
     pMag += vec2(0.0, -0.022 * addRatio) * isNearBifocalOpt; // Discrete bifocal split-line image jump
-    vec2 uvLens = pMag / vec2(uAspect, 1.0) + 0.5;
+    vec2 uvLens = (pMag * invFovScale) / vec2(uAspect, 1.0) + uProjCenter;
     scotomaBand = glassesOn * (1.0 - inLens) * exp(-max(0.0, dLenses) * 11.0) * plusPowerRatio;
     // Real light outside rim is unwarped; magnification jump between uvLens & vUv naturally forms the roving ring scotoma
     uvOD = mix(vUv, uvLens, inLens);
@@ -977,7 +998,7 @@ void main() {
     pMod += vec2(0.0, -0.018 * clamp(uNearAddD / 2.5, 0.0, 1.5)) * isModernNearOpt;
     // Smooth oblique astigmatic shear swim in lower outer PAL flanks (no artificial ripple)
     pMod += vec2(sign(pFrame.x) * pFrame.y * 0.042, pFrame.x * 0.028) * palSwim;
-    vec2 uvMod = clamp(pMod / vec2(uAspect, 1.0) + 0.5, vec2(0.002), vec2(0.998));
+    vec2 uvMod = clamp((pMod * invFovScale) / vec2(uAspect, 1.0) + uProjCenter, vec2(0.002), vec2(0.998));
     uvOD = mix(vUv, uvMod, inLens);
   }
 
@@ -996,7 +1017,7 @@ void main() {
       radialFov * (0.024 * lobe + 0.012 * wave1 - 0.022 * smoothstep(0.015, 0.16, rFov)) +
       tangFov * (0.014 * wave2)
     ) * amdEnv * uAmd;
-    uvOD = clamp(uvOD + amdWarp / vec2(uAspect, 1.0), vec2(0.002), vec2(0.998));
+    uvOD = clamp(uvOD + (amdWarp * invFovScale) / vec2(uAspect, 1.0), vec2(0.002), vec2(0.998));
   }
   sampleUv = uvOD;
 
@@ -1162,8 +1183,8 @@ void main() {
       }
 
       // Soft out-of-focus peripheral left-hand silhouette holding outer-left temple/rim (keeps right hand & dominant OD clear)
-      if (uGlassesHand > 0.005) {
-        float gripX = max(cL.x - mix(boxHalf.x, lensR, shapeRound) * 0.96, -uAspect * 0.46);
+      if (uGlassesHand > 0.005 && uXrEye < 0.5) {
+        float gripX = isXr > 0.5 ? (-eyeHalfW * 0.96) : max(cL.x - mix(boxHalf.x, lensR, shapeRound) * 0.96, -uAspect * 0.46);
         vec2 reachOff = (1.0 - uGlassesHand) * vec2(-0.18, -0.26);
         vec2 pHand = pFrame - reachOff;
         float dFinger = sdSegment(pHand, vec2(gripX + 0.015, 0.045), vec2(gripX - 0.16, -0.02)) - 0.044;
@@ -1346,6 +1367,11 @@ void main() {
     } else {
       col = colOD;
       retinalVis = retinalVisOD;
+      // Stereo VR cortical suppression on non-dominant strabismic eye during Focus (smooth attenuation without jarring blackout)
+      if (uEyeSuppression > 0.005) {
+        float supLuma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(supLuma) * 0.42, clamp(uEyeSuppression, 0.0, 0.75));
+      }
     }
 
     // Stenopeic squint eyelid narrowing + pinhole light-loss trade-off (~14% display dimming):
@@ -1353,7 +1379,8 @@ void main() {
     if (sq > 0.01) {
       float slitOpen = mix(0.44, 0.14, sq);
       float slitFeather = mix(0.08, 0.13, sq);
-      float lidY = abs(p.y) + 0.05 * (p.x * p.x);
+      vec2 pLid = p * invFovScale;
+      float lidY = abs(pLid.y) + 0.05 * (pLid.x * pLid.x);
       float sqEdge = smoothstep(slitOpen, slitOpen + slitFeather, lidY);
       float sqDark = mix(0.45, 0.94, smoothstep(0.25, 1.0, sq));
       col *= (1.0 - sq * 0.14) * (1.0 - sqEdge * sq * sqDark);
@@ -1364,8 +1391,9 @@ void main() {
       float blinkWave = pow(max(0.0, sin(uTime * 1.15)), 4.0);
       float droopAmt = decomp * (0.14 + 0.09 * blinkWave);
       float droopOpen = 0.50 - droopAmt;
-      float droopLid = smoothstep(droopOpen - 0.09, droopOpen + 0.05, abs(p.y) + 0.04 * (p.x * p.x));
-      float vig = smoothstep(0.36, 0.94, length(p));
+      vec2 pDroop = p * invFovScale;
+      float droopLid = smoothstep(droopOpen - 0.09, droopOpen + 0.05, abs(pDroop.y) + 0.04 * (pDroop.x * pDroop.x));
+      float vig = smoothstep(0.36, 0.94, length(pDroop));
       col *= (1.0 - decomp * vig * 0.24) * (1.0 - droopLid * decomp * 0.72);
     }
   }
@@ -1376,7 +1404,8 @@ void main() {
 
   // Eyelid closure (R): works in both clinical modes and Normal Compare (V)
   if (uEyelidClose > 0.005) {
-    float lidEdge = smoothstep(uEyelidClose * 1.15 - 0.15, uEyelidClose * 1.15 + 0.05, abs(p.y) * 2.0 + 0.06 * (p.x * p.x));
+    vec2 pClose = p * invFovScale;
+    float lidEdge = smoothstep(uEyelidClose * 1.15 - 0.15, uEyelidClose * 1.15 + 0.05, abs(pClose.y) * 2.0 + 0.06 * (pClose.x * pClose.x));
     float closedMask = mix(1.0 - lidEdge, 1.0, smoothstep(0.75, 1.0, uEyelidClose));
     vec3 lidBase = mix(vec3(0.012, 0.006, 0.006), vec3(0.42, 0.165, 0.082), clamp(uEyelidLight, 0.0, 1.0));
     vec3 diffuseGlare = sampleClosedEyelidGlare(vUv, noiseAngle);

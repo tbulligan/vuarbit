@@ -132,6 +132,35 @@ export function detectQuestBrowser(env) {
 }
 
 const QUEST_FLAT_MAX_PIXELS = 1_150_000;
+const REF_TAN_HALF_Y = Math.tan((62 * Math.PI) / 360);
+
+/**
+ * Extract optical-axis UV center and angular FOV scale from a column-major 4x4 perspective projection matrix.
+ * Symmetric 62 deg desktop camera -> { projCenterX: 0.5, projCenterY: 0.5, fovScale: 1.0 }.
+ * Asymmetric VR eye frustum -> exact optical center & angular scale so acuity/scotomas/frames stay degree-accurate.
+ */
+export function computeXrProjectionParams(projElements, refTanHalfY = REF_TAN_HALF_Y) {
+  if (!projElements || projElements.length < 16) {
+    return { projCenterX: 0.5, projCenterY: 0.5, fovScale: 1.0 };
+  }
+  const m5 = Number(projElements[5]);
+  const m8 = Number(projElements[8]);
+  const m9 = Number(projElements[9]);
+  const tanHalfY = Number.isFinite(m5) && m5 > 1e-4 ? 1.0 / m5 : refTanHalfY;
+  const fovScale = clamp(tanHalfY / (Number.isFinite(refTanHalfY) && refTanHalfY > 1e-4 ? refTanHalfY : REF_TAN_HALF_Y), 0.5, 3.0);
+  const projCenterX = Number.isFinite(m8) ? clamp(0.5 - 0.5 * m8, 0.15, 0.85) : 0.5;
+  const projCenterY = Number.isFinite(m9) ? clamp(0.5 - 0.5 * m9, 0.15, 0.85) : 0.5;
+  return { projCenterX, projCenterY, fovScale };
+}
+
+/**
+ * Smooth physiological cortical suppression on the non-dominant strabismic eye in stereo VR when Focusing
+ * (caps at 0.62 to avoid jarring full monocular blackout in headset).
+ */
+export function computeXrEyeSuppression(focusStrength, hasDiplopia, isDominantEye, compareNormal) {
+  if (compareNormal || !hasDiplopia || isDominantEye) return 0;
+  return clamp(Number(focusStrength) || 0, 0, 1) * 0.62;
+}
 
 /**
  * Automatic pixel-ratio cap: crisp 1.75x on desktop/large displays, 1.25x on touch/compact viewports,
