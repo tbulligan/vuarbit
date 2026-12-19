@@ -232,6 +232,7 @@ vec3 sampleOD(
   float depthCocShare,
   float isoBlurUV,
   vec2 slitAspect,
+  float neuralMix,
   float astBlurUV,
   vec2 astDir,
   float hoaStrength,
@@ -262,16 +263,20 @@ vec3 sampleOD(
 
   if (heavyBlurMix < 0.995 && blurDrive > 0.00012) {
     vec3 acc = vec3(0.0);
+    vec3 accSq = vec3(0.0);
     float wSum = 0.0;
     const int MAX_TAPS = 16;
     int tapCount = (fineBlurUV + astBlurUV) > 0.0035 ? 16 : 12;
     float fTaps = float(tapCount);
     float bokehFlat = smoothstep(0.15, 0.40, depthCocShare);
+    float neuralPool = neuralMix * (1.0 - bokehFlat);
+    // Compact oversampled neural Gaussian uses fixed Vogel orientation (eliminates per-pixel IGN sandpaper noise on faces/text/knobs)
+    float diskSeed = mix(angleSeed, 0.0, neuralPool);
     for (int i = 0; i < MAX_TAPS; i++) {
       if (i >= tapCount) break;
       float fi = float(i);
       float r = sqrt((fi + 0.5) / fTaps);
-      float theta = fi * 2.39996323 + angleSeed;
+      float theta = fi * 2.39996323 + diskSeed;
       vec2 disk = vec2(cos(theta), sin(theta)) * r;
       float dAst = dot(disk, astDir);
       float dPerp = dot(disk, perpDir);
@@ -286,10 +291,18 @@ vec3 sampleOD(
         float fgIntrude = smoothstep(0.10, 0.32, centerDepth - tapDepth);
         w *= (1.0 - 0.90 * depthCocShare * fgIntrude);
       }
-      acc += texture2D(tColorOD, tapUv).rgb * w;
+      vec3 tapCol = texture2D(tColorOD, tapUv).rgb;
+      acc += tapCol * w;
+      if (neuralPool > 0.005) {
+        accSq += sqrt(max(tapCol, vec3(0.0))) * w;
+      }
       wSum += w;
     }
     vec3 blurred = wSum > 0.001 ? (acc / wSum) : col;
+    if (neuralPool > 0.005 && wSum > 0.001) {
+      vec3 pMean = accSq / wSum;
+      blurred = mix(blurred, pMean * pMean, neuralPool);
+    }
     col = mix(col, blurred, smoothstep(0.00012, 0.00045, blurDrive));
   }
 
@@ -363,21 +376,29 @@ vec3 sampleOD(
 }
 
 // Uniform Vogel disk for amblyopic non-dominant eye + bilateral HOA glare streaks/halo on bright night lights
-vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, float hoaOS, float iolHaloOS, float veilAmount, float angleSeed) {
+vec3 sampleOS(vec2 baseUv, float isoBlurUV, float neuralMix, float motionSmearUV, vec2 astDirOS, float hoaOS, float iolHaloOS, float veilAmount, float angleSeed) {
   vec2 invAspect = vec2(1.0 / uAspect, 1.0);
   vec3 col = vec3(0.0);
+  float osDiskSeed = mix(angleSeed, 0.0, neuralMix);
   if (uHasNonDomRT > 0.5) {
     float rx = clamp(isoBlurUV, 0.001, 0.036) + motionSmearUV;
     float ry = clamp(isoBlurUV, 0.001, 0.036);
+    vec3 colSq = vec3(0.0);
     const int QTAPS = 4;
     for (int i = 0; i < QTAPS; i++) {
       float fi = float(i);
       float r = sqrt((fi + 0.5) / float(QTAPS));
-      float theta = fi * 2.39996323 + angleSeed;
+      float theta = fi * 2.39996323 + osDiskSeed;
       vec2 off = vec2(cos(theta) * rx, sin(theta) * ry) * r;
-      col += texture2D(tColorNonDom, clamp(baseUv + off * invAspect, vec2(0.003), vec2(0.997))).rgb;
+      vec3 tapCol = texture2D(tColorNonDom, clamp(baseUv + off * invAspect, vec2(0.003), vec2(0.997))).rgb;
+      col += tapCol;
+      if (neuralMix > 0.005) colSq += sqrt(max(tapCol, vec3(0.0)));
     }
     col /= float(QTAPS);
+    if (neuralMix > 0.005) {
+      vec3 pMean = colSq / float(QTAPS);
+      col = mix(col, pMean * pMean, neuralMix);
+    }
   } else {
     float heavyBlurMix = smoothstep(0.0085, 0.022, isoBlurUV);
     float fineBlurUV = min(isoBlurUV, 0.013);
@@ -386,14 +407,21 @@ vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, 
       const int TAPS = 8;
       float rx = fineBlurUV + motionSmearUV;
       float ry = fineBlurUV;
+      vec3 colSq = vec3(0.0);
       for (int i = 0; i < TAPS; i++) {
         float fi = float(i);
         float r = sqrt((fi + 0.5) / float(TAPS));
-        float theta = fi * 2.39996323 + angleSeed;
+        float theta = fi * 2.39996323 + osDiskSeed;
         vec2 off = vec2(cos(theta) * rx, sin(theta) * ry) * r;
-        col += texture2D(tColorOD, clamp(baseUv + off * invAspect, vec2(0.002), vec2(0.998))).rgb;
+        vec3 tapCol = texture2D(tColorOD, clamp(baseUv + off * invAspect, vec2(0.002), vec2(0.998))).rgb;
+        col += tapCol;
+        if (neuralMix > 0.005) colSq += sqrt(max(tapCol, vec3(0.0)));
       }
       col /= float(TAPS);
+      if (neuralMix > 0.005) {
+        vec3 pMean = colSq / float(TAPS);
+        col = mix(col, pMean * pMean, neuralMix);
+      }
     }
     if (heavyBlurMix > 0.005) {
       vec3 heavy = texture2D(tBlurOD, clamp(baseUv, vec2(0.003), vec2(0.997))).rgb;
@@ -441,6 +469,53 @@ vec3 sampleOS(vec2 baseUv, float isoBlurUV, float motionSmearUV, vec2 astDirOS, 
 vec3 sampleBlurEye(vec2 uv, bool useNonDom) {
   vec2 cUv = clamp(uv, vec2(0.003), vec2(0.997));
   return useNonDom ? texture2D(tColorNonDom, cUv).rgb : texture2D(tBlurOD, cUv).rgb;
+}
+
+// Neural / amblyopic low vision helpers (decoupled from optical lens defocus):
+// smoothstep onset below 0.50 acuity (0.0015 UV), peaking across 0.10-0.15 (20/200-20/133)
+float computeNeuralDrive(float acuityBlurUV) {
+  return smoothstep(0.0015, 0.0068, acuityBlurUV);
+}
+
+float neuralPercLuma(float l) {
+  float x = max(0.0, l);
+  return sqrt(x / (1.0 + 0.30 * x));
+}
+
+// Noise-free, halo-free perceptual pooling + Pelli-Robson contrast compression:
+// blends compact oversampled linCol toward smooth separable tBlurOD ONLY where grad(tBlurOD) is small
+// (blocks macro-silhouette halos, zero sandpaper grain, zero discrete-tap pinwheels, dark-scene safe)
+vec3 applyNeuralContrast(vec3 linCol, vec3 areaMean, vec2 baseUv, float neuralDrive) {
+  if (neuralDrive <= 0.005) return linCol;
+  vec2 invAspect = vec2(1.0 / uAspect, 1.0);
+  vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+  vec2 gxStep = vec2(0.012 * invAspect.x, 0.0);
+  vec2 gyStep = vec2(0.0, 0.012);
+  vec3 cPx = sampleBlurEye(baseUv + gxStep, false);
+  vec3 cNx = sampleBlurEye(baseUv - gxStep, false);
+  vec3 cPy = sampleBlurEye(baseUv + gyStep, false);
+  vec3 cNy = sampleBlurEye(baseUv - gyStep, false);
+  float lPx = max(0.0, dot(cPx, lumaW));
+  float lNx = max(0.0, dot(cNx, lumaW));
+  float lPy = max(0.0, dot(cPy, lumaW));
+  float lNy = max(0.0, dot(cNy, lumaW));
+  float lumaGrad = length(vec2(neuralPercLuma(lPx) - neuralPercLuma(lNx), neuralPercLuma(lPy) - neuralPercLuma(lNy)));
+  float chromaGrad = (
+    length(cPx / (lPx + 0.35) - cNx / (lNx + 0.35)) +
+    length(cPy / (lPy + 0.35) - cNy / (lNy + 0.35))
+  ) * 0.25;
+  float flatMacroBg = 1.0 - smoothstep(0.065, 0.18, max(lumaGrad, chromaGrad));
+
+  float linLuma = max(0.0, dot(linCol, lumaW));
+  float meanLuma = max(0.0, dot(areaMean, lumaW));
+  float diff = abs(neuralPercLuma(linLuma) - neuralPercLuma(meanLuma));
+  float fineFlatten = (1.0 - smoothstep(0.08, 0.34, diff)) * 0.64;
+  float mixAmt = flatMacroBg * clamp(fineFlatten + 0.18 * (1.0 - fineFlatten), 0.0, 0.80) * neuralDrive;
+  // Keep dark surfaces (chalkboard/shadows/duochrome) from lifting into detached halo rings near bright arms/lamps while white charts flatten normally
+  float maxLift = mix(1.08, 2.4, smoothstep(0.12, 0.42, linLuma));
+  float safeScale = min(1.0, max(linLuma * maxLift, 0.015) / max(meanLuma, 1e-4));
+  vec3 outSq = mix(sqrt(max(linCol, vec3(0.0))), sqrt(max(areaMean * safeScale, vec3(0.0))), mixAmt);
+  return outSq * outSq;
 }
 
 vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, vec3 specMult, vec3 specAdd, inout float retinalVis) {
@@ -782,7 +857,7 @@ void main() {
       float normDefocusD = max(0.0, abs(vergNorm - clamp(uAccomVerg, 0.0, 7.5)) - normDofTol);
       float normBlurUV = clamp(normDefocusD * 0.0022 * pupilNorm, 0.0, 0.038);
       vec3 linNorm = sampleOD(
-        vUv, depthNorm, 1.0, normBlurUV, slitNorm, 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
+        vUv, depthNorm, 1.0, normBlurUV, slitNorm, 0.0, 0.0, vec2(1.0, 0.0), 0.0, 0.0, 0.0, 0.0, vec2(0.0), 0.0, noiseAngle
       );
       if (sqNorm > 0.25) {
         vec3 lashUpN = texture2D(tBlurOD, clamp(vUv + vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
@@ -1043,10 +1118,15 @@ void main() {
     // Gate scotopic rod vision on surrounding ~1-2 deg area luminance so black letters on a bright backlit chart stay 100% photopic cone-sharp!
     float pixelDarkMask = 1.0 - smoothstep(0.04, 0.28, localLinLuma);
     float scotopicBlur = smoothstep(0.22, 0.03, uAmbientLight) * pixelDarkMask * 0.0022;
-    float baseAcuityBlur = mix(uAcuityBlurDom, uAcuityBlurNonDom, inNonDomOnly) + decomp * 0.0014 * max(eyeIsAphakic, isIol) + scotopicBlur;
+    float neuralAcuityBlur = mix(uAcuityBlurDom, uAcuityBlurNonDom, inNonDomOnly);
+    float neuralDriveOD = computeNeuralDrive(neuralAcuityBlur);
+    float acuityExtraBlur = decomp * 0.0014 * max(eyeIsAphakic, isIol) + scotopicBlur;
+    float acuityFloorAlb = uAlbinism * uAlbinism * 0.0085;
     float amdMacBlur = uAmd > 0.005 ? (1.0 - smoothstep(0.04, 0.16, length(pFovea))) * uAmd * 0.0052 : 0.0;
-    baseAcuityBlur = max(baseAcuityBlur, uAlbinism * uAlbinism * 0.0085);
-    baseAcuityBlur += amdMacBlur + uCataract * 0.0095;
+    float rawBaseAcuity = max(neuralAcuityBlur + acuityExtraBlur, acuityFloorAlb) + amdMacBlur + uCataract * 0.0095;
+    // Keep full-res neural Gaussian compact & oversampled (~35% less radius: 0.0052 UV at 20/200) so edges stay noise-free
+    float neuralGaussBlur = neuralAcuityBlur * mix(1.0, 0.65, neuralDriveOD);
+    float baseAcuityBlur = max(neuralGaussBlur + acuityExtraBlur, acuityFloorAlb) + amdMacBlur + uCataract * 0.0095;
     // Keep optical defocus separate from baseAcuityBlur so healthy DoF bokeh never triggers lowAcuityDrop contrast washout
     float opticalDefocusBlur = refBlur + residualAstigD * (0.00035 + 0.00045 * (1.0 - conoidAniso)) * pupilScale + palSwim * 0.0052;
     float periphBlur = isAphakic * inLens * periphFactor * periphFactor * 0.0055 * absPowerRatio;
@@ -1159,9 +1239,11 @@ void main() {
     }
 
     float retinalVisOD = 1.0;
+    float neuralContrastOD = neuralDriveOD * inCorrection * (1.0 - smoothstep(0.20, 0.55, depthCocShare));
     vec3 linOD = sampleOD(
-      uvOD, depthOD, depthCocShare, isoBlurOD, slitAspect, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
+      uvOD, depthOD, depthCocShare, isoBlurOD, slitAspect, neuralDriveOD * inCorrection, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
     );
+    linOD = applyNeuralContrast(linOD, areaOdLin, uvOD, neuralContrastOD);
     // Faint vertical eyelash diffraction rays on HDR highlights under heavy squint (pinhole dimming applied post-rivalry so odStim stays exact)
     if (sq > 0.25) {
       vec3 lashUp = texture2D(tBlurOD, clamp(uvOD + vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
@@ -1187,7 +1269,7 @@ void main() {
     // Low-acuity contrast compression (pivot anchored to local brightness so dark scenes never brighten!) + luminance-gated scotopic rod shift
     float colLuma = dot(colOD, vec3(0.299, 0.587, 0.114));
     float nonBlack = smoothstep(0.004, 0.06, colLuma);
-    float lowAcuityDrop = smoothstep(0.004, 0.018, baseAcuityBlur) * 0.16 * nonBlack;
+    float lowAcuityDrop = smoothstep(0.004, 0.018, rawBaseAcuity) * 0.16 * nonBlack;
     float scotopic = smoothstep(0.20, 0.03, uAmbientLight) * pixelDarkMask * nonBlack * (1.0 - achromMix);
     float pivot = min(0.5, colLuma * 0.95);
     colOD = mix(colOD, mix(vec3(0.42), colOD, 0.93), inNonDomOnly * nonBlack);
@@ -1227,7 +1309,9 @@ void main() {
       float osCylBlur = (1.0 - eyeIsAphakic) * uOsResidualCylD * 0.0012 * pupilScale;
       // Binocular diplopia: crisp distinct fake image in dominant lens; true VOS 0.15 blur in left-only lens or monocular OS fallback
       float binocOsBlur = mix(uAcuityBlurDom * 1.4, uAcuityBlurDom * 2.0, focusClamped);
-      float nonDomBlur = max(0.00035, mix(binocOsBlur, uAcuityBlurNonDom, max(domBlocked, inNonDomOnly))) + uCataract * 0.0095 + uAlbinism * uAlbinism * 0.0065 + osRefBlur + osCylBlur;
+      float osNeuralRaw = mix(binocOsBlur, uAcuityBlurNonDom, max(domBlocked, inNonDomOnly));
+      float osNeuralDrive = computeNeuralDrive(osNeuralRaw);
+      float nonDomBlur = max(0.00035, osNeuralRaw * mix(1.0, 0.65, osNeuralDrive)) + uCataract * 0.0095 + uAlbinism * uAlbinism * 0.0065 + osRefBlur + osCylBlur;
       float isoBlurOS = mix(aphakicBlur, nonDomBlur + clamp(cocOS * 0.0072 * absPowerRatio, 0.0, 0.028), inCorrection);
       // In binocular view, fake non-dominant ghost must never render sharper than dominant eye's own optical blur
       isoBlurOS = max(isoBlurOS, (isoBlurOD + astBlurOD * 0.55) * (1.0 - domBlocked));
@@ -1235,7 +1319,10 @@ void main() {
       float hoaOS = max(hoaOD, clamp(uOsResidualCylD * 0.24, 0.0, 0.85) * pupilHoaBoost) * mix(0.98, 0.80, focusClamped);
       float iolHaloOS = iolHaloOD * mix(0.90, 0.72, focusClamped);
       float retinalVisOS = 1.0;
-      vec3 linOS = sampleOS(uvOS, isoBlurOS, uMlnVelUV, astDirOS, hoaOS, iolHaloOS, veil, noiseAngle + 1.57);
+      vec3 osAreaLin = sampleBlurEye(uvOS, uHasNonDomRT > 0.5);
+      vec3 linOS = sampleOS(uvOS, isoBlurOS, osNeuralDrive * inCorrection, uMlnVelUV, astDirOS, hoaOS, iolHaloOS, veil, noiseAngle + 1.57);
+      // Skip applyNeuralContrast when uHasNonDomRT=1 because tColorNonDom is unblurred quarter-res (not Gaussian tBlurOD)
+      linOS = applyNeuralContrast(linOS, osAreaLin, uvOS, osNeuralDrive * inCorrection * (1.0 - uHasNonDomRT));
       linOS = applyLinearPathologies(linOS, uvOS, p, pFovea, uHasNonDomRT > 0.5, sunFilter, specMult, specAdd, retinalVisOS);
       linOS *= (1.0 - mesopicPath * 0.48);
       if (uDazzle > 0.005) {
@@ -1262,7 +1349,7 @@ void main() {
       // - OS foreground/contours against blank OD surround read as a clear shifted image when Relaxed, suppressed when Focused
       // - Overlapping conflicting contours show binocular rivalry/confusion instead of an artificially crisp core
       vec3 odAreaDisp = linearToDisplay(areaOdLin);
-      vec3 osAreaDisp = linearToDisplay(sampleBlurEye(uvOS, uHasNonDomRT > 0.5));
+      vec3 osAreaDisp = linearToDisplay(osAreaLin);
       float odStim = length(colOD - odAreaDisp);
       float osStim = length(colOS - osAreaDisp);
 
