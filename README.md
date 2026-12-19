@@ -24,8 +24,8 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
   - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus, photophobia glare, and wrap-around tinted Rx sunglasses), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
 - **Refraction & Unified Lens Engine**:
   - `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`, `Deuteranopia`, `Achromatopsia`, and `Low Vision (20/200)` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
-- **Audio, Mobile & Localization**:
-  - Web Audio API dual-tone tinnitus synthesizer (`E7` / `C9`) plus procedural paper-flip and CRT-switch foley, touch-device Mobile Observer Mode (touch-drag look + compact action bar), and live `EN` / `IT` / `NL` UI localization.
+- **Audio, Mobile, WebXR & Localization**:
+  - Web Audio API dual-tone tinnitus synthesizer (`E7` / `C9`) plus procedural paper-flip and CRT-switch foley, touch-device Mobile Observer Mode (touch-drag look + compact action bar), **WebXR (`immersive-vr`) dual-eye stereo VR** (independent OD/OS optics, physical non-dominant strabismus + Focus suppression, conjugate nystagmus, Quest Touch controllers), and live `EN` / `IT` / `NL` UI localization.
 
 ## Controls
 
@@ -53,6 +53,20 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | `H` | Toggle bottom-left Help keymap legend |
 | `F11` | Toggle browser fullscreen |
 
+### WebXR (Meta Quest 3S / Touch Controllers)
+
+| Input | Action |
+| --- | --- |
+| **Enter VR** (top-right pill) | Start `immersive-vr` stereo session (shown only on WebXR-capable browsers) |
+| **Left Stick** | Walk (standing), pan desk (seated), or move held object |
+| **Right Stick** | `30°` snap-turn (X) · lean / held distance (Y) |
+| **Right Trigger** / **Left Trigger** | Grab / flip comic or manual / cycle CRT mode · drop held object |
+| **Right Grip** (hold) / **Left Grip** | Slit squint (`C`) · toggle `Focus` (`F`) |
+| **A** / **B** | Toggle or cycle glasses (`Z`) · toggle Normal Vision compare (`V`) |
+| **X** / **Y** | Cycle Time of Day (`T`) · toggle Rest / closed eyelids (`R`) |
+| **Left Stick Click** / **Right Stick Click** | Toggle Lights (`L`) · toggle Sit / Stand (`X`) |
+| **Meta / Oculus button** | Exit VR back to 2D Settings drawer |
+
 ## Setup & Running (micromamba + Vite)
 
 ```bash
@@ -61,7 +75,13 @@ micromamba run -n vuarbit npm install
 micromamba run -n vuarbit npm run dev
 ```
 
-To test from a phone on your local Wi-Fi (keeps default `127.0.0.1` loopback config intact; serves both desktop `localhost:5173` and phone `<lan-ip>:5173`):
+To test WebXR on a Meta Quest over local Wi-Fi (generates a gitignored self-signed cert in `.certs/` so Quest Browser exposes `navigator.xr`; accept the warning once):
+
+```bash
+micromamba run -n vuarbit npm run dev:xr
+```
+
+To test 2D flat mode from a phone on your local Wi-Fi (keeps default `127.0.0.1` loopback config intact; serves both desktop `localhost:5173` and phone `<lan-ip>:5173`):
 
 ```bash
 micromamba run -n vuarbit npm run dev -- --host --port 5173

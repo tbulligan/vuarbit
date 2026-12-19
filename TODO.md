@@ -60,8 +60,10 @@
 - [x] WebXR / stereo VR headset dual-eye rendering mode (true independent OD/OS optics, angular frustum calibration, monocular spectacle frames, physical non-dominant strabismus + Focus suppression, full conjugate nystagmus, Quest Touch controllers, and zero-dependency `dev:xr` HTTPS workflow).
 
 ### P11 — VR Comfort Polish & Next-Gen Clinical Realism
+- [ ] **Pause Quest 2D canvas behind welcome card**: stop continuous WebGL rendering on Quest Browser 2D flat panel until the user enters VR or interacts (enlarging the Quest 2D window causes single-frame Adreno 740 >11 ms stalls that shake Passthrough/Loft/Focus Mode even at 45 FPS half-rate `rAF`).
+- [ ] **Car Passenger shadow jank**: fix janky/aliasing shadows on cars and trees in `Car Passenger` (does not occur in `Bus Stop`).
 - [ ] **6-DoF VR clipping guard & seated clearance**: detect when the user's physical head enters desks, car seatbacks/headrests, or walls and apply a gentle VR comfort fade-to-black + tuned seated clearance across all 5 scenes.
-- [ ] **In-VR 3D quick-settings panel (v2)**: compact diegetic floating/wrist panel to switch Preset, Scene, Time of Day, and Lights without exiting VR (currently Left Menu exits VR cleanly back to 2D Settings drawer).
+- [ ] **In-VR 3D quick-settings panel (v2)**: compact diegetic floating/wrist panel to switch Preset, Scene, Time of Day, and Lights without exiting VR (bind to a WebXR-exposed chord/long-press since Quest Left Menu is not exposed; currently exiting VR opens the 2D Settings drawer).
 - [ ] **Neural / amblyopic Low Vision (`20/200` & `VOS`) overhaul**: decouple **neural resolution & crowding loss ("seeing less" / inability to resolve detail)** from **optical refractive blur** — model spatial crowding, high-frequency detail suppression, and contrast sensitivity drop instead of heavy Gaussian/CoC bokeh.
 - [ ] **Per-eye asymmetric clinical conditions (OD / OS independent)**: optional unlink of OD & OS pathologies (e.g., asymmetric glaucoma, unilateral Wet AMD, unilateral cataract, monovision/anisometropia) to leverage true stereoscopic VR headsets.
 - [ ] **VR interaction polish**: subtle right-controller laser/aim indicator and hand-anchored held-object inspection.
