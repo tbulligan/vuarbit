@@ -1509,9 +1509,11 @@ assert.equal(
       xrSrc.includes("addEventListener?.('sessionend', onSessionEnd)") &&
       xrSrc.includes('acquiredSession.end()') &&
       xrSrc.includes('prevHmdYaw += snap.deltaYaw') &&
+      xrSrc.includes('state.lightsOn = state.lightsOn === false') &&
+      xrSrc.includes('hmdZeroOffset') &&
       xrSrc.includes('setFoveation') &&
       xrSrc.includes('setFramebufferScaleFactor'),
-    'xr.js must probe immersive-vr, use isolated rigCamera, hook renderer.xr sessionend, clean up failed sessions, filter snap-turn gaze velocity, and enable foveation + framebuffer scale'
+    'xr.js must probe immersive-vr, use isolated rigCamera, hook renderer.xr sessionend, clean up failed sessions, filter snap-turn gaze velocity, bind Left Stick Click to Lights, zero HMD offset on entry, and enable foveation + framebuffer scale'
   );
   assert.ok(
     opticsSrc.includes('function renderXr(dt, state)') &&
@@ -1521,8 +1523,9 @@ assert.equal(
   );
   assert.ok(
     mainSrcXr.includes('renderer.setAnimationLoop(frame)') &&
-      mainSrcXr.includes('optics.renderXr(dt, state)'),
-    'main.js must drive frame loop via renderer.setAnimationLoop and dispatch renderXr when presenting'
+      mainSrcXr.includes('optics.renderXr(dt, state)') &&
+      mainSrcXr.includes('questFlatSkip'),
+    'main.js must drive frame loop via renderer.setAnimationLoop, dispatch renderXr when presenting, and throttle Quest 2D flat-panel rAF'
   );
   for (const lang of LANGUAGES) {
     assert.ok(TRANSLATIONS[lang]['hud.vr.enter'], `${lang} must define hud.vr.enter`);

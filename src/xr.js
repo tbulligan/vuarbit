@@ -70,12 +70,19 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     b: false,
     x: false,
     y: false,
-    stick: false,
+    lStick: false,
+    rStick: false,
   };
 
   let hasPrevHmd = false;
   let prevHmdYaw = 0;
   let prevHmdPitch = 0;
+  let needsHmdZero = false;
+  const hmdZeroOffset = new THREE.Vector3();
+  const hmdLocalPos = new THREE.Vector3();
+  const hmdLocalQuat = new THREE.Quaternion();
+  const hmdLocalScale = new THREE.Vector3();
+  const zeroRotated = new THREE.Vector3();
 
   const hmdEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const hmdForward = new THREE.Vector3();
@@ -113,6 +120,8 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     const pose = state.mode === 'seated' ? activeSceneApi.seatPose : activeSceneApi.standPose;
     rigYaw = pose?.yaw || 0;
     hasPrevHmd = false;
+    needsHmdZero = true;
+    hmdZeroOffset.set(0, 0, 0);
     updateRigTransform(0);
   }
 
@@ -165,6 +174,17 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
         standEyeY + groundDeltaY - dropLean,
         standPos.z - Math.cos(rigYaw) * fwdLean
       );
+    }
+    // Subtract initial HMD local offset rotated into rig yaw so eyes spawn dead-center on seatPose/standPose
+    if (hmdZeroOffset.lengthSq() > 1e-8) {
+      const c = Math.cos(rigYaw);
+      const s = Math.sin(rigYaw);
+      zeroRotated.set(
+        hmdZeroOffset.x * c + hmdZeroOffset.z * s,
+        hmdZeroOffset.y,
+        -hmdZeroOffset.x * s + hmdZeroOffset.z * c
+      );
+      xrRig.position.sub(zeroRotated);
     }
     xrRig.updateMatrixWorld(true);
   }
@@ -265,7 +285,8 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     const bBtn = isBtnPressed(rightGp, 5);
     const xBtn = isBtnPressed(leftGp, 4);
     const yBtn = isBtnPressed(leftGp, 5);
-    const stickBtn = isBtnPressed(leftGp, 3) || isBtnPressed(rightGp, 3);
+    const lStickBtn = isBtnPressed(leftGp, 3);
+    const rStickBtn = isBtnPressed(rightGp, 3);
 
     // Continuous squint on Right Grip hold
     state.squinting = !state.eyesClosed && rGrip;
@@ -291,7 +312,10 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     if (lGrip && !prevBtns.lGrip && !state.eyesClosed) {
       state.focusing = !state.focusing;
     }
-    if (stickBtn && !prevBtns.stick && activeSceneApi.canStand !== false) {
+    if (lStickBtn && !prevBtns.lStick) {
+      state.lightsOn = state.lightsOn === false;
+    }
+    if (rStickBtn && !prevBtns.rStick && activeSceneApi.canStand !== false) {
       controls.toggleSeatMode();
       syncRigFromScene(true);
     }
@@ -319,7 +343,8 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     prevBtns.b = bBtn;
     prevBtns.x = xBtn;
     prevBtns.y = yBtn;
-    prevBtns.stick = stickBtn;
+    prevBtns.lStick = lStickBtn;
+    prevBtns.rStick = rStickBtn;
 
     // Right thumbstick: 30 deg comfort snap-turn (X) + lean / held Z distance (Y)
     const rStick = readStickAxes(rightGp);
@@ -400,9 +425,16 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     rigCamera.near = headCamera.near;
     rigCamera.far = headCamera.far;
 
-    // 1. Update rig from previous pose, sync XR stereo cameras, then poll controllers with current HMD direction
+    // 1. Update rig from previous pose, sync XR stereo cameras, capture initial HMD zero-offset if needed
     updateRigTransform(step);
     renderer.xr.updateCamera(rigCamera);
+    if (needsHmdZero) {
+      rigCamera.matrix.decompose(hmdLocalPos, hmdLocalQuat, hmdLocalScale);
+      hmdZeroOffset.copy(hmdLocalPos);
+      needsHmdZero = false;
+      updateRigTransform(step);
+      renderer.xr.updateCamera(rigCamera);
+    }
     const xrCam = renderer.xr.getCamera();
     xrCam.matrixWorld.decompose(headCamera.position, headCamera.quaternion, headCamera.scale);
     headCamera.updateMatrixWorld(true);

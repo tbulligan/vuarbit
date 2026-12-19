@@ -54,7 +54,14 @@
 
 ## Next Up
 
-### P10 — Polish & Future Platforms
+### P10 — Polish & WebXR Dual-Eye Stereo VR (v1)
 - [x] Mobile touch UX: tap-to-grab, direct drag/pinch/rotate inspection, comic tap-flip, 2-finger pinch-to-lean, contextual `Grab`/`Posa` & `Rest` bar actions, outside-tap Settings dismiss, auto-fullscreen + toggle, portrait rotate guard, and zero passive glasses slip on touch.
 - [x] Shareable preset & custom URLs (`?preset=<id>`, `scene`, `tod`, `lights`, `glasses`/`slot`) + Open Graph / Twitter Card metadata & `1200×630` preview.
-- [ ] WebXR / stereo VR headset dual-eye rendering mode.
+- [x] WebXR / stereo VR headset dual-eye rendering mode (true independent OD/OS optics, angular frustum calibration, monocular spectacle frames, physical non-dominant strabismus + Focus suppression, full conjugate nystagmus, Quest Touch controllers, and zero-dependency `dev:xr` HTTPS workflow).
+
+### P11 — VR Comfort Polish & Next-Gen Clinical Realism
+- [ ] **6-DoF VR clipping guard & seated clearance**: detect when the user's physical head enters desks, car seatbacks/headrests, or walls and apply a gentle VR comfort fade-to-black + tuned seated clearance across all 5 scenes.
+- [ ] **In-VR 3D quick-settings panel (v2)**: compact diegetic floating/wrist panel to switch Preset, Scene, Time of Day, and Lights without exiting VR (currently Left Menu exits VR cleanly back to 2D Settings drawer).
+- [ ] **Neural / amblyopic Low Vision (`20/200` & `VOS`) overhaul**: decouple **neural resolution & crowding loss ("seeing less" / inability to resolve detail)** from **optical refractive blur** — model spatial crowding, high-frequency detail suppression, and contrast sensitivity drop instead of heavy Gaussian/CoC bokeh.
+- [ ] **Per-eye asymmetric clinical conditions (OD / OS independent)**: optional unlink of OD & OS pathologies (e.g., asymmetric glaucoma, unilateral Wet AMD, unilateral cataract, monovision/anisometropia) to leverage true stereoscopic VR headsets.
+- [ ] **VR interaction polish**: subtle right-controller laser/aim indicator and hand-anchored held-object inspection.

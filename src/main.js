@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   computeAutoDprCap,
   createSimState,
+  detectQuestBrowser,
   normalizeLanguage,
   t,
   toggleCompareNormal,
@@ -553,14 +554,16 @@ async function init() {
   window.addEventListener('resize', onResize);
 
   let lastTime = performance.now();
+  const isQuestBrowser = detectQuestBrowser();
+  let questFlatSkip = false;
 
   function frame(now, xrFrame) {
     if (disposed) return;
-    const tNow = Number.isFinite(now) ? now : performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
-    lastTime = tNow;
-
     if (xr?.isPresenting()) {
+      questFlatSkip = false;
+      const tNow = Number.isFinite(now) ? now : performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
+      lastTime = tNow;
       xr.update(dt, xrFrame, optics.odCamera);
       sceneApi.updateScene(dt, state, optics.odCamera);
       updateSimState(state, dt);
@@ -568,6 +571,17 @@ async function init() {
       audio.update(state);
       return;
     }
+
+    // Quest 2D flat-panel browser shares 90 Hz GPU budget with Horizon OS Loft & Passthrough:
+    // skip alternate rAF ticks (~45 FPS) so enlarging the browser window never shakes passthrough/Loft.
+    if (isQuestBrowser) {
+      questFlatSkip = !questFlatSkip;
+      if (questFlatSkip) return;
+    }
+
+    const tNow = Number.isFinite(now) ? now : performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
+    lastTime = tNow;
 
     controls.update(dt, optics.odCamera);
     sceneApi.updateScene(dt, state, optics.odCamera);
