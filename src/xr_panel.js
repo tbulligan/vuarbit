@@ -8,7 +8,7 @@ import {
   getUnilateralEyeMode,
   resolveIolGlassesOptics,
 } from './personas.js';
-import { normalizeLanguage, t } from './i18n.js';
+import { LANGUAGES, normalizeLanguage, t } from './i18n.js';
 
 const PANEL_W_M = 0.66;
 const PANEL_H_M = 0.54;
@@ -43,11 +43,21 @@ export const VR_HELP_BUTTONS = Object.freeze([
   Object.freeze({ id: 'close', x: 0.52, y: 0.805, w: 0.43, h: 0.092 }),
 ]);
 
+// Top-right header language pills shared by both 'main' and 'help' views
+export const VR_LANG_BUTTONS = Object.freeze(
+  LANGUAGES.map((lang, idx) => {
+    const w = 0.084;
+    const gap = 0.012;
+    const totalW = LANGUAGES.length * w + (LANGUAGES.length - 1) * gap;
+    const x = 0.95 - totalW + idx * (w + gap);
+    return Object.freeze({ id: `lang_${lang}`, lang, x, y: 0.030, w, h: 0.064 });
+  })
+);
+
 const LEFT_HELP_KEYS = Object.freeze([
   'vr.help.lStick',
   'vr.help.lStickClick',
   'vr.help.lGrip',
-  'vr.help.lChord',
   'vr.help.lTrig',
   'vr.help.xBtn',
   'vr.help.yBtn',
@@ -70,6 +80,12 @@ export function hitTestVrPanelUv(u, v, view = 'main') {
   if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
   const x = u;
   const y = 1.0 - v;
+  for (let i = 0; i < VR_LANG_BUTTONS.length; i += 1) {
+    const b = VR_LANG_BUTTONS[i];
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      return b.id;
+    }
+  }
   const list = view === 'help' ? VR_HELP_BUTTONS : VR_PANEL_BUTTONS;
   for (let i = 0; i < list.length; i += 1) {
     const b = list[i];
@@ -198,7 +214,7 @@ export function createXrQuickPanel(callbacks = {}) {
     ctx.fillText(label, x + w * 0.5, y + h * 0.52, w - 18);
   }
 
-  function drawBackdrop(titleText) {
+  function drawBackdrop(titleText, lang) {
     ctx.clearRect(0, 0, TEX_W, TEX_H);
     drawRoundedRect(ctx, 8, 8, TEX_W - 16, TEX_H - 16, 28);
     ctx.fillStyle = 'rgba(13, 19, 28, 0.96)';
@@ -211,15 +227,44 @@ export function createXrQuickPanel(callbacks = {}) {
     ctx.font = '700 34px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(titleText, 52, 54);
+    ctx.fillText(titleText, 52, 54, 610);
+
+    for (let i = 0; i < VR_LANG_BUTTONS.length; i += 1) {
+      const b = VR_LANG_BUTTONS[i];
+      drawButton(b, b.lang.toUpperCase(), {
+        active: lang === b.lang,
+        hovered: hoveredId === b.id,
+      });
+    }
+  }
+
+  function drawFooterHint(lang) {
+    ctx.fillStyle = '#f5d38c';
+    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t(lang, 'vr.panel.hint'), TEX_W * 0.5, 0.946 * TEX_H, TEX_W - 80);
   }
 
   function redrawHelp(lang) {
-    drawBackdrop(t(lang, 'vr.help.title'));
+    drawBackdrop(t(lang, 'vr.help.title'), lang);
+
+    // Prominent gold callout banner for the Menu chord (central to switching presets/scenes in VR)
+    drawRoundedRect(ctx, 52, 90, TEX_W - 104, 64, 16);
+    ctx.fillStyle = 'rgba(245, 211, 140, 0.16)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(245, 211, 140, 0.78)';
+    ctx.stroke();
+    ctx.fillStyle = '#ffe4a3';
+    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t(lang, 'vr.help.lChord'), TEX_W * 0.5, 123, TEX_W - 140);
 
     const colW = 442;
-    const colY = 104;
-    const colH = 540;
+    const colY = 170;
+    const colH = 484;
     const cols = [
       { x: 52, title: t(lang, 'vr.help.left'), keys: LEFT_HELP_KEYS },
       { x: 530, title: t(lang, 'vr.help.right'), keys: RIGHT_HELP_KEYS },
@@ -234,19 +279,19 @@ export function createXrQuickPanel(callbacks = {}) {
       ctx.stroke();
 
       ctx.fillStyle = '#8ec4ff';
-      ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+      ctx.font = '700 25px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(col.title, col.x + 24, colY + 40, colW - 48);
+      ctx.fillText(col.title, col.x + 24, colY + 34, colW - 48);
 
       ctx.fillStyle = '#edf4fc';
-      ctx.font = '500 23px system-ui, -apple-system, sans-serif';
+      ctx.font = '500 22px system-ui, -apple-system, sans-serif';
       for (let r = 0; r < col.keys.length; r += 1) {
-        ctx.fillText(t(lang, col.keys[r]), col.x + 24, colY + 98 + r * 64, colW - 44);
+        ctx.fillText(t(lang, col.keys[r]), col.x + 24, colY + 86 + r * 58, colW - 44);
       }
     }
 
-    drawButton(VR_HELP_BUTTONS[0], t(lang, 'vr.panel.back'), {
+    drawButton(VR_HELP_BUTTONS[0], t(lang, 'settings.title'), {
       active: true,
       hovered: hoveredId === 'help_back',
     });
@@ -254,11 +299,7 @@ export function createXrQuickPanel(callbacks = {}) {
       hovered: hoveredId === 'close',
     });
 
-    ctx.fillStyle = '#97afc9';
-    ctx.font = '500 21px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(t(lang, 'vr.panel.hint'), TEX_W * 0.5, 0.946 * TEX_H, TEX_W - 80);
+    drawFooterHint(lang);
 
     tex.needsUpdate = true;
   }
@@ -275,7 +316,7 @@ export function createXrQuickPanel(callbacks = {}) {
     const compareOn = Boolean(state.compareNormal);
     const disabled = getDisabledMap(state);
 
-    drawBackdrop(t(lang, 'vr.panel.title'));
+    drawBackdrop(t(lang, 'vr.panel.title'), lang);
 
     // Row labels
     ctx.fillStyle = '#a4bbd6';
@@ -373,11 +414,7 @@ export function createXrQuickPanel(callbacks = {}) {
       });
     }
 
-    ctx.fillStyle = '#97afc9';
-    ctx.font = '500 21px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(t(lang, 'vr.panel.hint'), TEX_W * 0.5, 0.946 * TEX_H, TEX_W - 80);
+    drawFooterHint(lang);
 
     tex.needsUpdate = true;
   }
@@ -408,9 +445,9 @@ export function createXrQuickPanel(callbacks = {}) {
     mesh.updateMatrixWorld(true);
   }
 
-  function openPanel(headCamera, state) {
+  function openPanel(headCamera, state, initialView = 'main') {
     open = true;
-    view = 'main';
+    view = initialView === 'help' ? 'help' : 'main';
     hoveredId = null;
     mesh.visible = true;
     placeInFrontOf(headCamera);
@@ -432,6 +469,16 @@ export function createXrQuickPanel(callbacks = {}) {
 
   function triggerHovered(state) {
     if (!open || !hoveredId) return false;
+    if (hoveredId.startsWith('lang_')) {
+      const nextLang = normalizeLanguage(hoveredId.slice(5));
+      if (callbacks.onLanguageChange) {
+        callbacks.onLanguageChange(nextLang);
+      } else if (state) {
+        state.language = nextLang;
+      }
+      lastSig = null;
+      return true;
+    }
     if (view === 'help') {
       if (hoveredId === 'help_back') {
         view = 'main';

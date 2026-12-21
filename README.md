@@ -60,7 +60,7 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | --- | --- |
 | **Enter VR** (top-right pill) | Start `immersive-vr` stereo session (shown only on WebXR-capable browsers) |
 | **Left Stick** | Walk (standing), pan desk (seated), or move held object |
-| **Right Stick** | `30°` snap-turn (X) · lean / held distance (Y) |
+| **Right Stick** | `30°` snap-turn / rotate held object (X) · lean / held distance (Y) |
 | **Right Trigger** / **Left Trigger** | Grab / flip comic or manual / cycle CRT mode / select VR panel button · put back held object |
 | **Right Grip** (hold) / **Left Grip** | Slit squint (`C`) · toggle `Focus` (`F`) |
 | **Left Grip + X** | Toggle floating 3D quick-settings panel (Preset, Severity, Scene, Both/OD/OS Eyes, Daylight, Lights, Glasses, Compare, Controls, Exit VR) |

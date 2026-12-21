@@ -71,7 +71,7 @@ import {
   updateSimState,
 } from '../src/state.js';
 import { computeTinnitusGain } from '../src/audio.js';
-import { VR_HELP_BUTTONS, VR_PANEL_BUTTONS, hitTestVrPanelUv } from '../src/xr_panel.js';
+import { VR_HELP_BUTTONS, VR_LANG_BUTTONS, VR_PANEL_BUTTONS, hitTestVrPanelUv } from '../src/xr_panel.js';
 import {
   AMSLER_SPEC,
   ETDRS_ROWS,
@@ -1917,6 +1917,13 @@ assert.equal(
     const cx = btn.x + btn.w * 0.5;
     const cy = 1.0 - (btn.y + btn.h * 0.5);
     assert.equal(hitTestVrPanelUv(cx, cy, 'help'), btn.id, `hitTestVrPanelUv(help) must resolve ${btn.id} at center`);
+  }
+  assert.equal(VR_LANG_BUTTONS.length, LANGUAGES.length, 'VR_LANG_BUTTONS must expose one pill per language');
+  for (const btn of VR_LANG_BUTTONS) {
+    const cx = btn.x + btn.w * 0.5;
+    const cy = 1.0 - (btn.y + btn.h * 0.5);
+    assert.equal(hitTestVrPanelUv(cx, cy, 'main'), btn.id, `hitTestVrPanelUv(main) must resolve ${btn.id}`);
+    assert.equal(hitTestVrPanelUv(cx, cy, 'help'), btn.id, `hitTestVrPanelUv(help) must resolve ${btn.id}`);
   }
   assert.equal(hitTestVrPanelUv(0.01, 0.99, 'main'), null, 'corner margin must return null');
   assert.equal(hitTestVrPanelUv(NaN, 0.5, 'main'), null, 'non-finite UV must return null');
@@ -3979,6 +3986,205 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
   stepPedestrian(pedClear, 0.1, greenSig, null, [pedClear, pedIdle]);
   assert.equal(pedClear.walking, true, 'pedestrian in clear walkway lane must walk smoothly past shelter commuter');
   assert.ok(pedClear.z > 1.05, 'clear pedestrian must advance along Z');
+}
+
+// First-entry VR Controls panel auto-open & quick-panel view transitions
+{
+  const THREE = await import('three');
+  const prevDocument = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const noop = () => {};
+  const drawnTexts = [];
+  const fakeCtx = new Proxy(
+    { fillText: (text) => drawnTexts.push(String(text)) },
+    { get: (tObj, k) => (k in tObj ? tObj[k] : noop) }
+  );
+  globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => fakeCtx }) };
+  let sessionEndListener = null;
+  const makeFakeSession = () => ({
+    inputSources: [],
+    async end() {
+      sessionEndListener?.();
+    },
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      xr: {
+        isSessionSupported: async () => true,
+        requestSession: async () => makeFakeSession(),
+      },
+    },
+  });
+  try {
+    const { createXrQuickPanel } = await import('../src/xr_panel.js');
+    const { createXrManager } = await import('../src/xr.js');
+    const st = createSimState();
+    const headCam = new THREE.PerspectiveCamera(62, 1, 0.02, 30);
+    headCam.position.set(0, 1.35, 0);
+    headCam.updateMatrixWorld(true);
+
+    // 1. createXrQuickPanel initialView='help' opens directly in help view, supports header lang switch, then switches to main
+    let langPicked = null;
+    const panel = createXrQuickPanel({
+      onLanguageChange(next) {
+        langPicked = next;
+        st.language = next;
+      },
+    });
+    panel.open(headCam, st, 'help');
+    assert.equal(panel.isOpen(), true, 'panel.open(..., "help") must open panel');
+    const itBtn = VR_LANG_BUTTONS.find((b) => b.lang === 'it');
+    assert.equal(
+      panel.setHoverUv({ x: itBtn.x + itBtn.w * 0.5, y: 1 - (itBtn.y + itBtn.h * 0.5) }),
+      'lang_it',
+      'help view header must hit-test lang_it pill'
+    );
+    assert.equal(panel.triggerHovered(st), true, 'triggering lang_it in help view must invoke onLanguageChange');
+    assert.equal(langPicked, 'it', 'VR language pill must switch language to it');
+    st.language = 'en';
+    const backBtn = VR_HELP_BUTTONS[0];
+    assert.equal(
+      panel.setHoverUv({ x: backBtn.x + backBtn.w * 0.5, y: 1 - (backBtn.y + backBtn.h * 0.5) }),
+      'help_back',
+      'help view must hit-test help_back button'
+    );
+    assert.equal(panel.triggerHovered(st), true, 'triggering help_back must switch to main view');
+    const presetNext = VR_PANEL_BUTTONS[1];
+    assert.equal(
+      panel.setHoverUv({ x: presetNext.x + presetNext.w * 0.5, y: 1 - (presetNext.y + presetNext.h * 0.5) }),
+      'preset_next',
+      'after help_back, panel must hit-test main view buttons'
+    );
+    panel.dispose();
+
+    // 2. createXrManager auto-opens VR Controls once on first rendered VR frame, clears eyesClosed,
+    // supports controllerless WebXR select dismissal, and skips auto-open on re-entry
+    const fakeXrCam = new THREE.PerspectiveCamera(62, 1, 0.02, 30);
+    fakeXrCam.position.set(0, 1.35, 0);
+    fakeXrCam.updateMatrixWorld(true);
+    let currentSession = null;
+    const fakeCtrls = [];
+    const makeCtrl = () => {
+      const g = new THREE.Group();
+      const listeners = new Map();
+      g.addEventListener = (ev, fn) => listeners.set(ev, [...(listeners.get(ev) || []), fn]);
+      g.removeEventListener = (ev, fn) => listeners.set(ev, (listeners.get(ev) || []).filter((f) => f !== fn));
+      g.emit = (ev, payload) => {
+        for (const fn of listeners.get(ev) || []) fn(payload);
+      };
+      fakeCtrls.push(g);
+      return g;
+    };
+    const fakeRenderer = {
+      xr: {
+        setReferenceSpaceType: noop,
+        setFramebufferScaleFactor: noop,
+        setFoveation: noop,
+        addEventListener(ev, fn) {
+          if (ev === 'sessionend') sessionEndListener = fn;
+        },
+        removeEventListener(ev, fn) {
+          if (ev === 'sessionend' && sessionEndListener === fn) sessionEndListener = null;
+        },
+        getController: () => makeCtrl(),
+        async setSession(sess) {
+          currentSession = sess;
+        },
+        getSession: () => currentSession,
+        updateCamera: noop,
+        getCamera: () => fakeXrCam,
+      },
+    };
+    const fakeSceneApi = {
+      scene: new THREE.Scene(),
+      seatPose: { position: new THREE.Vector3(0, 1.35, 0), yaw: 0 },
+      standPose: { position: new THREE.Vector3(0, 1.6, 0), yaw: 0 },
+      bounds: { minX: -4, maxX: 4, minZ: -4, maxZ: 4 },
+      colliders: [],
+    };
+    const xr = createXrManager(fakeRenderer, st, fakeSceneApi, {});
+    await Promise.resolve();
+    assert.equal(xr.isSupported(), true, 'XR support probe must resolve true');
+
+    // Session ending before first rendered frame must NOT consume the one-time initial panel open
+    assert.equal(await xr.enterVr(), true, 'first aborted enterVr must succeed');
+    assert.equal(xr.getOverlayScene(), null, 'panel must defer open until first rendered XR frame');
+    await xr.exitVr();
+
+    // Real first rendered VR entry with eyesClosed=true must wake eyes and open panel in 'help' view
+    drawnTexts.length = 0;
+    st.eyesClosed = true;
+    assert.equal(await xr.enterVr(), true, 'enterVr must succeed');
+    xr.update(0.016, {}, headCam);
+    assert.equal(st.eyesClosed, false, 'first-entry auto-open must clear eyesClosed so laser works');
+    const overlayScene = xr.getOverlayScene();
+    assert.ok(overlayScene !== null, 'first rendered VR frame must auto-open quick panel overlay');
+    assert.ok(
+      drawnTexts.includes(TRANSLATIONS.en['vr.help.title']),
+      'first-entry auto-open must render VR Controls help view, not main view'
+    );
+    assert.ok(
+      drawnTexts.includes(TRANSLATIONS.en['vr.help.lChord']),
+      'VR Controls help view must draw prominent Menu chord banner'
+    );
+
+    // Controllerless/hand-tracking WebXR select (gamepad=null) must click hovered Close button; gamepad select must not
+    const panelMesh = overlayScene.getObjectByName('vuarbit-xr-quick-panel');
+    const closeBtn = VR_HELP_BUTTONS[1];
+    const closeLocal = new THREE.Vector3(
+      (closeBtn.x + closeBtn.w * 0.5 - 0.5) * 0.66,
+      (0.5 - (closeBtn.y + closeBtn.h * 0.5)) * 0.54,
+      0
+    );
+    const closeWorld = closeLocal.applyMatrix4(panelMesh.matrixWorld);
+    fakeXrCam.lookAt(closeWorld);
+    fakeXrCam.updateMatrixWorld(true);
+    xr.update(0.016, {}, headCam);
+    fakeCtrls[0].emit('select', { data: { gamepad: { buttons: [] } } });
+    assert.ok(xr.getOverlayScene() !== null, 'gamepad-backed select must not double-trigger panel outside pollControllers');
+    fakeCtrls[0].emit('select', { data: { gamepad: null } });
+    assert.equal(xr.getOverlayScene(), null, 'controllerless/hand-tracking WebXR select must dismiss hovered Close button');
+
+    // Holding an object: Right Stick X must smoothly rotate heldRot.yaw (no 30 deg snap-turn),
+    // and releasing object while stick is still deflected must not misfire a snap-turn
+    const xrRigObj = fakeSceneApi.scene.getObjectByName('vuarbit-xr-rig');
+    const rightGp = { axes: [0, 0, 0.9, 0], buttons: [] };
+    currentSession.inputSources = [{ handedness: 'right', gamepad: rightGp }];
+    st.holding = 'mock_item';
+    st.heldRot = { yaw: 0, pitch: 0 };
+    const rigYawBeforeHold = xrRigObj.rotation.y;
+    xr.update(0.05, {}, headCam);
+    assert.ok(st.heldRot.yaw > 0.05, 'right stick X while holding must rotate heldRot.yaw smoothly');
+    assert.equal(xrRigObj.rotation.y, rigYawBeforeHold, 'right stick X while holding must NOT 30 deg snap-turn rig');
+    st.holding = null;
+    xr.update(0.05, {}, headCam);
+    assert.equal(xrRigObj.rotation.y, rigYawBeforeHold, 'dropping object while stick is still pushed must not misfire snap-turn');
+    rightGp.axes[2] = 0;
+    xr.update(0.05, {}, headCam);
+    rightGp.axes[2] = 0.9;
+    xr.update(0.05, {}, headCam);
+    assert.ok(
+      Math.abs(xrRigObj.rotation.y - (rigYawBeforeHold - Math.PI / 6)) < 1e-5,
+      'after re-centering stick with empty hands, right stick X must resume 30 deg snap-turn'
+    );
+    currentSession.inputSources = [];
+
+    // Exiting and re-entering VR in the same page session must NOT auto-open again
+    await xr.exitVr();
+    assert.equal(await xr.enterVr(), true, 'second enterVr must succeed');
+    xr.update(0.016, {}, headCam);
+    assert.equal(xr.getOverlayScene(), null, 're-entering VR must not auto-open quick panel again');
+    await xr.exitVr();
+    xr.dispose();
+  } finally {
+    globalThis.document = prevDocument;
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    } else {
+      delete globalThis.navigator;
+    }
+  }
 }
 
 console.log(

@@ -396,6 +396,9 @@ async function init() {
         applyPersona(state, cyclePersonaId(state.personaId, dir));
         clearUrlQuery();
       },
+      onLanguageChange(lang) {
+        applyLanguage(lang);
+      },
       onSessionStart() {
         state.settingsOpen = false;
         state.previewEye = null;

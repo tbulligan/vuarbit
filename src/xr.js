@@ -11,6 +11,7 @@ import {
   stepSnapTurn,
   toggleCompareNormal,
   toggleGlasses,
+  updateHeldRotation,
 } from './state.js';
 import { NO_RAYCAST } from './scene/scene_utils.js';
 import { createXrQuickPanel } from './xr_panel.js';
@@ -18,6 +19,7 @@ import { createXrQuickPanel } from './xr_panel.js';
 const DEFAULT_BOUNDS = { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 };
 const PLAYER_RADIUS = 0.30;
 const XR_WALK_SPEED = 2.0;
+const VR_HELD_ROT_SPEED = 2.2;
 const XR_FRAMEBUFFER_SCALE = 0.85;
 const LASER_MAX_LEN = 2.2;
 
@@ -171,11 +173,17 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
         slot.handedness = null;
         attachLaserToRightSlot();
       };
+      const onSelect = (ev) => {
+        if (!presenting || !quickPanel.isOpen() || state.eyesClosed || ev?.data?.gamepad) return;
+        quickPanel.triggerHovered(state);
+      };
       ray.addEventListener?.('connected', onConnected);
       ray.addEventListener?.('disconnected', onDisconnected);
+      ray.addEventListener?.('select', onSelect);
       ctrlCleanups.push(() => {
         ray.removeEventListener?.('connected', onConnected);
         ray.removeEventListener?.('disconnected', onDisconnected);
+        ray.removeEventListener?.('select', onSelect);
       });
     }
   }
@@ -210,12 +218,21 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     onCompareToggle() {
       toggleCompareNormal(state);
     },
+    onLanguageChange(lang) {
+      if (callbacks.onLanguageChange) {
+        callbacks.onLanguageChange(lang);
+      } else {
+        state.language = lang;
+      }
+    },
     onExitVr() {
       exitVr();
     },
   });
   xrOverlayScene.add(quickPanel.mesh);
   let panelNeedsReposition = false;
+  let hasShownInitialPanel = false;
+  let panelNeedsInitialOpen = false;
 
   const standPos = activeSceneApi.standPose.position.clone();
   let standEyeY = activeSceneApi.standPose.position.y || 1.40;
@@ -476,6 +493,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     overlayLaserLine.visible = false;
     overlayLaserDot.visible = false;
     quickPanel.close();
+    panelNeedsInitialOpen = false;
     resetButtonState();
     if (xrRig.parent) {
       xrRig.parent.remove(xrRig);
@@ -506,6 +524,9 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
         activeSceneApi.scene.add(xrRig);
       }
       syncRigFromScene(true);
+      if (!hasShownInitialPanel) {
+        panelNeedsInitialOpen = true;
+      }
       callbacks.onSessionStart?.();
       return true;
     } catch {
@@ -663,14 +684,23 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     prevBtns.lStick = lStickBtn;
     prevBtns.rStick = rStickBtn;
 
-    // Right thumbstick: 30 deg comfort snap-turn (X) + lean / held Z distance (Y)
+    // Right thumbstick: rotate held object (X) & held Z distance (Y), or 30 deg snap-turn (X) & lean (Y)
     const rStick = readStickAxes(rightGp);
-    const snap = stepSnapTurn(rStick.x, snapLatched);
-    snapLatched = snap.latched;
-    if (snap.deltaYaw !== 0) {
-      rigYaw += snap.deltaYaw;
-      if (hasPrevHmd) {
-        prevHmdYaw += snap.deltaYaw;
+    if (state.holding) {
+      const rx = applyStickDeadzone(rStick.x);
+      if (rx !== 0) {
+        updateHeldRotation(state.heldRot, rx * VR_HELD_ROT_SPEED * step, 0, 1.0);
+      }
+      // Keep snap-turn latched while stick stays deflected so dropping an object never misfires a 30 deg turn
+      snapLatched = stepSnapTurn(rStick.x, true).latched;
+    } else {
+      const snap = stepSnapTurn(rStick.x, snapLatched);
+      snapLatched = snap.latched;
+      if (snap.deltaYaw !== 0) {
+        rigYaw += snap.deltaYaw;
+        if (hasPrevHmd) {
+          prevHmdYaw += snap.deltaYaw;
+        }
       }
     }
     const ry = applyStickDeadzone(rStick.y);
@@ -771,8 +801,20 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     xrCam.matrixWorld.decompose(headCamera.position, headCamera.quaternion, headCamera.scale);
     headCamera.updateMatrixWorld(true);
 
-    // Reposition open quick panel cleanly after a scene switch inside VR
-    if (panelNeedsReposition && quickPanel.isOpen()) {
+    // Auto-open VR Controls help panel once on first VR entry (after real HMD pose is ready),
+    // or reposition an already-open panel after a scene switch inside VR
+    if (panelNeedsInitialOpen) {
+      panelNeedsInitialOpen = false;
+      hasShownInitialPanel = true;
+      if (!quickPanel.isOpen()) {
+        if (state.eyesClosed) {
+          state.eyesClosed = false;
+          state.focusing = hasSuppressionMechanics(state.settings);
+        }
+        quickPanel.open(headCamera, state, 'help');
+      }
+      panelNeedsReposition = false;
+    } else if (panelNeedsReposition && quickPanel.isOpen()) {
       panelNeedsReposition = false;
       quickPanel.placeInFrontOf(headCamera);
     }
