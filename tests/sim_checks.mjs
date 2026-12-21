@@ -30,7 +30,9 @@ import {
   resolveIolGlassesOptics,
   applyPersona,
   updateVisualSetting,
+  ACUITY_RT_MIN_BLUR,
   computeAcuityBlurUV,
+  computeAcuityPassParams,
   computePhotophobiaDrive,
   formatSnellenAcuity,
   hasSuppressionMechanics,
@@ -1293,67 +1295,68 @@ assert.ok(!fragSrc.includes('inNonDomOnly * isAphakic'), 'left-lens non-dominant
 assert.ok(!fragSrc.includes('mix(0.22, 0.52'), 'non-dominant OS acuity blur must not be slashed to 22%-52%');
 assert.ok(fragSrc.includes('binocOsBlur') && fragSrc.includes('mix(binocOsBlur, uAcuityBlurNonDom, max(domBlocked, inNonDomOnly))'), 'diplopia must stay crisp in dominant lens while keeping left-only lens & monocular OS at true VOS 0.15 blur');
 assert.ok(fragSrc.includes('max(isoBlurOS, (isoBlurOD + astBlurOD * 0.55) * (1.0 - domBlocked))'), 'binocular fake non-dominant image must never render sharper than dominant eye');
-assert.ok(fragSrc.includes('smoothstep(0.010, 0.022, isoBlurUV)'), 'heavyBlurMix must start >= 0.010 UV so VOS 0.15 and OTC readers never get swallowed by +13 D tBlurOD fog');
+assert.ok(fragSrc.includes('smoothstep(0.010, 0.022, remIsoBlur)'), 'heavyBlurMix must check quadrature remainder remIsoBlur >= 0.010 UV so VOS 0.15 and 20/400 never get swallowed by +13 D tBlurOD fog');
 assert.ok(
-  fragSrc.includes('float computeNeuralDrive(float acuityBlurUV)') &&
-    fragSrc.includes('smoothstep(0.0015, 0.0068, acuityBlurUV)') &&
-    fragSrc.includes('neuralAcuityBlur * mix(1.0, 0.65, neuralDriveOD)') &&
-    fragSrc.includes('osNeuralRaw * mix(1.0, 0.65, osNeuralDrive)') &&
+  fragSrc.includes('uniform sampler2D tAcuityOD;') &&
+    fragSrc.includes('uniform float uAcuityRtBlur;') &&
+    fragSrc.includes('sqrt(max(0.0, isoBlurOD * isoBlurOD - bakedAcuityOD * bakedAcuityOD))') &&
     fragSrc.includes('float neuralPool = neuralMix * (1.0 - bokehFlat);') &&
     fragSrc.includes('float diskSeed = mix(angleSeed, 0.0, neuralPool);') &&
-    fragSrc.includes('float flatMacroBg = 1.0 - smoothstep(0.065, 0.18, max(lumaGrad, chromaGrad));') &&
-    fragSrc.includes('applyNeuralContrast(linOD, areaOdLin, uvOD, neuralContrastOD)') &&
-    fragSrc.includes('applyNeuralContrast(linOS, osAreaLin, uvOS, osNeuralDrive * inCorrection * (1.0 - uHasNonDomRT))') &&
-    fragSrc.includes('float rawBaseAcuity = max(neuralAcuityBlur + acuityExtraBlur, acuityFloorAlb) + amdMacBlur + uCataract * 0.0095;') &&
-    fragSrc.includes('float maxLift = mix(1.08, 2.4, smoothstep(0.12, 0.42, linLuma));') &&
-    fragSrc.includes('float safeScale = min(1.0, max(linLuma * maxLift, 0.015) / max(meanLuma, 1e-4));'),
-  'vision.frag.glsl must use oversampled fixed-orientation perceptual Gaussian + grad(tBlurOD)-gated pooling (zero sandpaper noise, zero pinwheels, zero halos)'
+    !fragSrc.includes('applyNeuralContrast') &&
+    !fragSrc.includes('applyLowVisionHorizon') &&
+    !fragSrc.includes('flatMacroBg'),
+  'vision.frag.glsl must use angularly-invariant MAR-scaled separable tAcuityOD + quadrature remainder (no depth horizon wall or flat-chart-only gradient gate)'
 );
 {
-  const clamp01 = (v) => Math.min(1, Math.max(0, v));
-  const ss = (e0, e1, x) => {
-    const u = clamp01((x - e0) / (e1 - e0));
-    return u * u * (3 - 2 * u);
-  };
-  const neuralDrive = (acuity) => ss(0.0015, 0.0068, computeAcuityBlurUV(acuity));
-  // Zero regressions on >= 0.50 acuity presets; peak crowding/flattening across 0.10-0.15
+  // Exact physical Gaussian quadrature MAR scaling (doubling Snellen denominator doubles angular blur uniformly across all scenes)
+  const b005 = computeAcuityBlurUV(0.05);
+  const b010 = computeAcuityBlurUV(0.10);
+  const b015 = computeAcuityBlurUV(0.15);
+  const b020 = computeAcuityBlurUV(0.20);
+  const b025 = computeAcuityBlurUV(0.25);
+  const b050 = computeAcuityBlurUV(0.50);
+  const ratio400to200 = b005 / b010;
+  const ratio200to100 = b010 / b020;
+  assert.ok(ratio400to200 > 1.98 && ratio400to200 < 2.03, `20/400 to 20/200 blur ratio must be ~2.00x (got ${ratio400to200.toFixed(3)})`);
+  assert.ok(ratio200to100 > 2.00 && ratio200to100 < 2.06, `20/200 to 20/100 blur ratio must follow quadrature ~2.03x (got ${ratio200to100.toFixed(3)})`);
+  // Separable perceptual acuity pass activates for <= 0.25 acuity (Albinism/Achromatopsia/Low Vision/20/400) with 0 extra passes on >= 0.50 presets
   for (const id of ['vuarbit_frut', 'vuarbit_grant', 'normal', 'glaucoma', 'amd', 'cataracts', 'diabetic_retinopathy', 'retinitis_pigmentosa', 'deuteranopia', 'myopia', 'astigmatism', 'presbyopia']) {
     const p = getPersonaById(id);
-    assert.equal(neuralDrive(p.settings.vodAcuity), 0, `${id} OD acuity (${p.settings.vodAcuity}) must have 0 neuralDrive`);
+    assert.ok(computeAcuityBlurUV(p.settings.vodAcuity) < ACUITY_RT_MIN_BLUR, `${id} OD acuity (${p.settings.vodAcuity}) must skip separable acuity pass`);
   }
-  assert.equal(neuralDrive(0.50), 0, '0.50 acuity must sit cleanly at neuralDrive onset');
-  assert.ok(neuralDrive(0.25) > 0.2 && neuralDrive(0.25) < 0.45, 'albinism 0.25 must ramp gently');
-  assert.ok(neuralDrive(0.15) > 0.85, 'VOS/achromatopsia 0.15 must engage strong neural drive');
-  assert.equal(neuralDrive(0.10), 1.0, 'Low Vision 20/200 (0.10) must hit peak neuralDrive=1.0');
-  // Macro-gradient gate on tBlurOD must block halo bleed near macro silhouettes while passing chalk lines & flat charts (no hollow chalk)
-  const percL = (l) => Math.sqrt(Math.max(0, l) / (1 + 0.3 * Math.max(0, l)));
-  const flatBg = (grad) => 1 - ss(0.065, 0.18, grad);
-  assert.equal(flatBg(Math.abs(percL(0.85) - percL(0.25)) * 0.65), 0, 'macro silhouette gradient on tBlurOD must zero-out pooling bleed (no halo)');
-  assert.equal(flatBg(0.02), 1, 'uniform chart/blackboard background must allow full perceptual pooling');
-  assert.ok(flatBg(0.10) > 0.70, 'chalk text band gradient must keep flatBg > 0.70 to avoid hollow/embossed letter outlines');
-  // Dark-surface safety clamp: prevent both HDR lamp lift and detached pale rings on dark chalkboard near bright arms
-  const capMean = (linL, meanL) => {
-    const maxLift = 1.08 + (2.4 - 1.08) * ss(0.12, 0.42, linL);
-    return meanL * Math.min(1, Math.max(linL * maxLift, 0.015) / meanL);
-  };
-  assert.ok(capMean(0.01, 0.60) <= 0.0151, 'dark night wall must not brighten near HDR lights');
-  assert.ok(capMean(0.06, 0.14) <= 0.065, 'dark chalkboard must not form detached pale ring near teacher arm/chalk');
-  // Pelli-Robson contrast compression inside uniform chart (flatMacroBg=1)
-  const compressPR = (logCS) => {
-    const bg = 0.85;
-    const ink = bg * (1 - computeWeberContrast(logCS));
-    const fineFlat = (1 - ss(0.08, 0.34, Math.abs(percL(ink) - percL(bg)))) * 0.64;
-    const mixAmt = Math.min(0.80, fineFlat + 0.18 * (1 - fineFlat));
-    const outSq = Math.sqrt(ink) + (Math.sqrt(bg) - Math.sqrt(ink)) * mixAmt;
-    return (bg - outSq * outSq) / bg;
-  };
-  assert.ok(compressPR(0.0) > 0.80, '0.00 logCS black Pelli-Robson triplet must remain clearly visible');
-  assert.ok(compressPR(0.9) < 0.04, '0.90 logCS low-contrast Pelli-Robson triplet must flatten sharply');
-  // Neural helper must remain static & free of discrete full-res tap rings (no CRT knob pinwheels)
-  const fnStart = fragSrc.indexOf('vec3 applyNeuralContrast(');
-  const fnEnd = fragSrc.indexOf('vec3 applyLinearPathologies(', fnStart);
-  const fnBody = fragSrc.slice(fnStart, fnEnd);
-  assert.ok(fnStart > 0 && fnEnd > fnStart && !fnBody.includes('uTime') && !fnBody.includes('tColorOD'), 'applyNeuralContrast must stay static and sample only smooth tBlurOD/tColorNonDom');
+  assert.ok(b050 < ACUITY_RT_MIN_BLUR && b025 >= ACUITY_RT_MIN_BLUR && b015 >= ACUITY_RT_MIN_BLUR && b010 >= ACUITY_RT_MIN_BLUR && b005 >= ACUITY_RT_MIN_BLUR, 'separable acuity pass threshold must separate >= 0.50 from <= 0.25 presets');
+  // Direct behavioral verification of computeAcuityPassParams across mobile, 720p, 1080p, 4K, and Quest 3 WebXR FOV
+  for (const [label, w, h, fov] of [
+    ['mobile 360p', 740, 360, 1.0],
+    ['720p', 1280, 720, 1.0],
+    ['1080p', 1920, 1080, 1.0],
+    ['4K', 3840, 2160, 1.0],
+    ['Quest VR', 1680, 1760, 1.85],
+  ]) {
+    assert.equal(computeAcuityPassParams(w, h, b050, fov).active, false, `${label}: 0.50 acuity must skip separable pass`);
+    for (const [aLabel, blur] of [['0.25', b025], ['0.10', b010], ['0.05', b005]]) {
+      const p = computeAcuityPassParams(w, h, blur, fov);
+      assert.equal(p.active, true, `${label} @ ${aLabel} must activate separable acuity pass`);
+      assert.ok(p.stepUV > 0 && Number.isFinite(p.stepUV), `${label} @ ${aLabel} stepUV must be positive finite`);
+      assert.ok(p.stepUV * p.acH <= 1.15, `${label} @ ${aLabel} Nyquist step (${(p.stepUV * p.acH).toFixed(2)} tx) must stay <= 1.15 texels`);
+    }
+  }
+  // VR wide FOV must shrink angular UV step proportionally to 1 / fovScale vs 2D at matched acuity
+  const p2d = computeAcuityPassParams(1920, 1080, b010, 1.0);
+  const pXr = computeAcuityPassParams(1680, 1760, b010, 1.85);
+  assert.ok(Math.abs((p2d.stepUV / pXr.stepUV) - 1.85) < 0.08, 'VR stepUV must scale inversely with fovScale');
+  const opticsSrcAcuity = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
+  assert.ok(
+    opticsSrcAcuity.includes('function bakeAcuityIfNeeded(') &&
+      opticsSrcAcuity.includes('computeAcuityPassParams(') &&
+      opticsSrcAcuity.includes('ALBINISM_ACUITY_FLOOR = 0.0085') &&
+      fragSrc.includes('uAlbinism * uAlbinism * 0.0085') &&
+      opticsSrcAcuity.includes('uniform float uPerceptual;') &&
+      opticsSrcAcuity.includes('uniform float uDecodeSqrt;') &&
+      opticsSrcAcuity.includes('acuityPair.h?.dispose()') &&
+      opticsSrcAcuity.includes('xrAcuityPair.h?.dispose()'),
+    'optics.js must share bakeAcuityIfNeeded across 2D & WebXR, stay synced on albinism floor, and dispose lazy targets'
+  );
 }
 assert.ok(fragSrc.includes('effAccAmp + residualAstigD * 0.5'), 'minus-cylinder astigmatism must include Conoid of Sturm best-focus band');
 assert.ok(fragSrc.includes('fineBlurUV + astBlurUV + motionSmearUV'), 'blurDrive must include astBlurUV so 0.25 D astigmatism is not skipped');
@@ -1384,13 +1387,8 @@ assert.ok(
   'Conoid of Sturm must use patient-view TABO mirror (pi - axis) and minus-cylinder power meridian for both Frut and Grant'
 );
 assert.ok(
-  fragSrc.includes('vec3 sampleSdrBlur(') &&
-    fragSrc.includes('vec3 applyLowVisionHorizon(') &&
-    fragSrc.includes('if (horizonDrive <= 0.005 || depthM <= 5.5) return linCol;') &&
-    fragSrc.includes('float dayPool = smoothstep(0.08, 0.45, uAmbientLight);') &&
-    fragSrc.includes('applyLowVisionHorizon(linOD, uvOD, depthOD, neuralDriveOD * neuralDriveOD * inCorrection)') &&
-    fragSrc.includes('float hoaOS = (uOsResidualCylD > 0.05 ? osOwnHoa : hoaOD)'),
-  'Low Vision must apply focus-independent SDR-clamped horizon pooling beyond 5.5 m, and OS HOA must use own Sturm conoid'
+  fragSrc.includes('float hoaOS = (uOsResidualCylD > 0.05 ? osOwnHoa : hoaOD)'),
+  'OS HOA must use own Sturm conoid'
 );
 assert.ok(fragSrc.includes('float opticalDefocusBlur = refBlur') && fragSrc.includes('isIol > 0.5 ? (minFocusD + residualAstigD * 0.25)'), 'shader must keep healthy DoF bokeh out of lowAcuityDrop and lock monofocal IOL to fixed Conoid midpoint');
 assert.ok(

@@ -1391,15 +1391,51 @@ export function updateVisualSetting(state, key, value, eyeScope = 'both') {
   return validated;
 }
 
+const ACUITY_SIGMA_FROM_RADIUS = 0.40; // Exact 2D truncated exp(-2.2 r^2) sigma/R matching sampleOD Vogel disk
+const ACUITY_TRUNC_SIGMA = 3.06; // Effective sigma in steps of 15-tap exp(-0.5*(i/3.3)^2) Gaussian kernel
+const ACUITY_MAX_BASE_H = 540; // Caps 20/400 blur step <= 1.09 texels (0% Nyquist ripple through 4K & VR)
+export const ACUITY_RT_MIN_BLUR = 0.0028; // Engage separable perceptual acuity pass below ~0.27 acuity (0 extra passes for >= 0.30)
+
 /**
  * Convert Snellen decimal acuity [0.05, 1.0] into MAR-calibrated UV blur radius [0, 0.034].
- * Calibrated to 62 deg vertical FOV (1 MAR stroke = 0.000269 / acuity UV):
- * 1.00 (20/20) -> 0.0, 0.70 (20/29) -> ~0.00079, 0.15 (20/133) -> ~0.0056, 0.05 (20/400) -> ~0.0141.
+ * Physical Gaussian quadrature against 20/20 baseline (sigma_arcmin = 1.28 * sqrt(1/a^2 - 1),
+ * mapped to 62 deg VFOV via R_UV = sigma_UV / 0.40):
+ * 1.00 (20/20) -> 0.0, 0.70 (20/29) -> ~0.00079, 0.25 (20/80) -> ~0.00300,
+ * 0.15 (20/133) -> ~0.00511, 0.10 (20/200) -> ~0.00771, 0.05 (20/400) -> ~0.01548.
  */
 export function computeAcuityBlurUV(acuityDecimal) {
   const a = clamp(Number.isFinite(acuityDecimal) ? acuityDecimal : 1.0, 0.05, 1.0);
-  const marExcess = 1.0 / a - 1.0;
-  return clamp(0.0015 * Math.pow(marExcess, 0.76), 0, 0.034);
+  const marQuad = Math.sqrt(Math.max(0, 1.0 / (a * a) - 1.0));
+  return clamp(0.000775 * marQuad, 0, 0.034);
+}
+
+/**
+ * Compute Nyquist-safe target dimensions and separable Gaussian step for the perceptual acuity pass.
+ */
+export function computeAcuityPassParams(srcW, srcH, blurRadiusUV, fovScale = 1.0) {
+  const w = Math.max(1, Math.floor(Number.isFinite(srcW) ? srcW : 1));
+  const h = Math.max(1, Math.floor(Number.isFinite(srcH) ? srcH : 1));
+  const fov = Math.max(0.5, Number.isFinite(fovScale) ? fovScale : 1.0);
+  const maxH = Math.round(ACUITY_MAX_BASE_H * Math.max(1.0, fov));
+  const acH = Math.max(1, Math.min(h, maxH));
+  const acW = Math.max(1, Math.min(w, Math.round((acH * w) / h)));
+  const eyeAspect = Math.max(0.5, w / h);
+  const radius = Number.isFinite(blurRadiusUV) ? Math.max(0, blurRadiusUV) : 0;
+  const sigmaUV = (radius * ACUITY_SIGMA_FROM_RADIUS) / fov;
+  const ratio = h / acH;
+  const sBase = ratio > 1.05 ? 0.46 / acH : 0.0;
+  const active = radius >= ACUITY_RT_MIN_BLUR && sigmaUV >= sBase * 1.15;
+  const sPass = active ? Math.sqrt(Math.max(0, sigmaUV * sigmaUV - sBase * sBase)) : 0.0;
+  const stepUV = sPass / ACUITY_TRUNC_SIGMA;
+  return {
+    active,
+    acW,
+    acH,
+    eyeAspect,
+    stepUV,
+    downTexelX: ratio > 1.05 ? 0.25 / acW : 0.0,
+    downTexelY: ratio > 1.05 ? 0.25 / acH : 0.0,
+  };
 }
 
 /**

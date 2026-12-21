@@ -12,6 +12,7 @@ import {
 import {
   createDefaultVisualSettings,
   computeAcuityBlurUV,
+  computeAcuityPassParams,
   computePhotophobiaDrive,
   computeAdaptedExposure,
   stepRetinalAdaptation,
@@ -27,6 +28,7 @@ const NEAR_CLIP = 0.02;
 const FAR_CLIP = 30.0;
 const OD_FOV_DEG = 62;
 const TAN_HALF_Y = Math.tan(THREE.MathUtils.degToRad(OD_FOV_DEG * 0.5));
+const ALBINISM_ACUITY_FLOOR = 0.0085; // Keep in sync with acuityFloorAlb in vision.frag.glsl
 const TARGET_MLN_FREQ_HZ = 2.5; // Calibrated relaxed MLN beat rate (~20 beats / 8 s; ~1.125 Hz calmly focused)
 const CVD_TYPE_MAP = { none: 0, deutan: 1, protan: 2, tritan: 3, achromatopsia: 4 };
 const LENS_PROFILE_MAP = { none: 0, aphakic_bifocal: 1, single_vision: 2, bifocal: 3, progressive: 4, pseudophakic_iol: 5, sunglasses: 6 };
@@ -46,23 +48,30 @@ const FULLSCREEN_VERT = /* glsl */ `
 const DOWN_FRAG = /* glsl */ `
   uniform sampler2D tSource;
   uniform vec2 uTexel;
+  uniform float uPerceptual;
   varying vec2 vUv;
+
+  vec3 fetchSrc(vec2 uv) {
+    vec3 c = texture2D(tSource, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+    return uPerceptual > 0.5 ? sqrt(max(c, vec3(0.0))) : c;
+  }
 
   void main() {
     vec2 d = uTexel;
-    vec3 c = texture2D(tSource, clamp(vUv + vec2(-d.x, -d.y), vec2(0.001), vec2(0.999))).rgb
-           + texture2D(tSource, clamp(vUv + vec2( d.x, -d.y), vec2(0.001), vec2(0.999))).rgb
-           + texture2D(tSource, clamp(vUv + vec2(-d.x,  d.y), vec2(0.001), vec2(0.999))).rgb
-           + texture2D(tSource, clamp(vUv + vec2( d.x,  d.y), vec2(0.001), vec2(0.999))).rgb;
+    vec3 c = fetchSrc(vUv + vec2(-d.x, -d.y))
+           + fetchSrc(vUv + vec2( d.x, -d.y))
+           + fetchSrc(vUv + vec2(-d.x,  d.y))
+           + fetchSrc(vUv + vec2( d.x,  d.y));
     gl_FragColor = vec4(c * 0.25, 1.0);
   }
 `;
 
-// Fast 15-tap separable Gaussian on quarter-res OD target for smooth, leak-free +13 D aphakic/CoC blur
+// Fast 15-tap separable Gaussian for quarter-res +13 D blur, closed eyelids, and MAR-calibrated perceptual acuity
 const BLUR_FRAG = /* glsl */ `
   uniform sampler2D tSource;
   uniform vec2 uStep;
   uniform float uHdrBoost;
+  uniform float uDecodeSqrt;
   varying vec2 vUv;
 
   void main() {
@@ -81,7 +90,9 @@ const BLUR_FRAG = /* glsl */ `
       acc += c * w;
       wSum += w;
     }
-    gl_FragColor = vec4(acc / wSum, 1.0);
+    vec3 outCol = acc / wSum;
+    if (uDecodeSqrt > 0.5) outCol *= outCol;
+    gl_FragColor = vec4(outCol, 1.0);
   }
 `;
 
@@ -171,8 +182,12 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const blurStepV = new THREE.Vector2(0, blurStepUV);
   const eyelidStepH = new THREE.Vector2(0.030, 0);
   const eyelidStepV = new THREE.Vector2(0, 0.030);
+  const acuityStepH = new THREE.Vector2(0, 0);
+  const acuityStepV = new THREE.Vector2(0, 0);
   const xrBlurStepH = new THREE.Vector2(blurStepUV, 0);
   const xrBlurStepV = new THREE.Vector2(0, blurStepUV);
+  const acuityPair = { h: null, v: null, w: 0, hPx: 0 };
+  const xrAcuityPair = { h: null, v: null, w: 0, hPx: 0 };
   let rtXrEye = null;
   let rtXrBlurH = null;
   let rtXrBlurV = null;
@@ -187,6 +202,19 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const xrDipQuat = new THREE.Quaternion();
   const savedXrViewport = new THREE.Vector4();
   const savedXrScissor = new THREE.Vector4();
+
+  function ensureAcuityPair(pair, acW, acH) {
+    if (pair.h && pair.w === acW && pair.hPx === acH) return;
+    pair.w = acW;
+    pair.hPx = acH;
+    if (!pair.h) {
+      pair.h = createBlurRenderTarget(acW, acH, rtType);
+      pair.v = createBlurRenderTarget(acW, acH, rtType);
+    } else {
+      pair.h.setSize(acW, acH);
+      pair.v.setSize(acW, acH);
+    }
+  }
 
   function ensureXrTargets(w, h) {
     const bw = Math.max(1, Math.floor(w));
@@ -209,21 +237,25 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const downUniforms = {
     tSource: { value: rtOD.texture },
     uTexel: { value: new THREE.Vector2(1 / initW, 1 / initH) },
+    uPerceptual: { value: 0.0 },
   };
   const blurUniforms = {
     tSource: { value: rtBlurV.texture },
     uStep: { value: blurStepH },
     uHdrBoost: { value: 0.0 },
+    uDecodeSqrt: { value: 0.0 },
   };
 
   const uniforms = {
     tColorOD: { value: rtOD.texture },
+    tAcuityOD: { value: rtOD.texture },
     tBlurOD: { value: rtBlurV.texture },
     tEyelid: { value: rtEyelidV.texture },
     tDepthOD: { value: rtOD.depthTexture },
     tColorNonDom: { value: rtNonDom.texture },
     tDepthNonDom: { value: rtNonDom.depthTexture },
     uHasNonDomRT: { value: 0.0 },
+    uAcuityRtBlur: { value: 0.0 },
     uNear: { value: NEAR_CLIP },
     uFar: { value: initFar },
     uAspect: { value: aspect },
@@ -692,6 +724,45 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     renderer.render(blurScene, quadCamera);
   }
 
+  /**
+   * True 15x15 separable perceptual-domain (sqrt) Gaussian calibrated to MAR acuity blur radius (shared by 2D & WebXR).
+   * Returns baked radius UV when rendered into pair.v, or 0 when skipped.
+   */
+  function bakeAcuityIfNeeded(pair, srcTex, srcW, srcH, domBlur, f, state, fovScaleVal = 1.0) {
+    if (f.isNormal || (state.eyelidClose || 0) >= 0.995 || (!state.glassesOn && (f.s.aphakia || 0) > 0.5)) {
+      return 0.0;
+    }
+    const alb = f.s.albinism || 0;
+    const targetBlur = Math.max(domBlur, alb * alb * ALBINISM_ACUITY_FLOOR);
+    const p = computeAcuityPassParams(srcW, srcH, targetBlur, fovScaleVal);
+    if (!p.active) return 0.0;
+    ensureAcuityPair(pair, p.acW, p.acH);
+
+    downUniforms.tSource.value = srcTex;
+    downUniforms.uTexel.value.set(p.downTexelX, p.downTexelY);
+    downUniforms.uPerceptual.value = 1.0;
+    renderer.setRenderTarget(pair.v);
+    renderer.render(downScene, quadCamera);
+    downUniforms.uPerceptual.value = 0.0;
+
+    acuityStepH.set(p.stepUV / p.eyeAspect, 0);
+    acuityStepV.set(0, p.stepUV);
+    blurUniforms.tSource.value = pair.v.texture;
+    blurUniforms.uStep.value = acuityStepH;
+    blurUniforms.uHdrBoost.value = 0.0;
+    blurUniforms.uDecodeSqrt.value = 0.0;
+    renderer.setRenderTarget(pair.h);
+    renderer.render(blurScene, quadCamera);
+
+    blurUniforms.tSource.value = pair.h.texture;
+    blurUniforms.uStep.value = acuityStepV;
+    blurUniforms.uDecodeSqrt.value = 1.0;
+    renderer.setRenderTarget(pair.v);
+    renderer.render(blurScene, quadCamera);
+    blurUniforms.uDecodeSqrt.value = 0.0;
+    return targetBlur;
+  }
+
   function render(dt, state) {
     const f = stepOpticalFrame(dt, state);
 
@@ -736,11 +807,15 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
 
     // Quarter-res Gaussian blur feeds open-eye DoF/bokeh and band-limits closed-eyelid light field (prevents point-source slicing)
     downUniforms.tSource.value = rtOD.texture;
+    downUniforms.uTexel.value.set(1 / rtOD.width, 1 / rtOD.height);
+    downUniforms.uPerceptual.value = 0.0;
     renderer.setRenderTarget(rtBlurV);
     renderer.render(downScene, quadCamera);
 
     blurUniforms.tSource.value = rtBlurV.texture;
     blurUniforms.uStep.value = blurStepH;
+    blurUniforms.uHdrBoost.value = 0.0;
+    blurUniforms.uDecodeSqrt.value = 0.0;
     renderer.setRenderTarget(rtBlurH);
     renderer.render(blurScene, quadCamera);
 
@@ -748,6 +823,12 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     blurUniforms.uStep.value = blurStepV;
     renderer.setRenderTarget(rtBlurV);
     renderer.render(blurScene, quadCamera);
+
+    const previewEye = state.previewEye === 'OD' || state.previewEye === 'OS' ? state.previewEye : null;
+    const activeDomBlur = previewEye
+      ? computeAcuityBlurUV(previewEye === 'OS' ? f.vosAcuity : f.vodAcuity)
+      : f.acuityBlurDom;
+    const bakedAcuityBlur = bakeAcuityIfNeeded(acuityPair, rtOD.texture, rtOD.width, rtOD.height, activeDomBlur, f, state, 1.0);
 
     if ((state.eyelidClose || 0) > 0.005) {
       renderEyelidLightField(rtBlurV.texture, odCamera.aspect, 1.0);
@@ -758,15 +839,15 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     odCamera.updateMatrixWorld(true);
 
     applyCommonUniforms(state, f);
-    const previewEye = state.previewEye === 'OD' || state.previewEye === 'OS' ? state.previewEye : null;
+    uniforms.tAcuityOD.value = bakedAcuityBlur > 0 ? acuityPair.v.texture : rtOD.texture;
+    uniforms.uAcuityRtBlur.value = bakedAcuityBlur;
     if (previewEye) {
-      const previewBlur = computeAcuityBlurUV(previewEye === 'OS' ? f.vosAcuity : f.vodAcuity);
       applyEyeClinicalUniforms(f, previewEye, previewEye === (f.domIsOS ? 'OS' : 'OD'));
       uniforms.uHasNonDomRT.value = 0.0;
       uniforms.uOcclOD.value = previewEye === 'OS' ? (state.occlOS || 0) : (state.occlOD || 0);
       uniforms.uOcclNonDom.value = 0.0;
-      uniforms.uAcuityBlurDom.value = previewBlur;
-      uniforms.uAcuityBlurNonDom.value = previewBlur;
+      uniforms.uAcuityBlurDom.value = activeDomBlur;
+      uniforms.uAcuityBlurNonDom.value = activeDomBlur;
       uniforms.uDiplopiaTan.value.set(0, 0);
     } else {
       uniforms.uHasNonDomRT.value = renderNonDom ? 1.0 : 0.0;
@@ -859,6 +940,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
 
         downUniforms.tSource.value = rtXrEye.texture;
         downUniforms.uTexel.value.set(1 / xrEyeW, 1 / xrEyeH);
+        downUniforms.uPerceptual.value = 0.0;
         renderer.setRenderTarget(rtXrBlurV);
         renderer.render(downScene, quadCamera);
 
@@ -867,6 +949,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         xrBlurStepV.set(0, scaledBlurStep);
         blurUniforms.tSource.value = rtXrBlurV.texture;
         blurUniforms.uStep.value = xrBlurStepH;
+        blurUniforms.uHdrBoost.value = 0.0;
+        blurUniforms.uDecodeSqrt.value = 0.0;
         renderer.setRenderTarget(rtXrBlurH);
         renderer.render(blurScene, quadCamera);
 
@@ -875,11 +959,16 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         renderer.setRenderTarget(rtXrBlurV);
         renderer.render(blurScene, quadCamera);
 
+        const eyeAcuityBlur = computeAcuityBlurUV(isRightEye ? f.vodAcuity : f.vosAcuity);
+        const xrBakedAcuityBlur = bakeAcuityIfNeeded(xrAcuityPair, rtXrEye.texture, xrEyeW, xrEyeH, eyeAcuityBlur, f, state, proj.fovScale);
+
         if ((state.eyelidClose || 0) > 0.005) {
           renderEyelidLightField(rtXrBlurV.texture, eyeAspect, proj.fovScale);
         }
 
         uniforms.tColorOD.value = rtXrEye.texture;
+        uniforms.tAcuityOD.value = xrBakedAcuityBlur > 0 ? xrAcuityPair.v.texture : rtXrEye.texture;
+        uniforms.uAcuityRtBlur.value = xrBakedAcuityBlur;
         uniforms.tBlurOD.value = rtXrBlurV.texture;
         uniforms.tDepthOD.value = rtXrEye.depthTexture;
         uniforms.uNear.value = eyeCam.near;
@@ -889,8 +978,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         uniforms.uXrEye.value = xrEyeSign;
         uniforms.uProjCenter.value.set(proj.projCenterX, proj.projCenterY);
         uniforms.uFovScale.value = proj.fovScale;
-        uniforms.uAcuityBlurDom.value = computeAcuityBlurUV(isRightEye ? f.vodAcuity : f.vosAcuity);
-        uniforms.uAcuityBlurNonDom.value = uniforms.uAcuityBlurDom.value;
+        uniforms.uAcuityBlurDom.value = eyeAcuityBlur;
+        uniforms.uAcuityBlurNonDom.value = eyeAcuityBlur;
         uniforms.uOcclOD.value = isRightEye ? (state.occlOD || 0) : (state.occlOS || 0);
         uniforms.uOcclNonDom.value = isRightEye ? (state.occlOS || 0) : (state.occlOD || 0);
         applyEyeClinicalUniforms(f, isRightEye ? 'OD' : 'OS', isThisEyeDom);
@@ -928,7 +1017,10 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       renderer.xr.enabled = prevXrEnabled;
       downUniforms.tSource.value = rtOD.texture;
       downUniforms.uTexel.value.set(1 / rtOD.width, 1 / rtOD.height);
+      downUniforms.uPerceptual.value = 0.0;
       uniforms.tColorOD.value = rtOD.texture;
+      uniforms.tAcuityOD.value = acuityPair.v ? acuityPair.v.texture : rtOD.texture;
+      uniforms.uAcuityRtBlur.value = 0.0;
       uniforms.tBlurOD.value = rtBlurV.texture;
       uniforms.tDepthOD.value = rtOD.depthTexture;
       uniforms.uNear.value = NEAR_CLIP;
@@ -986,6 +1078,10 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     rtBlurH.setSize(nextBlurW, nextBlurH);
     rtBlurV.setSize(nextBlurW, nextBlurH);
     rtNonDom.setSize(nextBlurW, nextBlurH);
+    if (acuityPair.h) {
+      const { acW, acH } = computeAcuityPassParams(bw, bh, 0, 1.0);
+      ensureAcuityPair(acuityPair, acW, acH);
+    }
     blurStepH.set(blurStepUV / newAspect, 0);
     downUniforms.uTexel.value.set(1 / bw, 1 / bh);
     uniforms.uAspect.value = newAspect;
@@ -999,9 +1095,13 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     rtNonDom.dispose();
     rtEyelidH.dispose();
     rtEyelidV.dispose();
+    acuityPair.h?.dispose();
+    acuityPair.v?.dispose();
     rtXrEye?.dispose();
     rtXrBlurH?.dispose();
     rtXrBlurV?.dispose();
+    xrAcuityPair.h?.dispose();
+    xrAcuityPair.v?.dispose();
     quadGeo.dispose();
     downMat.dispose();
     blurMat.dispose();
