@@ -571,7 +571,7 @@ export function createCalendar1994Texture() {
     ctx.font = 'bold 24px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('NOVEMBRE 1994', w * 0.5, 205);
+    ctx.fillText('GIUGNO 1994', w * 0.5, 205);
 
     const days = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
     ctx.font = 'bold 16px Arial, sans-serif';
@@ -580,12 +580,13 @@ export function createCalendar1994Texture() {
       ctx.fillText(days[c], 44 + c * 49, 250);
     }
 
+    // June 1, 1994 = Wednesday (col 2 in L..D); 30 days across 5 rows (June 2 was observed on Sunday in 1994)
     ctx.font = 'bold 22px Arial, sans-serif';
     for (let d = 1; d <= 30; d += 1) {
-      const idx = d;
+      const idx = d + 1;
       const col = idx % 7;
       const row = Math.floor(idx / 7);
-      ctx.fillStyle = col === 6 || d === 1 ? '#b4261e' : '#1f2329';
+      ctx.fillStyle = col === 6 ? '#b4261e' : '#1f2329';
       ctx.fillText(String(d), 44 + col * 49, 290 + row * 42);
     }
   });
@@ -644,18 +645,7 @@ export function createCampanileClockTexture() {
       ctx.lineTo(cx + Math.cos(a) * 108, cy + Math.sin(a) * 108);
       ctx.stroke();
     }
-    // Clock hands at ~10:10
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx - 48, cy - 30);
-    ctx.stroke();
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + 68, cy - 42);
-    ctx.stroke();
+    // Center pin only; 3D iron hands on campanile mesh rotate with Time-of-Day
     ctx.fillStyle = '#24211c';
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);

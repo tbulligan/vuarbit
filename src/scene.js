@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { TIME_OF_DAY_PRESETS, computeAmbientLight, computeWindowAmbientLight } from './personas.js';
+import {
+  TIME_OF_DAY_PRESETS,
+  computeAmbientLight,
+  computeWindowAmbientLight,
+  getClockTimeForTod,
+} from './personas.js';
 import { createPersonAssets, createStylizedPerson, populateClassmates } from './scene/classmates.js';
 import { CLASSROOM_FAR_CLIP, createClassroomExterior } from './scene/classroom_exterior.js';
 import { createUpgradedPickables, populateClassroomProps } from './scene/props.js';
@@ -168,7 +173,7 @@ function createBlackboardTexture() {
       `${weight} italic ${size}px "Segoe Print", "Bradley Hand", "Chalkboard SE", Georgia, cursive`.trim();
 
     // 1994 Italian 2ª Media (12yo) math lesson: Proporzioni, Frazioni, Teorema di Pitagora
-    drawHandwrittenLine(ctx, '25 novembre 1994', 1480, 92, {
+    drawHandwrittenLine(ctx, '3 giugno 1994', 1500, 92, {
       font: chalkFont(40),
       color: 'rgba(242, 243, 236, 0.85)',
       chalk: true,
@@ -906,11 +911,14 @@ export function createClassroomScene(renderer = null) {
   clockFace.rotateY(Math.PI / 2);
   clockGroup.add(addFocusMesh(clockFace));
 
+  const hourHandPivot = new THREE.Group();
+  hourHandPivot.position.set(0, 0, 0.022);
   const hourHand = new THREE.Mesh(
     new THREE.BoxGeometry(0.012, 0.09, 0.01),
     new THREE.MeshBasicMaterial({ color: '#1b1b1b' })
   );
-  hourHand.position.set(0, 0.035, 0.022);
+  hourHand.position.set(0, 0.035, 0);
+  hourHandPivot.add(hourHand);
   const minHandPivot = new THREE.Group();
   minHandPivot.position.set(0, 0, 0.025);
   const minHand = new THREE.Mesh(
@@ -919,7 +927,7 @@ export function createClassroomScene(renderer = null) {
   );
   minHand.position.set(0, 0.055, 0);
   minHandPivot.add(minHand);
-  clockGroup.add(hourHand, minHandPivot);
+  clockGroup.add(hourHandPivot, minHandPivot);
   scene.add(clockGroup);
 
   // Classroom door on right wall near front-right corner (as per reference photo)
@@ -1165,9 +1173,6 @@ export function createClassroomScene(renderer = null) {
 
       updateClassmates(simTime);
       updateProps(simTime);
-
-      // Subtle analog clock minute hand drift
-      minHandPivot.rotation.z = -simTime * 0.02;
     }
     exterior.update(dt, state);
 
@@ -1201,6 +1206,12 @@ export function createClassroomScene(renderer = null) {
       }
 
       scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24;
+    }
+    if (!state.settingsOpen || todChanged) {
+      const clk = getClockTimeForTod(todId);
+      const minSweep = -(simTime / 3600) * Math.PI * 2;
+      minHandPivot.rotation.z = clk.minuteRad + minSweep;
+      hourHandPivot.rotation.z = clk.hourRad + minSweep / 12;
     }
     if (lightsChanged) {
       lastLightsOn = lightsOn;

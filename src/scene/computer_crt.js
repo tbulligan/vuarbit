@@ -1,4 +1,5 @@
 import { t } from '../i18n.js';
+import { getClockTimeForTod } from '../personas.js';
 
 // shortcut: procedural 2.5D DDA raycaster + Canvas2D CRT phosphor/scanline overlay (no external video/WAD assets)
 
@@ -26,7 +27,8 @@ export function getCrtClickDirection(uvX) {
  * Night + Lamp OFF drops room into scotopic contrast so radiant HDR CRT dominates adaptation.
  */
 export function computeComputerLighting(timeOfDay, lightsOn) {
-  const tod = timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
+  const tod =
+    timeOfDay === 'foggy' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
   const lampOn = lightsOn !== false;
 
   if (tod === 'sunny') {
@@ -57,6 +59,36 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       neighborWindowEmissive: 0.0,
       crtEmissiveScale: 0.96,
       eyelidWindowFlux: 0.72,
+    };
+  }
+  if (tod === 'foggy') {
+    return {
+      tod,
+      lampOn,
+      skyTop: '#aeb8c1',
+      skyMid: '#c6cfd6',
+      skyHorizon: '#d9e0e5',
+      skyGain: 1.42,
+      nearHillHex: '#9ba8ae',
+      farPeakHex: '#bcc6cc',
+      fogColor: '#ced6dc',
+      fogNear: 10,
+      fogFar: 56,
+      sunVisible: false,
+      sunColor: '#e2e6ea',
+      sunInt: 0.45,
+      sunPos: [-34, 24, -14],
+      winColor: '#d0d9e0',
+      winInt: 1.55,
+      hemiSky: '#cbd4dc',
+      hemiGround: '#7a7874',
+      hemiInt: 0.42,
+      lampInt: lampOn ? 2.9 : 0.0,
+      lampEmissive: lampOn ? 3.5 : 0.0,
+      streetlightsOn: false,
+      neighborWindowEmissive: 0.35,
+      crtEmissiveScale: 1.02,
+      eyelidWindowFlux: 0.36,
     };
   }
   if (tod === 'dusk') {
@@ -1022,7 +1054,7 @@ export function createCrtScreenController() {
     ctx.stroke();
 
     // Dense dark-on-light text lines (tests albinism/cataract glare + AMD distortion + 0.65m blur)
-    const clockStr = tod === 'night' ? '22:15' : tod === 'dusk' ? '18:40' : '09:35';
+    const clockStr = getClockTimeForTod(tod).label;
     const docMaxW = ww - 44;
     ctx.fillStyle = '#080b10';
     ctx.textBaseline = 'top';
@@ -1046,7 +1078,7 @@ export function createCrtScreenController() {
     // Fine 10 px line + tabular calibration row for high-acuity intermediate testing
     ctx.font = '10px "Courier New", monospace';
     ctx.fillStyle = '#18202a';
-    ctx.fillText('10pt: 65 cm · 1.54 D · 1994-11-18 · ' + clockStr + ' · VGA 70Hz', wx + 18, ty + 2, docMaxW);
+    ctx.fillText('10pt: 65 cm · 1.54 D · 1994-06-03 · ' + clockStr + ' · VGA 70Hz', wx + 18, ty + 2, docMaxW);
     ctx.fillText('0123456789  ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklm', wx + 18, ty + 18, docMaxW);
 
     // Small clock widget bottom-right

@@ -48,6 +48,7 @@ import {
   computeTransientAdaptationGain,
   computeDazzleFactor,
   cycleTimeOfDay,
+  getClockTimeForTod,
 } from './personas.js';
 
 import {
@@ -108,6 +109,7 @@ export {
   computeTransientAdaptationGain,
   computeDazzleFactor,
   cycleTimeOfDay,
+  getClockTimeForTod,
 };
 
 export function clamp(value, min, max) {

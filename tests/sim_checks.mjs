@@ -41,6 +41,7 @@ import {
   computeTransientAdaptationGain,
   computeDazzleFactor,
   cycleTimeOfDay,
+  getClockTimeForTod,
   createSimState,
   detectTouchDevice,
   detectQuestBrowser,
@@ -772,12 +773,18 @@ updateSimState(stPresby, 0.016);
 assert.equal(stPresby.activeZone, 'near', 'progressive lens looking down must report near zone');
 
 // Time-of-Day & Ceiling Lights ambient lux ordering, cycling + Exam Room fixed clinical lane
-assert.deepEqual(Object.keys(TIME_OF_DAY_PRESETS), ['sunny', 'dusk', 'night']);
+assert.deepEqual(Object.keys(TIME_OF_DAY_PRESETS), ['foggy', 'sunny', 'dusk', 'night']);
+assert.equal(cycleTimeOfDay('foggy'), 'sunny');
 assert.equal(cycleTimeOfDay('sunny'), 'dusk');
 assert.equal(cycleTimeOfDay('dusk'), 'night');
-assert.equal(cycleTimeOfDay('night'), 'sunny');
+assert.equal(cycleTimeOfDay('night'), 'foggy');
 assert.equal(cycleTimeOfDay('invalid'), 'sunny');
 assert.equal(getSceneById('exam_room')?.fixedTimeOfDay, true, 'Exam Room must declare fixedTimeOfDay');
+assert.equal(
+  computeAmbientLight('sunny', true, 'exam_room'),
+  computeAmbientLight('foggy', true, 'exam_room'),
+  'Exam Room ambient light must stay invariant on foggy when lights are ON'
+);
 assert.equal(
   computeAmbientLight('sunny', true, 'exam_room'),
   computeAmbientLight('night', true, 'exam_room'),
@@ -2667,7 +2674,7 @@ for (const lang of LANGUAGES) {
     cam.position.copy(compApi.seatPose.position);
     cam.rotation.set(compApi.seatPose.pitch, compApi.seatPose.yaw, 0, 'YXZ');
     cam.updateMatrixWorld(true);
-    for (const tod of ['sunny', 'dusk', 'night']) {
+    for (const tod of ['sunny', 'foggy', 'dusk', 'night']) {
       for (const lightsOn of [true, false]) {
         stComp.timeOfDay = tod;
         stComp.lightsOn = lightsOn;
@@ -3902,6 +3909,78 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
   } finally {
     globalThis.document = prevDocSet;
   }
+}
+
+// P12: Foggy (Nebbia) 4th daytime weather preset + Bus Stop pedestrian peer separation
+{
+  // (a) Foggy ambient lux, window lux, URL roundtrip & localization
+  const luxSunnyCar = computeAmbientLight('sunny', true, 'car_passenger');
+  const luxFoggyCar = computeAmbientLight('foggy', true, 'car_passenger');
+  const luxDuskCar = computeAmbientLight('dusk', true, 'car_passenger');
+  assert.ok(
+    luxSunnyCar > luxFoggyCar && luxFoggyCar > luxDuskCar && luxFoggyCar > 0.50,
+    `Foggy must sit as a diffuse glare-free daytime baseline between Sunny and Dusk (${luxSunnyCar}, ${luxFoggyCar}, ${luxDuskCar})`
+  );
+  const luxClassSunnyOn = computeAmbientLight('sunny', true, 'classroom');
+  const luxClassFoggyOn = computeAmbientLight('foggy', true, 'classroom');
+  assert.ok(
+    luxClassFoggyOn < luxClassSunnyOn && luxClassFoggyOn > 0.65,
+    `Classroom Foggy + Lights ON (${luxClassFoggyOn}) must stay distinctly below Sunny + ON (${luxClassSunnyOn})`
+  );
+  const winFoggy = computeWindowAmbientLight(0.45, 'foggy', 1.0, 1.0);
+  assert.equal(winFoggy, 0.54, `Foggy window ambient must match outdoor foggy lux (0.54), got ${winFoggy}`);
+  const foggyQs = encodeCustomProfileParams(getPersonaById('cataracts').settings, {
+    personaId: 'cataracts',
+    sceneId: 'bus_stop',
+    timeOfDay: 'foggy',
+    lightsOn: true,
+    glassesOn: false,
+  });
+  assert.ok(foggyQs.includes('tod=foggy'), `Share URL must encode tod=foggy: ${foggyQs}`);
+  const foggyDec = decodeCustomProfileParams(foggyQs);
+  assert.equal(foggyDec.timeOfDay, 'foggy', 'Share URL decoder must preserve tod=foggy');
+  for (const lang of LANGUAGES) {
+    assert.ok(t(lang, 'opt.tod.foggy') !== 'opt.tod.foggy', `opt.tod.foggy must be localized in ${lang}`);
+  }
+  assert.ok(VR_PANEL_BUTTONS.some((b) => b.id === 'tod_foggy'), 'VR panel must expose tod_foggy button');
+  const clockLabels = new Set(['foggy', 'sunny', 'dusk', 'night'].map((tod) => getClockTimeForTod(tod).label));
+  assert.equal(clockLabels.size, 4, 'all 4 Time-of-Day presets must map to distinct clock times');
+  assert.equal(getClockTimeForTod('foggy').label, '06:30', 'Foggy Morning must show 06:30');
+  assert.equal(getClockTimeForTod('sunny').label, '11:15', 'Sunny Day must show 11:15');
+  assert.ok(getClockTimeForTod('foggy').tempC < getClockTimeForTod('sunny').tempC, 'Foggy Morning must be cooler than Sunny Day');
+  assert.ok(Math.abs(getClockTimeForTod('sunny').minuteRad + Math.PI * 0.5) < 1e-6, '15 min must rotate clockwise (-PI/2)');
+
+  // (b) Foggy scene lighting rigs: tightened fogNear/fogFar, sunless sky, daytime headlights & illuminated bus signs
+  const roadSunny = computeRoadLighting('sunny');
+  const roadFoggy = computeRoadLighting('foggy');
+  assert.equal(roadFoggy.sunVisible, false, 'Car Passenger Foggy must hide direct sun disc');
+  assert.ok(roadFoggy.fogFar < roadSunny.fogFar * 0.55, `Car Passenger Foggy fogFar (${roadFoggy.fogFar}) must tighten sharply vs Sunny (${roadSunny.fogFar})`);
+  assert.ok(roadFoggy.headlightEmissive > 5.0 && roadFoggy.taillightEmissive > 4.0, 'Car Passenger Foggy must illuminate daytime dipped headlights and taillights');
+
+  const dtSunny = computeDowntownLighting('sunny', true);
+  const dtFoggy = computeDowntownLighting('foggy', true);
+  assert.equal(dtFoggy.sunVisible, false, 'Downtown Foggy must hide direct sun disc');
+  assert.equal(dtFoggy.streetlightsOn, false, 'Downtown Foggy daytime must keep night streetlights off');
+  assert.ok(dtFoggy.fogFar < dtSunny.fogFar * 0.50, `Downtown Foggy fogFar (${dtFoggy.fogFar}) must tighten sharply vs Sunny (${dtSunny.fogFar})`);
+  assert.ok(dtFoggy.headlightEmissive > 5.0 && dtFoggy.busSignEmissive > dtSunny.busSignEmissive, 'Downtown Foggy must boost daytime headlights & bus route sign luminance');
+
+  const compSunny = computeComputerLighting('sunny', true);
+  const compFoggy = computeComputerLighting('foggy', true);
+  assert.equal(compFoggy.sunVisible, false, 'Computer Foggy must hide direct sun disc');
+  assert.ok(compFoggy.fogFar < compSunny.fogFar * 0.45, `Computer Foggy fogFar (${compFoggy.fogFar}) must veil hilltop vista`);
+  assert.ok(compFoggy.eyelidWindowFlux < compSunny.eyelidWindowFlux, 'Computer Foggy must lower direct window glare vs Sunny');
+
+  // (c) Downtown pedestrian-to-pedestrian yielding (no clipping through idle/other commuters)
+  const pedWalk = { kind: 'sidewalk', x: -1.35, z: 1.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, walkPhase: 0 };
+  const pedIdle = { kind: 'idle', x: -1.38, z: 1.68, dir: -1, speed: 0, walkPhase: 0 };
+  const greenSig = { roadAspect: 'red', pedAspect: 'green' };
+  stepPedestrian(pedWalk, 0.1, greenSig, null, [pedWalk, pedIdle]);
+  assert.equal(pedWalk.walking, false, 'sidewalk pedestrian must pause instead of clipping through a peer standing ahead');
+  assert.equal(pedWalk.z, 1.0, 'blocked pedestrian must not advance into peer');
+  const pedClear = { kind: 'sidewalk', x: -2.80, z: 1.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, walkPhase: 0 };
+  stepPedestrian(pedClear, 0.1, greenSig, null, [pedClear, pedIdle]);
+  assert.equal(pedClear.walking, true, 'pedestrian in clear walkway lane must walk smoothly past shelter commuter');
+  assert.ok(pedClear.z > 1.05, 'clear pedestrian must advance along Z');
 }
 
 console.log(

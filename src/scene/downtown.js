@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TIME_OF_DAY_PRESETS } from '../state.js';
+import { TIME_OF_DAY_PRESETS, getClockTimeForTod } from '../state.js';
 import { createPersonAssets, createStylizedPerson } from './classmates.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
 import {
@@ -1101,7 +1101,49 @@ export function createDowntownScene(renderer = null) {
     side: THREE.DoubleSide,
   });
   const pharmHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), pharmHaloMat);
-  pharmGroup.add(crossV, crossH, crossArm, pharmHalo);
+
+  // Period-accurate 1990s Italian Farmacia green-LED alternating clock / thermometer box beneath cross
+  const pharmLedCanvas = document.createElement('canvas');
+  pharmLedCanvas.width = 192;
+  pharmLedCanvas.height = 72;
+  const pharmLedCtx = pharmLedCanvas.getContext('2d');
+  const pharmLedTex = new THREE.CanvasTexture(pharmLedCanvas);
+  pharmLedTex.colorSpace = THREE.SRGBColorSpace;
+  let lastPharmLedStr = '';
+  function paintPharmLed(text) {
+    if (!pharmLedCtx || text === lastPharmLedStr) return;
+    lastPharmLedStr = text;
+    pharmLedCtx.fillStyle = '#061109';
+    pharmLedCtx.fillRect(0, 0, 192, 72);
+    pharmLedCtx.strokeStyle = '#183622';
+    pharmLedCtx.lineWidth = 4;
+    pharmLedCtx.strokeRect(3, 3, 186, 66);
+    pharmLedCtx.fillStyle = '#36ff6e';
+    pharmLedCtx.font = 'bold 42px monospace';
+    pharmLedCtx.textAlign = 'center';
+    pharmLedCtx.textBaseline = 'middle';
+    pharmLedCtx.fillText(text, 96, 38);
+    pharmLedTex.needsUpdate = true;
+  }
+  paintPharmLed('11:15');
+  const pharmLedBox = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.08), shared.trimMat);
+  pharmLedBox.position.set(0, -0.49, 0);
+  const pharmLedStrut = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.05), shared.trimMat);
+  pharmLedStrut.position.set(0, -0.36, 0);
+  const pharmLedMat = new THREE.MeshStandardMaterial({
+    map: pharmLedTex,
+    emissive: '#ffffff',
+    emissiveMap: pharmLedTex,
+    emissiveIntensity: 1.5,
+    roughness: 0.28,
+  });
+  const pharmLedFront = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.17), pharmLedMat);
+  pharmLedFront.position.set(0, -0.49, 0.043);
+  const pharmLedBack = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.17), pharmLedMat);
+  pharmLedBack.rotation.y = Math.PI;
+  pharmLedBack.position.set(0, -0.49, -0.043);
+
+  pharmGroup.add(crossV, crossH, crossArm, pharmHalo, pharmLedBox, pharmLedStrut, pharmLedFront, pharmLedBack);
   scene.add(pharmGroup);
 
   // Classic Italian blue Tabacchi "T" blade sign projecting from Bar Tabacchi portico
@@ -1550,7 +1592,7 @@ export function createDowntownScene(renderer = null) {
   const bagMat = new THREE.MeshStandardMaterial({ color: '#2f4558', roughness: 0.85 });
   const paperMat = new THREE.MeshStandardMaterial({ color: '#e5dfd0', roughness: 0.90 });
   const pedSpecs = [
-    { kind: 'sidewalk', x: -1.35, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', skin: '#dcad89', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.04 },
+    { kind: 'sidewalk', x: -2.80, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', skin: '#dcad89', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.04 },
     { kind: 'sidewalk', x: -4.18, z: 12.0, minZ: -24, maxZ: 24, dir: -1, speed: 1.15, shirt: '#944348', pants: '#343b48', hair: '#5a3b26', skin: '#f0d2bc', hairStyle: 'bob', expression: 'smile', prop: 'bag', scale: 0.98 },
     { kind: 'sidewalk', x: 10.15, z: -6.0, minZ: -26, maxZ: 22, dir: 1, speed: 1.20, shirt: '#496e52', pants: '#403b35', hair: '#251d17', skin: '#c9956f', hairStyle: 'parted', expression: 'warm', prop: 'paper', scale: 1.03 },
     { kind: 'crosswalk', x: -0.78, z: -10.3, minX: -1.15, maxX: 8.2, dir: 1, speed: 1.30, shirt: '#b67d36', pants: '#2e3a4a', hair: '#3d2a1e', skin: '#e8c2a2', hairStyle: 'ponytail', expression: 'neutral', prop: 'bag', scale: 0.99 },
@@ -1753,11 +1795,17 @@ export function createDowntownScene(renderer = null) {
     for (const sw of streetWetStreaks) sw.visible = showStreetWet;
 
     busRig.routeMat.emissiveIntensity = currentLight.busSignEmissive;
-    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : 0.03;
+    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn
+      ? 0.34
+      : currentLight.tod === 'foggy'
+        ? 0.16
+        : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
     porticoLampMat.emissiveIntensity = currentLight.shopsOn
-      ? 4.2
+      ? currentLight.tod === 'foggy'
+        ? 1.15
+        : 4.2
       : currentLight.streetlightsOn
         ? 0.45
         : 0.0;
@@ -1777,7 +1825,9 @@ export function createDowntownScene(renderer = null) {
     const upperWinInt = currentLight.shopsOn
       ? currentLight.tod === 'night'
         ? 1.55
-        : 0.95
+        : currentLight.tod === 'foggy'
+          ? 0.32
+          : 0.95
       : currentLight.streetlightsOn
         ? 0.22
         : 0.0;
@@ -1785,8 +1835,18 @@ export function createDowntownScene(renderer = null) {
       um.emissiveIntensity = upperWinInt;
     }
     pharmacyMat.emissiveIntensity = currentLight.pharmacyEmissive;
-    pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : 0.08;
-    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : 0.0;
+    pharmLedMat.emissiveIntensity = Math.max(1.1, currentLight.pharmacyEmissive * 0.58);
+    pharmHaloMat.opacity =
+      currentLight.tod === 'night' || currentLight.tod === 'dusk'
+        ? 0.42
+        : currentLight.tod === 'foggy'
+          ? 0.24
+          : 0.08;
+    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn
+      ? currentLight.tod === 'foggy'
+        ? 0.75
+        : 1.65
+      : 0.0;
     timetableMat.emissiveIntensity = currentLight.timetableEmissive;
   }
 
@@ -1805,6 +1865,10 @@ export function createDowntownScene(renderer = null) {
     if (!paused) {
       simTime += step;
     }
+
+    const pharmClk = getClockTimeForTod(todId);
+    const pharmShowTemp = Math.floor(simTime / 3.5) % 2 === 1;
+    paintPharmLed(pharmShowTemp ? `${pharmClk.tempC}°C` : pharmClk.label);
 
     const signalState = computeTrafficSignalState(simTime);
     const sigHalo = currentLight.wetness > 0.05 ? 0.35 + currentLight.wetness * 0.35 : 0.08;
@@ -1883,7 +1947,7 @@ export function createDowntownScene(renderer = null) {
       }
 
       for (const ped of pedestrians) {
-        stepPedestrian(ped, step, signalState, playerPos);
+        stepPedestrian(ped, step, signalState, playerPos, pedestrians);
         const gy = getDowntownGroundY(ped.x, ped.z);
         const bob = ped.walking ? Math.abs(Math.sin(ped.walkPhase)) * 0.032 : 0;
         ped.person.group.position.set(ped.x, gy + bob, ped.z);
@@ -1967,6 +2031,7 @@ export function createDowntownScene(renderer = null) {
         fermataTex,
         plaqueTex,
         tabacchiTex,
+        pharmLedTex,
         ...routeTextures,
         ...extraTextures,
       ],

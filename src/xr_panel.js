@@ -26,9 +26,10 @@ export const VR_PANEL_BUTTONS = Object.freeze([
   Object.freeze({ id: 'eyes_both', x: 0.24, y: 0.464, w: 0.22, h: 0.092 }),
   Object.freeze({ id: 'eyes_od', x: 0.48, y: 0.464, w: 0.22, h: 0.092 }),
   Object.freeze({ id: 'eyes_os', x: 0.72, y: 0.464, w: 0.23, h: 0.092 }),
-  Object.freeze({ id: 'tod_sunny', x: 0.24, y: 0.577, w: 0.22, h: 0.092 }),
-  Object.freeze({ id: 'tod_dusk', x: 0.48, y: 0.577, w: 0.22, h: 0.092 }),
-  Object.freeze({ id: 'tod_night', x: 0.72, y: 0.577, w: 0.23, h: 0.092 }),
+  Object.freeze({ id: 'tod_foggy', x: 0.24, y: 0.577, w: 0.167, h: 0.092 }),
+  Object.freeze({ id: 'tod_sunny', x: 0.421, y: 0.577, w: 0.167, h: 0.092 }),
+  Object.freeze({ id: 'tod_dusk', x: 0.602, y: 0.577, w: 0.167, h: 0.092 }),
+  Object.freeze({ id: 'tod_night', x: 0.783, y: 0.577, w: 0.167, h: 0.092 }),
   Object.freeze({ id: 'lights', x: 0.05, y: 0.692, w: 0.285, h: 0.092 }),
   Object.freeze({ id: 'glasses', x: 0.357, y: 0.692, w: 0.286, h: 0.092 }),
   Object.freeze({ id: 'compare', x: 0.665, y: 0.692, w: 0.285, h: 0.092 }),
@@ -152,6 +153,7 @@ export function createXrQuickPanel(callbacks = {}) {
       eyes_od: noUnilateral,
       eyes_os: noUnilateral,
       tod_sunny: fixedTod,
+      tod_foggy: fixedTod,
       tod_dusk: fixedTod,
       tod_night: fixedTod,
       lights: noLights,
@@ -337,6 +339,7 @@ export function createXrQuickPanel(callbacks = {}) {
       eyes_od: t(lang, 'vr.panel.eyesOD'),
       eyes_os: t(lang, 'vr.panel.eyesOS'),
       tod_sunny: t(lang, 'opt.tod.sunny'),
+      tod_foggy: t(lang, 'opt.tod.foggy'),
       tod_dusk: t(lang, 'opt.tod.dusk'),
       tod_night: t(lang, 'opt.tod.night'),
       lights: `${t(lang, 'vr.panel.lights')}: ${lightsOn ? t(lang, 'settings.on') : t(lang, 'settings.off')}`,
@@ -351,6 +354,7 @@ export function createXrQuickPanel(callbacks = {}) {
       eyes_od: eyeMode === 'OD' && !disabled.eyes_od,
       eyes_os: eyeMode === 'OS' && !disabled.eyes_os,
       tod_sunny: tod === 'sunny' && !disabled.tod_sunny,
+      tod_foggy: tod === 'foggy' && !disabled.tod_foggy,
       tod_dusk: tod === 'dusk' && !disabled.tod_dusk,
       tod_night: tod === 'night' && !disabled.tod_night,
       lights: lightsOn && !disabled.lights,
@@ -455,6 +459,7 @@ export function createXrQuickPanel(callbacks = {}) {
     else if (hoveredId === 'eyes_od') callbacks.onEyeMode?.('OD');
     else if (hoveredId === 'eyes_os') callbacks.onEyeMode?.('OS');
     else if (hoveredId === 'tod_sunny') callbacks.onTimeOfDay?.('sunny');
+    else if (hoveredId === 'tod_foggy') callbacks.onTimeOfDay?.('foggy');
     else if (hoveredId === 'tod_dusk') callbacks.onTimeOfDay?.('dusk');
     else if (hoveredId === 'tod_night') callbacks.onTimeOfDay?.('night');
     else if (hoveredId === 'lights') callbacks.onLightsToggle?.();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TIME_OF_DAY_PRESETS } from '../state.js';
+import { TIME_OF_DAY_PRESETS, getClockTimeForTod } from '../state.js';
 import {
   NO_RAYCAST,
   createEyeOcclusionTracker,
@@ -33,6 +33,7 @@ import {
   createRoadAsphaltTexture,
   createRoadSignTexture,
   createRoadsideGroundTexture,
+  paintCenterConsoleClock,
   paintMountainHorizonCanvas,
 } from './car_assets.js';
 import { createComicBookProp } from './comic_book.js';
@@ -1191,15 +1192,18 @@ export function createCarPassengerScene(renderer = null) {
       scene.fog.near = currentRoadLight.fogNear;
       scene.fog.far = currentRoadLight.fogFar;
       paintSky(currentRoadLight.skyTop, currentRoadLight.skyMid, currentRoadLight.skyHorizon);
-      paintMountainHorizonCanvas(
-        mtnCtx,
-        1024,
-        256,
-        currentRoadLight.mountainNear,
-        currentRoadLight.mountainFar,
-        currentRoadLight.fogColor
-      );
-      mtnTex.needsUpdate = true;
+      mountainRing.visible = todId !== 'foggy';
+      if (mountainRing.visible) {
+        paintMountainHorizonCanvas(
+          mtnCtx,
+          1024,
+          256,
+          currentRoadLight.mountainNear,
+          currentRoadLight.mountainFar,
+          currentRoadLight.fogColor
+        );
+        mtnTex.needsUpdate = true;
+      }
 
       sunDisk.visible = currentRoadLight.sunVisible;
       starField.visible = todId === 'night';
@@ -1225,6 +1229,7 @@ export function createCarPassengerScene(renderer = null) {
       taillightMat.emissiveIntensity = currentRoadLight.taillightEmissive;
       dashFaceMat.emissiveIntensity = currentRoadLight.dashEmissive;
       consoleFaceMat.emissiveIntensity = currentRoadLight.dashEmissive * 0.9;
+      paintCenterConsoleClock(consoleTex, getClockTimeForTod(todId).label);
       houseWindowMat.emissiveIntensity = currentRoadLight.houseWindowEmissive;
       mirrorMat.color.set(currentRoadLight.mirrorColor);
       glassMat.opacity = 0.005 + todPreset.outdoorLux * 0.032;
@@ -1235,8 +1240,8 @@ export function createCarPassengerScene(renderer = null) {
       ownBeamPoolMat.opacity = currentRoadLight.ownBeamPoolOpacity;
       ownBeamPoolMesh.visible = currentRoadLight.ownBeamPoolOpacity > 0.002;
 
-      reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : 0.2;
-      reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : 0.15;
+      reflectorRedMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.8 : todId === 'foggy' ? 0.75 : 0.2;
+      reflectorWhiteMat.emissiveIntensity = todId === 'night' || todId === 'dusk' ? 1.4 : todId === 'foggy' ? 0.65 : 0.15;
       scene.environmentIntensity = (todId === 'night' ? 0.015 : 0.018) + todPreset.outdoorLux * 0.28;
     }
 
@@ -1358,8 +1363,9 @@ export function createCarPassengerScene(renderer = null) {
         oncomingFlashLight.position.set(closestOncomingX, closestOncomingY + 0.85, closestOncomingZ + 2.2);
         const prox = Math.max(0, 1.0 - Math.abs(closestOncomingZ) / 48.0);
         const nearFade = Math.min(1, Math.max(0, (-closestOncomingZ - 1.0) / 4.5));
-        oncomingFlashLight.intensity = prox * prox * nearFade * currentRoadLight.headlightEmissive * 0.85;
-        comicHeadlightPulse = prox * prox * nearFade;
+        const flashGain = todId === 'foggy' ? 0.28 : 0.85;
+        oncomingFlashLight.intensity = prox * prox * nearFade * currentRoadLight.headlightEmissive * flashGain;
+        comicHeadlightPulse = prox * prox * nearFade * (todId === 'foggy' ? 0.35 : 1.0);
       } else {
         oncomingFlashLight.intensity = 0;
         comicHeadlightPulse = 0;

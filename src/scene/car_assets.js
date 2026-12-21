@@ -143,14 +143,19 @@ export function createCenterConsoleTexture() {
     ctx.strokeStyle = '#475569';
     ctx.strokeRect(154, 142, 180, 28);
 
-    // Glowing green FM frequency readout (classic 90s radio)
+    // Glowing green FM frequency + digital clock readout (classic 90s radio LCD)
     ctx.fillStyle = '#0c2618';
-    ctx.fillRect(154, 182, 180, 38);
+    ctx.fillRect(126, 182, 260, 38);
+    ctx.strokeStyle = '#1d4d32';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(126, 182, 260, 38);
     ctx.fillStyle = '#4ade80';
-    ctx.font = 'bold 24px monospace';
-    ctx.textAlign = 'center';
+    ctx.font = 'bold 21px monospace';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('FM 98.4', 244, 202);
+    ctx.fillText('FM 98.4', 138, 202);
+    ctx.textAlign = 'right';
+    ctx.fillText('11:15', 376, 202);
 
     // Volume/tuner knobs & preset buttons
     for (const kx of [86, 424]) {
@@ -197,6 +202,23 @@ export function createCenterConsoleTexture() {
       ctx.stroke();
     }
   });
+}
+
+/**
+ * Repaint only the glowing green digital clock digits on the 1990s car stereo LCD when Time-of-Day changes.
+ */
+export function paintCenterConsoleClock(tex, clockLabel) {
+  const canvas = tex?.image;
+  const ctx = canvas?.getContext?.('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#0c2618';
+  ctx.fillRect(272, 185, 110, 32);
+  ctx.fillStyle = '#4ade80';
+  ctx.font = 'bold 21px monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(clockLabel || '11:15'), 376, 202);
+  tex.needsUpdate = true;
 }
 
 /**

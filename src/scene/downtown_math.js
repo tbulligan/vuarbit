@@ -353,9 +353,9 @@ export function stepTrafficCar(
 
 /**
  * Advance a pedestrian (kind: 'sidewalk' walking along Z, or 'crosswalk' crossing X on green).
- * Pauses politely if player stands directly in their path so nobody ever clips through the viewer.
+ * Pauses politely if the player or another pedestrian stands directly ahead so nobody ever clips.
  */
-export function stepPedestrian(ped, dt, signalState, playerPos = null) {
+export function stepPedestrian(ped, dt, signalState, playerPos = null, peers = null) {
   const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
   if (step <= 0) return ped;
 
@@ -365,17 +365,35 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
     return ped;
   }
 
+  const isBlockedAhead = (axis) => {
+    const checkPos = (ox, oz) => {
+      if (!Number.isFinite(ox) || !Number.isFinite(oz)) return false;
+      if (axis === 'z') {
+        const dx = ox - ped.x;
+        const dz = (oz - ped.z) * ped.dir;
+        return Math.abs(dx) < 0.65 && dz > 0.0 && dz < 0.92;
+      }
+      const dz = oz - ped.z;
+      const dx = (ox - ped.x) * ped.dir;
+      return Math.abs(dz) < 0.65 && dx > 0.0 && dx < 0.92;
+    };
+    if (playerPos && checkPos(playerPos.x, playerPos.z)) return true;
+    if (Array.isArray(peers)) {
+      for (let i = 0; i < peers.length; i += 1) {
+        const other = peers[i];
+        if (!other || other === ped) continue;
+        if (checkPos(other.x, other.z)) return true;
+      }
+    }
+    return false;
+  };
+
   if (ped.kind === 'sidewalk') {
     const speed = ped.speed || 1.25;
-    // Yield politely if player stands directly ahead within ~0.85 m
-    if (playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)) {
-      const dx = playerPos.x - ped.x;
-      const dz = (playerPos.z - ped.z) * ped.dir;
-      if (Math.abs(dx) < 0.65 && dz > 0.0 && dz < 0.92) {
-        ped.walking = false;
-        ped.yaw = ped.dir > 0 ? Math.PI : 0;
-        return ped;
-      }
+    if (isBlockedAhead('z')) {
+      ped.walking = false;
+      ped.yaw = ped.dir > 0 ? Math.PI : 0;
+      return ped;
     }
     ped.z += ped.dir * speed * step;
     if (ped.z > ped.maxZ) {
@@ -404,14 +422,10 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
       return ped;
     }
 
-    if (playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)) {
-      const dz = playerPos.z - ped.z;
-      const dx = (playerPos.x - ped.x) * ped.dir;
-      if (Math.abs(dz) < 0.65 && dx > 0.0 && dx < 0.92) {
-        ped.walking = false;
-        ped.yaw = ped.dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-        return ped;
-      }
+    if (isBlockedAhead('x')) {
+      ped.walking = false;
+      ped.yaw = ped.dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+      return ped;
     }
 
     // Walk slightly brisker if caught on road during flashing amber clearance
@@ -437,9 +451,10 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
  * Urban day/dusk/night lighting & HDR emissive parameters for Piazza Primo Maggio.
  */
 export function computeDowntownLighting(timeOfDay, lightsOn) {
-  const tod = timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
+  const tod =
+    timeOfDay === 'foggy' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
   const streetOn = tod === 'dusk' || tod === 'night';
-  const shopsOn = lightsOn !== false && streetOn;
+  const shopsOn = lightsOn !== false && (streetOn || tod === 'foggy');
 
   if (tod === 'sunny') {
     return {
@@ -470,6 +485,38 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       shopWindowEmissive: 0.06,
       pharmacyEmissive: 2.2,
       timetableEmissive: 0.0,
+    };
+  }
+
+  if (tod === 'foggy') {
+    return {
+      tod,
+      streetlightsOn: false,
+      shopsOn,
+      skyTop: '#aeb8c0',
+      skyMid: '#c6cfd6',
+      skyHorizon: '#d8dfe4',
+      fogColor: '#cdd6dc',
+      fogNear: 10.0,
+      fogFar: 54.0,
+      sunVisible: false,
+      sunPos: [44.0, 34.0, -28.0],
+      sunEmissive: 0.0,
+      sunInt: 0.45,
+      hemiInt: 0.82,
+      roadRoughness: 0.60,
+      roadMetalness: 0.06,
+      wetness: 0.24,
+      headlightEmissive: 6.2,
+      taillightEmissive: 3.4,
+      brakeEmissive: 5.4,
+      busSignEmissive: 4.8,
+      signalEmissive: 5.2,
+      streetlightEmissive: 0.08,
+      streetlightPoolIntensity: 0.0,
+      shopWindowEmissive: shopsOn ? 0.28 : 0.04,
+      pharmacyEmissive: 3.8,
+      timetableEmissive: 0.04,
     };
   }
 

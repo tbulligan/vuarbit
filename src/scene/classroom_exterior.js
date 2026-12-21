@@ -229,6 +229,27 @@ const EXTERIOR_PALETTES = Object.freeze({
     glassColor: '#dce8f6',
     glassOpacity: 0.032,
   },
+  foggy: {
+    skyTop: '#aeb8c2',
+    skyMid: '#c6cfd6',
+    skyHorizon: '#d9e0e5',
+    skyGain: 1.48,
+    nearHill: '#9ca8ae',
+    farPeak: '#bcc6cc',
+    fogColor: '#ced6dc',
+    fogNear: 11,
+    fogFar: 48,
+    sunVisible: false,
+    sunColor: '#e2e6ea',
+    sunPos: [-92, 54, -22],
+    sunMult: 1.0,
+    lampsOn: false,
+    carLampsOn: true,
+    lampPoolInt: 0.0,
+    neighborEmissive: 0.28,
+    glassColor: '#d4dce2',
+    glassOpacity: 0.024,
+  },
   dusk: {
     skyTop: '#1d1e3e',
     skyMid: '#583b5f',
@@ -689,18 +710,22 @@ export function createClassroomExterior(scene, addFocusMesh) {
     skyTex.needsUpdate = true;
     skyMat.color.setScalar(pal.skyGain);
 
-    hazeHillColor.set(pal.nearHill);
-    hazeFogColor.set(pal.fogColor);
-    hazeHillColor.lerp(hazeFogColor, 0.36);
-    paintMountainHorizonCanvas(
-      mountainCtx,
-      mountainCanvas.width,
-      mountainCanvas.height,
-      `#${hazeHillColor.getHexString()}`,
-      pal.farPeak,
-      pal.fogColor
-    );
-    mountainTex.needsUpdate = true;
+    const isFoggy = todId === 'foggy';
+    mountainArc.visible = !isFoggy;
+    if (!isFoggy) {
+      hazeHillColor.set(pal.nearHill);
+      hazeFogColor.set(pal.fogColor);
+      hazeHillColor.lerp(hazeFogColor, 0.36);
+      paintMountainHorizonCanvas(
+        mountainCtx,
+        mountainCanvas.width,
+        mountainCanvas.height,
+        `#${hazeHillColor.getHexString()}`,
+        pal.farPeak,
+        pal.fogColor
+      );
+      mountainTex.needsUpdate = true;
+    }
 
     scene.background.set(pal.skyMid);
     if (scene.fog) {
@@ -718,7 +743,7 @@ export function createClassroomExterior(scene, addFocusMesh) {
     const isNight = todId === 'night';
     starField.visible = isNight;
     for (const b of birds) {
-      b.group.visible = !isNight;
+      b.group.visible = !isNight && !isFoggy;
     }
     for (const node of streetLampNodes) {
       node.visible = pal.lampsOn;
@@ -727,10 +752,11 @@ export function createClassroomExterior(scene, addFocusMesh) {
       pool.intensity = pal.lampPoolInt;
     }
     nightSkyglow.intensity = isNight ? 10.5 : 0.0;
+    const showCarLamps = Boolean(pal.lampsOn || pal.carLampsOn);
     for (const lamp of movingCarLamps) {
-      lamp.visible = pal.lampsOn;
+      lamp.visible = showCarLamps;
     }
-    carBeamLight.intensity = pal.lampsOn ? (isNight ? 9.0 : 4.5) : 0.0;
+    carBeamLight.intensity = pal.lampsOn ? (isNight ? 9.0 : 4.5) : pal.carLampsOn ? 2.2 : 0.0;
     for (const mat of palazzinaMats) {
       mat.emissiveIntensity = pal.neighborEmissive;
     }
@@ -744,7 +770,8 @@ export function createClassroomExterior(scene, addFocusMesh) {
     if (state?.settingsOpen) return;
     const step = Math.min(Math.max(dt || 0, 0), 0.1);
     outdoorTime += step;
-    if ((state?.timeOfDay || 'sunny') !== 'night') {
+    const todNow = state?.timeOfDay || 'sunny';
+    if (todNow !== 'night' && todNow !== 'foggy') {
       updateBirds(outdoorTime);
     }
     // One-way right -> left (-Z -> +Z when looking out -X classroom windows); cycle color & speed on wrap

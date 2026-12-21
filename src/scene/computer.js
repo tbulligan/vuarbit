@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeAmbientLight, computeWindowAmbientLight } from '../personas.js';
+import { computeAmbientLight, computeWindowAmbientLight, getClockTimeForTod } from '../personas.js';
 import { paintMountainHorizonCanvas } from './car_assets.js';
 import {
   createPalazzoUpperEmissiveTexture,
@@ -1193,10 +1193,21 @@ export function createComputerScene(renderer) {
   const campClockMat = new THREE.MeshStandardMaterial({ map: clockTex, roughness: 0.78 });
   const campClock = new THREE.Mesh(new THREE.CircleGeometry(0.95, 20), campClockMat);
   campClock.position.set(0, 13.6, 1.94);
+  const campHandMat = new THREE.MeshStandardMaterial({ color: '#1e1c18', roughness: 0.72 });
+  const campHourPivot = new THREE.Group();
+  campHourPivot.position.set(0, 13.6, 1.965);
+  const campHourHand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.50, 0.02), campHandMat);
+  campHourHand.position.set(0, 0.21, 0);
+  campHourPivot.add(campHourHand);
+  const campMinPivot = new THREE.Group();
+  campMinPivot.position.set(0, 13.6, 2.00);
+  const campMinHand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.02), campHandMat);
+  campMinHand.position.set(0, 0.31, 0);
+  campMinPivot.add(campMinHand);
   const campSpire = new THREE.Mesh(new THREE.ConeGeometry(2.3, 5.2, 4), roofMat);
   campSpire.rotation.y = Math.PI * 0.25;
   campSpire.position.y = 21.8;
-  campanileGroup.add(campShaft, campCornice, campBelfry, campClock, campSpire);
+  campanileGroup.add(campShaft, campCornice, campBelfry, campClock, campHourPivot, campMinPivot, campSpire);
   campanileGroup.position.set(-29.5, STREET_Y, -6.2);
   campanileGroup.rotation.y = Math.PI * 0.5;
   exteriorGroup.add(campanileGroup);
@@ -1429,19 +1440,27 @@ export function createComputerScene(renderer) {
     skyTex.needsUpdate = true;
     skyMat.color.setScalar(activeLighting.skyGain);
 
+    const isNight = activeLighting.tod === 'night';
+    const isFoggy = activeLighting.tod === 'foggy';
+    const campClk = getClockTimeForTod(activeLighting.tod);
+    campHourPivot.rotation.z = campClk.hourRad;
+    campMinPivot.rotation.z = campClk.minuteRad;
     // Blend distant foothills toward horizon fog so the circular hillside dissolves smoothly into mountainArc
-    hazeHillColor.set(activeLighting.nearHillHex);
-    hazeFogColor.set(activeLighting.fogColor);
-    hazeHillColor.lerp(hazeFogColor, 0.34);
-    paintMountainHorizonCanvas(
-      mountainCtx,
-      mountainCanvas.width,
-      mountainCanvas.height,
-      `#${hazeHillColor.getHexString()}`,
-      activeLighting.farPeakHex,
-      activeLighting.fogColor
-    );
-    mountainTex.needsUpdate = true;
+    mountainArc.visible = !isFoggy;
+    if (!isFoggy) {
+      hazeHillColor.set(activeLighting.nearHillHex);
+      hazeFogColor.set(activeLighting.fogColor);
+      hazeHillColor.lerp(hazeFogColor, 0.34);
+      paintMountainHorizonCanvas(
+        mountainCtx,
+        mountainCanvas.width,
+        mountainCanvas.height,
+        `#${hazeHillColor.getHexString()}`,
+        activeLighting.farPeakHex,
+        activeLighting.fogColor
+      );
+      mountainTex.needsUpdate = true;
+    }
 
     scene.background.set(activeLighting.skyMid);
     scene.fog.color.set(activeLighting.fogColor);
@@ -1475,16 +1494,21 @@ export function createComputerScene(renderer) {
     lampBulbMat.emissiveIntensity = activeLighting.lampEmissive * 0.72;
     lampInnerMat.emissiveIntensity = activeLighting.lampOn ? 1.4 : 0.0;
 
-    const isNight = activeLighting.tod === 'night';
     winGlassMat.color.set(
-      activeLighting.tod === 'sunny' ? '#dce8f6' : activeLighting.tod === 'dusk' ? '#7a8aa0' : '#1b2840'
+      activeLighting.tod === 'sunny'
+        ? '#dce8f6'
+        : isFoggy
+          ? '#cfd8e0'
+          : activeLighting.tod === 'dusk'
+            ? '#7a8aa0'
+            : '#1b2840'
     );
     winGlassMat.opacity =
-      activeLighting.tod === 'sunny' ? 0.035 : activeLighting.tod === 'dusk' ? 0.014 : 0.006;
+      activeLighting.tod === 'sunny' ? 0.035 : isFoggy ? 0.025 : activeLighting.tod === 'dusk' ? 0.014 : 0.006;
     starField.visible = isNight;
     nightSkyglow.intensity = isNight ? 11.5 : 0.0;
     nightStreetLamp.intensity = activeLighting.streetlightsOn ? (isNight ? 18.0 : 8.0) : 0.0;
-    const showBirds = !isNight;
+    const showBirds = !isNight && !isFoggy;
     for (const b of birds) {
       b.group.visible = showBirds;
     }
@@ -1494,7 +1518,13 @@ export function createComputerScene(renderer) {
 
     if (scene.environment) {
       scene.environmentIntensity =
-        activeLighting.tod === 'night' ? 0.012 : activeLighting.tod === 'dusk' ? 0.042 : 0.24;
+        activeLighting.tod === 'night'
+          ? 0.012
+          : activeLighting.tod === 'dusk'
+            ? 0.042
+            : isFoggy
+              ? 0.14
+              : 0.24;
     }
   }
 
@@ -1529,7 +1559,7 @@ export function createComputerScene(renderer) {
       hddPhase += step;
       outdoorTime += step;
       // Subtle gliding swallows soaring near the bell tower during daytime/dusk
-      if (tod !== 'night') {
+      if (tod !== 'night' && tod !== 'foggy') {
         updateBirds(outdoorTime);
       }
     }

@@ -64,10 +64,12 @@
 - [x] **Per-eye asymmetric clinical conditions (OD / OS independent)**: optional `Both | OD (R) | OS (L)` eye-scope toggle in Settings (with live 2D single-eye preview) unlinking OD & OS lateralizable pathologies (`glaucoma`, `amd`, `cataract`, `diabeticRetinopathy`) and refraction (`myopiaD`, `presbyopiaD`, `astigmatismD`, `astigmatismAxisDeg`) with `os_*` shareable URL + `localStorage` persistence and independent per-eye stereo WebXR rendering.
 - [x] **VR interaction polish**: subtle right-controller laser/aim indicator with interactive target highlight, stereo-centered VR held-object distance (`0.38 m` / `0.28 m` aphakic), and gaze-assisted VR booklet page flipping.
 
+### P12 — New Scenes & Features
+- [x] **Foggy Morning (*Mattina Nebbiosa*) 4th daytime weather preset**: low-contrast Friulian mist (`fogNear`/`fogFar` tightened, milky sunless sky, daytime headlights & illuminated bus signs, zero particle GPU overhead) as a daytime contrast-sensitivity & whiteout baseline for Cataracts, Glaucoma, AMD, and Ocular Albinism across outdoor & windowed scenes, synced TOD clocks across scenes (Classroom wall clock, Computer CRT & Campanile, Car stereo LCD, Bus Stop *Farmacia* alternating LED clock/°C), plus Bus Stop pedestrian peer separation.
+
 ---
 
 ## Next Up
 
-### P12 — New Scenes & Features
-- [ ] **Foggy (*Nebbia*) 4th daytime weather preset**: low-contrast Friulian mist (`fogNear`/`fogFar` tightened, milky sky, daytime headlights & illuminated bus signs, zero particle GPU overhead) as a daytime contrast-sensitivity & glare-free baseline for Cataracts, Glaucoma, AMD, and Ocular Albinism across outdoor & windowed scenes.
-- [ ] **Temporal glare persistence, negative afterimages & sustained-fixation adaptation**: lightweight retinal-locked temporal bleach/adaptation buffer (`64×64`–`96×96` ping-pong target in `optics.js` + `vision.frag.glsl`, 2D & VR) modeling localized photostress recovery after bright point sources (Exam Room glare lamp, oncoming headlights, sun, CRT; prolonged in Wet AMD/DR/RP/Cataracts/Albinism), complementary/inverted-color negative afterimages (e.g. green pharmacy cross → magenta ghost), and sustained-fixation local border/contrast adaptation.
+### P13 — Maybe / Minor Polish
+- [ ] **Closed-eyelid emitter balance (`Car Passenger` sun vs hood, `Computer` CRT)**: calibrate closed-eyelid light-field weighting so the small direct `sunDisk` always reads brighter than the wide car-hood specular reflection and an active CRT screen glows more strongly through closed lids without blowing out sunlit walls/sky (requires measuring live linear HDR values or separating true emissive emitters from reflected surfaces).

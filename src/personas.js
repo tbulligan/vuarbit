@@ -72,9 +72,26 @@ export function cyclePersonaId(current, step = 1) {
 }
 
 export const TIME_OF_DAY_PRESETS = Object.freeze({
+  foggy: Object.freeze({
+    id: 'foggy',
+    label: 'Foggy Morning',
+    skyBg: '#cfd6dc',
+    skyTop: '#aeb8c2',
+    skyPlane: '#d8dfe5',
+    skyGain: 1.45,
+    hemiSky: '#d2dae0',
+    hemiGround: '#8b8e8c',
+    hemiInt: 0.74,
+    sunColor: '#e2e6ea',
+    sunInt: 0.55,
+    sunPos: Object.freeze([-7.5, 5.5, -1.0]),
+    winColor: '#cfd8df',
+    winInt: 1.95,
+    outdoorLux: 0.54,
+  }),
   sunny: Object.freeze({
     id: 'sunny',
-    label: 'Sunny Morning',
+    label: 'Sunny Day',
     skyBg: '#b8d8f4',
     skyTop: '#5ca0e6',
     skyPlane: '#e8f3ff',
@@ -125,10 +142,25 @@ export const TIME_OF_DAY_PRESETS = Object.freeze({
   }),
 });
 
-const TIME_OF_DAY_ORDER = Object.freeze(['sunny', 'dusk', 'night']);
+const TIME_OF_DAY_ORDER = Object.freeze(['foggy', 'sunny', 'dusk', 'night']);
+
+const TIME_OF_DAY_CLOCK = Object.freeze({
+  foggy: Object.freeze({ hours: 6, minutes: 30, label: '06:30', tempC: 17 }),
+  sunny: Object.freeze({ hours: 11, minutes: 15, label: '11:15', tempC: 25 }),
+  dusk: Object.freeze({ hours: 20, minutes: 45, label: '20:45', tempC: 21 }),
+  night: Object.freeze({ hours: 22, minutes: 30, label: '22:30', tempC: 18 }),
+});
+
+export function getClockTimeForTod(timeOfDay) {
+  const c = TIME_OF_DAY_CLOCK[timeOfDay] || TIME_OF_DAY_CLOCK.sunny;
+  const minuteRad = -((c.minutes / 60) * Math.PI * 2);
+  const hourRad = -((((c.hours % 12) + c.minutes / 60) / 12) * Math.PI * 2);
+  return { ...c, hourRad, minuteRad };
+}
 
 export function cycleTimeOfDay(current) {
   const idx = TIME_OF_DAY_ORDER.indexOf(current);
+  if (idx < 0) return 'sunny';
   return TIME_OF_DAY_ORDER[(idx + 1) % TIME_OF_DAY_ORDER.length];
 }
 
@@ -150,8 +182,8 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
     const deskLampLux = lightsOn ? 0.34 : 0.0;
     return clamp(preset.outdoorLux * 0.62 + deskLampLux, 0.04, 1.0);
   }
-  const artLux = lightsOn ? 0.52 : 0.0;
-  return clamp(preset.outdoorLux * 0.78 + artLux, 0.03, 1.0);
+  const artLux = lightsOn ? 0.46 : 0.0;
+  return clamp(preset.outdoorLux * 0.54 + artLux, 0.03, 1.0);
 }
 
 /**
@@ -160,6 +192,7 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
  */
 const WINDOW_OUTDOOR_LUX = Object.freeze({
   sunny: 1.0,
+  foggy: 0.54,
   dusk: 0.22,
   night: 0.04,
 });
