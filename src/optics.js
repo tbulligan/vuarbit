@@ -17,6 +17,7 @@ import {
   stepRetinalAdaptation,
   computeTransientAdaptationGain,
   computeDazzleFactor,
+  getEyeSetting,
   resolveIolGlassesOptics,
 } from './personas.js';
 import visionFrag from './shaders/vision.frag.glsl?raw';
@@ -61,6 +62,7 @@ const DOWN_FRAG = /* glsl */ `
 const BLUR_FRAG = /* glsl */ `
   uniform sampler2D tSource;
   uniform vec2 uStep;
+  uniform float uHdrBoost;
   varying vec2 vUv;
 
   void main() {
@@ -69,7 +71,14 @@ const BLUR_FRAG = /* glsl */ `
     for (int i = -7; i <= 7; i++) {
       float fi = float(i);
       float w = exp(-0.5 * (fi * fi) / (3.3 * 3.3));
-      acc += texture2D(tSource, clamp(vUv + uStep * fi, vec2(0.002), vec2(0.998))).rgb * w;
+      vec3 c = texture2D(tSource, clamp(vUv + uStep * fi, vec2(0.002), vec2(0.998))).rgb;
+      if (uHdrBoost > 0.5) {
+        // Weight true HDR emitters (sun, headlights, lamps > 1.6) above wide PBR specular reflections (car hood <= 1.6)
+        float y = max(0.0, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+        float ex = max(0.0, y - 1.6);
+        c *= 1.0 + ex * 0.85 + ex * ex * 0.22;
+      }
+      acc += c * w;
       wSum += w;
     }
     gl_FragColor = vec4(acc / wSum, 1.0);
@@ -153,10 +162,15 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const rtBlurH = createBlurRenderTarget(blurW, blurH, rtType);
   const rtBlurV = createBlurRenderTarget(blurW, blurH, rtType);
   const rtNonDom = createEyeRenderTarget(blurW, blurH, 0, rtType);
+  // Compact 96x64 Nyquist-safe separable Gaussian pyramid targets for closed eyelids (zero slicing/diamond/kaleidoscope)
+  const rtEyelidH = createBlurRenderTarget(96, 64, rtType);
+  const rtEyelidV = createBlurRenderTarget(96, 64, rtType);
 
   const blurStepUV = 0.0042;
   const blurStepH = new THREE.Vector2(blurStepUV / aspect, 0);
   const blurStepV = new THREE.Vector2(0, blurStepUV);
+  const eyelidStepH = new THREE.Vector2(0.030, 0);
+  const eyelidStepV = new THREE.Vector2(0, 0.030);
   const xrBlurStepH = new THREE.Vector2(blurStepUV, 0);
   const xrBlurStepV = new THREE.Vector2(0, blurStepUV);
   let rtXrEye = null;
@@ -199,11 +213,13 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   const blurUniforms = {
     tSource: { value: rtBlurV.texture },
     uStep: { value: blurStepH },
+    uHdrBoost: { value: 0.0 },
   };
 
   const uniforms = {
     tColorOD: { value: rtOD.texture },
     tBlurOD: { value: rtBlurV.texture },
+    tEyelid: { value: rtEyelidV.texture },
     tDepthOD: { value: rtOD.depthTexture },
     tColorNonDom: { value: rtNonDom.texture },
     tDepthNonDom: { value: rtNonDom.depthTexture },
@@ -274,6 +290,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uProjCenter: { value: new THREE.Vector2(0.5, 0.5) },
     uFovScale: { value: 1.0 },
     uEyeSuppression: { value: 0.0 },
+    uVrClipFade: { value: 0.0 },
   };
 
   const quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -326,6 +343,17 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
   let smoothConvVergence = 1.0 / 3.8; // Smooth physiological vergence (diopters) prevents 1-frame ghost teleport across edges
   let smoothAccomVerg = 1.0 / 3.8; // Physiological crystalline-lens accommodation vergence (~0.3 s smooth pull)
   let snapScene = true;
+  const domAdaptConds = {
+    retinitisPigmentosa: 0,
+    amd: 0,
+    diabeticRetinopathy: 0,
+    glaucoma: 0,
+    albinism: 0,
+    cataract: 0,
+    aphakia: 0,
+    cvdType: 'none',
+    cvdSeverity: 0,
+  };
   let floaterLagX = 0;
   let floaterLagY = 0;
   let floaterVelX = 0;
@@ -424,7 +452,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     );
     mlnQuat.setFromEuler(mlnEuler);
 
-    // Refresh shadow map periodically when active, or immediately when lighting changes while paused
+    // Refresh shadow map periodically when active, or immediately when lighting changes while paused.
+    // In VR, skip periodic 2048x2048 shadow spikes on static-shadow scenes & closed eyelids to hold locked 90 Hz (prevents ATW glasses wobble).
     const shadowTod = state.timeOfDay || 'sunny';
     const shadowLights = state.lightsOn !== false;
     const lightingDirty = shadowTod !== lastShadowTod || shadowLights !== lastShadowLights;
@@ -432,13 +461,19 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       lastShadowTod = shadowTod;
       lastShadowLights = shadowLights;
       renderer.shadowMap.needsUpdate = true;
-    } else if (!state.settingsOpen) {
-      // Refresh every frame in sunlit Car Passenger so fast traffic & trees stay locked to their shadows; skip idle night pass
+    } else if (!state.settingsOpen && (state.eyelidClose || 0) < 0.995) {
       const isCarScene = state.sceneId === 'car_passenger';
       if (!(isCarScene && shadowTod === 'night')) {
-        const interval = isCarScene ? 1 : shadowInterval;
-        if (shadowFrame % interval === 0) {
-          renderer.shadowMap.needsUpdate = true;
+        if (state.xrPresenting) {
+          const xrInterval = isCarScene ? 2 : state.sceneId === 'classroom' ? 30 : 0;
+          if (xrInterval > 0 && shadowFrame % xrInterval === 0) {
+            renderer.shadowMap.needsUpdate = true;
+          }
+        } else {
+          const interval = isCarScene ? 1 : shadowInterval;
+          if (shadowFrame % interval === 0) {
+            renderer.shadowMap.needsUpdate = true;
+          }
         }
       }
       shadowFrame += 1;
@@ -459,18 +494,32 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       smoothAccomVerg += (targetAccom - smoothAccomVerg) * (1 - Math.exp(-5.5 * stepDtConv));
     }
 
-    // Single-state logarithmic (Weber-Fechner) retinal adaptation modulated by clinical pathology:
+    // Single-state logarithmic (Weber-Fechner) retinal adaptation modulated by clinical pathology (dominant eye):
+    const domEyeKey = state.previewEye === 'OD' || state.previewEye === 'OS'
+      ? state.previewEye
+      : domIsOS
+        ? 'OS'
+        : 'OD';
+    domAdaptConds.retinitisPigmentosa = getEyeSetting(s, 'retinitisPigmentosa', domEyeKey);
+    domAdaptConds.amd = getEyeSetting(s, 'amd', domEyeKey);
+    domAdaptConds.diabeticRetinopathy = getEyeSetting(s, 'diabeticRetinopathy', domEyeKey);
+    domAdaptConds.glaucoma = getEyeSetting(s, 'glaucoma', domEyeKey);
+    domAdaptConds.cataract = getEyeSetting(s, 'cataract', domEyeKey);
+    domAdaptConds.albinism = s.albinism || 0;
+    domAdaptConds.aphakia = s.aphakia || 0;
+    domAdaptConds.cvdType = s.cvdType || 'none';
+    domAdaptConds.cvdSeverity = s.cvdSeverity || 0;
     const sunglassesOn = !isNormal && Boolean(state.glassesOn) && lensProfile === 'sunglasses';
     const sceneAmbient = THREE.MathUtils.clamp((state.ambientLight ?? 1.0) * (sunglassesOn ? 0.55 : 1.0), 0.03, 1.0);
     const liveAmbient = THREE.MathUtils.lerp(sceneAmbient, 0.04, THREE.MathUtils.clamp(state.eyelidClose || 0, 0, 1));
     if (isNormal || snapNow) {
       adaptedAmbient = liveAmbient;
     } else {
-      adaptedAmbient = stepRetinalAdaptation(adaptedAmbient, liveAmbient, Math.min(dt || 0, 0.1), s, sunglassesOn);
+      adaptedAmbient = stepRetinalAdaptation(adaptedAmbient, liveAmbient, Math.min(dt || 0, 0.1), domAdaptConds, sunglassesOn);
     }
     const adaptedExposure = computeAdaptedExposure(adaptedAmbient);
     const transientGain = isNormal ? 1.0 : computeTransientAdaptationGain(liveAmbient, adaptedAmbient);
-    const dazzle = isNormal ? 0.0 : computeDazzleFactor(transientGain, s, sunglassesOn);
+    const dazzle = isNormal ? 0.0 : computeDazzleFactor(transientGain, domAdaptConds, sunglassesOn);
 
     // Two-layer overdamped viscoelastic vitreous fluid model (posterior near-retina gel + slow liquefied core + gravity settle)
     const lagDt = Math.min(dt || 0, 0.1);
@@ -531,6 +580,38 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     };
   }
 
+  function applyEyeClinicalUniforms(f, eye, isThisEyeDom = true) {
+    const { s } = f;
+    const isOs = eye === 'OS';
+    const hasExplicitOsMyopia = isOs && Boolean(s.os && Object.hasOwn(s.os, 'myopiaD'));
+    const hasExplicitOsAstig = isOs && Boolean(s.os && Object.hasOwn(s.os, 'astigmatismD'));
+    const hasExplicitOsAxis = isOs && Boolean(s.os && Object.hasOwn(s.os, 'astigmatismAxisDeg'));
+
+    uniforms.uGlaucoma.value = getEyeSetting(s, 'glaucoma', eye);
+    uniforms.uAmd.value = getEyeSetting(s, 'amd', eye);
+    uniforms.uCataract.value = getEyeSetting(s, 'cataract', eye);
+    uniforms.uDiabeticRetinopathy.value = getEyeSetting(s, 'diabeticRetinopathy', eye);
+    uniforms.uRetinitisPigmentosa.value = getEyeSetting(s, 'retinitisPigmentosa', eye);
+    uniforms.uPresbyopiaD.value = getEyeSetting(s, 'presbyopiaD', eye);
+
+    const baseMyopiaD = getEyeSetting(s, 'myopiaD', eye);
+    uniforms.uMyopiaD.value =
+      baseMyopiaD + (!isThisEyeDom && f.isIol && !hasExplicitOsMyopia ? f.iol.osExtraMyopiaD : 0);
+
+    const eyeAstigD = getEyeSetting(s, 'astigmatismD', eye);
+    const eyeAxisRad = THREE.MathUtils.degToRad(getEyeSetting(s, 'astigmatismAxisDeg', eye));
+    if (!isThisEyeDom && f.isIol && f.iol.osResidualCylD > 0.005 && !hasExplicitOsAstig) {
+      uniforms.uAstigmatismD.value = f.iol.osResidualCylD;
+      uniforms.uAstigmatismAxisRad.value = hasExplicitOsAxis ? eyeAxisRad : 0.0;
+    } else if (!isThisEyeDom && (s.aphakia || 0) > 0.5 && !hasExplicitOsAxis) {
+      uniforms.uAstigmatismD.value = eyeAstigD;
+      uniforms.uAstigmatismAxisRad.value = 0.0;
+    } else {
+      uniforms.uAstigmatismD.value = eyeAstigD;
+      uniforms.uAstigmatismAxisRad.value = eyeAxisRad;
+    }
+  }
+
   function applyCommonUniforms(state, f) {
     const { s } = f;
     uniforms.uTime.value = elapsed;
@@ -563,27 +644,52 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uniforms.uNearAddD.value = s.nearAddD ?? 4.0;
     uniforms.uLensCylD.value = f.activeLensCylD;
     uniforms.uLensAxisRad.value = THREE.MathUtils.degToRad(s.lensAxisDeg ?? 90);
-    uniforms.uMyopiaD.value = s.myopiaD || 0;
-    uniforms.uPresbyopiaD.value = s.presbyopiaD || 0;
-    uniforms.uAstigmatismD.value = s.astigmatismD || 0;
-    uniforms.uAstigmatismAxisRad.value = THREE.MathUtils.degToRad(s.astigmatismAxisDeg ?? 90);
     uniforms.uDomIsOS.value = f.domIsOS ? 1.0 : 0.0;
     // Slider 100% = 2x raw flash gain (matches clinical reference)
     uniforms.uPhospheneScale.value = (s.phosphenes ?? 1.0) * 2.0;
     uniforms.uFloaterScale.value = s.floaters ?? 1.0;
     uniforms.uFloaterLag.value.set(floaterLagX, floaterLagY);
     uniforms.uFloaterLagSlow.value.set(floaterSlowX, THREE.MathUtils.clamp(floaterSlowY + floaterGravityY, -0.30, 0.28));
-    uniforms.uGlaucoma.value = s.glaucoma || 0;
-    uniforms.uAmd.value = s.amd || 0;
     uniforms.uAlbinism.value = s.albinism || 0;
-    uniforms.uCataract.value = s.cataract || 0;
-    uniforms.uDiabeticRetinopathy.value = s.diabeticRetinopathy || 0;
-    uniforms.uRetinitisPigmentosa.value = s.retinitisPigmentosa || 0;
     uniforms.uCvdType.value = CVD_TYPE_MAP[s.cvdType] ?? 0;
     uniforms.uCvdSeverity.value = s.cvdSeverity || 0.0;
     uniforms.uOsExtraMyopiaD.value = f.isIol ? f.iol.osExtraMyopiaD : 0.0;
     uniforms.uOsResidualCylD.value = f.isIol ? f.iol.osResidualCylD : 0.0;
     uniforms.uIolHalo.value = f.isIol ? 1.0 : 0.0;
+    applyEyeClinicalUniforms(f, f.domIsOS ? 'OS' : 'OD', true);
+  }
+
+  function renderEyelidLightField(sourceTex, aspectVal, fovScaleVal = 1.0) {
+    const safeAspect = Math.max(0.5, aspectVal);
+    const invFov = 1.0 / Math.max(0.5, fovScaleVal);
+    // 2-stage cascaded separable Gaussian (each step <= input sigma -> zero slicing on point sun/lamps, zero bilinear diamonds)
+    const s1 = 0.014 * invFov;
+    eyelidStepH.set(s1 / safeAspect, 0);
+    eyelidStepV.set(0, s1);
+    blurUniforms.tSource.value = sourceTex;
+    blurUniforms.uStep.value = eyelidStepH;
+    blurUniforms.uHdrBoost.value = 1.0;
+    renderer.setRenderTarget(rtEyelidH);
+    renderer.render(blurScene, quadCamera);
+    blurUniforms.uHdrBoost.value = 0.0;
+
+    blurUniforms.tSource.value = rtEyelidH.texture;
+    blurUniforms.uStep.value = eyelidStepV;
+    renderer.setRenderTarget(rtEyelidV);
+    renderer.render(blurScene, quadCamera);
+
+    const s2 = 0.024 * invFov;
+    eyelidStepH.set(s2 / safeAspect, 0);
+    eyelidStepV.set(0, s2);
+    blurUniforms.tSource.value = rtEyelidV.texture;
+    blurUniforms.uStep.value = eyelidStepH;
+    renderer.setRenderTarget(rtEyelidH);
+    renderer.render(blurScene, quadCamera);
+
+    blurUniforms.tSource.value = rtEyelidH.texture;
+    blurUniforms.uStep.value = eyelidStepV;
+    renderer.setRenderTarget(rtEyelidV);
+    renderer.render(blurScene, quadCamera);
   }
 
   function render(dt, state) {
@@ -628,22 +734,23 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       renderer.render(activeScene, nonDomCamera);
     }
 
-    // Quarter-res Gaussian blur feeds aphakic/CoC bokeh, accommodative DoF (incl. Normal/Compare), pathologies & phosphene edge-gating
-    const needBlur = (state.eyelidClose || 0) < 0.995;
-    if (needBlur) {
-      downUniforms.tSource.value = rtOD.texture;
-      renderer.setRenderTarget(rtBlurV);
-      renderer.render(downScene, quadCamera);
+    // Quarter-res Gaussian blur feeds open-eye DoF/bokeh and band-limits closed-eyelid light field (prevents point-source slicing)
+    downUniforms.tSource.value = rtOD.texture;
+    renderer.setRenderTarget(rtBlurV);
+    renderer.render(downScene, quadCamera);
 
-      blurUniforms.tSource.value = rtBlurV.texture;
-      blurUniforms.uStep.value = blurStepH;
-      renderer.setRenderTarget(rtBlurH);
-      renderer.render(blurScene, quadCamera);
+    blurUniforms.tSource.value = rtBlurV.texture;
+    blurUniforms.uStep.value = blurStepH;
+    renderer.setRenderTarget(rtBlurH);
+    renderer.render(blurScene, quadCamera);
 
-      blurUniforms.tSource.value = rtBlurH.texture;
-      blurUniforms.uStep.value = blurStepV;
-      renderer.setRenderTarget(rtBlurV);
-      renderer.render(blurScene, quadCamera);
+    blurUniforms.tSource.value = rtBlurH.texture;
+    blurUniforms.uStep.value = blurStepV;
+    renderer.setRenderTarget(rtBlurV);
+    renderer.render(blurScene, quadCamera);
+
+    if ((state.eyelidClose || 0) > 0.005) {
+      renderEyelidLightField(rtBlurV.texture, odCamera.aspect, 1.0);
     }
 
     odCamera.position.copy(savedPos);
@@ -651,19 +758,32 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     odCamera.updateMatrixWorld(true);
 
     applyCommonUniforms(state, f);
-    uniforms.uHasNonDomRT.value = renderNonDom ? 1.0 : 0.0;
-    uniforms.uOcclOD.value = occlDom;
-    uniforms.uOcclNonDom.value = occlNonDom;
-    uniforms.uAcuityBlurDom.value = f.acuityBlurDom;
-    uniforms.uAcuityBlurNonDom.value = f.acuityBlurNonDom;
-    uniforms.uDiplopiaTan.value.set(
-      Math.tan(THREE.MathUtils.degToRad(f.dipDeg.dxDeg)),
-      Math.tan(THREE.MathUtils.degToRad(f.dipDeg.dyDeg)),
-    );
+    const previewEye = state.previewEye === 'OD' || state.previewEye === 'OS' ? state.previewEye : null;
+    if (previewEye) {
+      const previewBlur = computeAcuityBlurUV(previewEye === 'OS' ? f.vosAcuity : f.vodAcuity);
+      applyEyeClinicalUniforms(f, previewEye, previewEye === (f.domIsOS ? 'OS' : 'OD'));
+      uniforms.uHasNonDomRT.value = 0.0;
+      uniforms.uOcclOD.value = previewEye === 'OS' ? (state.occlOS || 0) : (state.occlOD || 0);
+      uniforms.uOcclNonDom.value = 0.0;
+      uniforms.uAcuityBlurDom.value = previewBlur;
+      uniforms.uAcuityBlurNonDom.value = previewBlur;
+      uniforms.uDiplopiaTan.value.set(0, 0);
+    } else {
+      uniforms.uHasNonDomRT.value = renderNonDom ? 1.0 : 0.0;
+      uniforms.uOcclOD.value = occlDom;
+      uniforms.uOcclNonDom.value = occlNonDom;
+      uniforms.uAcuityBlurDom.value = f.acuityBlurDom;
+      uniforms.uAcuityBlurNonDom.value = f.acuityBlurNonDom;
+      uniforms.uDiplopiaTan.value.set(
+        Math.tan(THREE.MathUtils.degToRad(f.dipDeg.dxDeg)),
+        Math.tan(THREE.MathUtils.degToRad(f.dipDeg.dyDeg)),
+      );
+    }
     uniforms.uXrEye.value = 0.0;
     uniforms.uProjCenter.value.set(0.5, 0.5);
     uniforms.uFovScale.value = 1.0;
     uniforms.uEyeSuppression.value = 0.0;
+    uniforms.uVrClipFade.value = 0.0;
 
     renderer.setRenderTarget(prevTarget);
     renderer.render(quadScene, quadCamera);
@@ -673,7 +793,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
    * Dual-eye stereo WebXR rendering: renders each physical eye (0 = OS Left, 1 = OD Right) through
    * the full clinical optics shader into the XR swapchain viewports, sharing one shadow map per frame.
    */
-  function renderXr(dt, state) {
+  function renderXr(dt, state, overlayScene = null) {
     const xrCam = renderer.xr?.getCamera?.();
     const eyeCameras = xrCam?.cameras;
     if (!eyeCameras || eyeCameras.length === 0) return;
@@ -683,7 +803,6 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     const f = stepOpticalFrame(dt, state);
     applyCommonUniforms(state, f);
 
-    const needBlur = (state.eyelidClose || 0) < 0.995;
     if (xrTarget) {
       savedXrViewport.copy(xrTarget.viewport);
       savedXrScissor.copy(xrTarget.scissor);
@@ -696,9 +815,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uHasNonDomRT.value = 0.0;
       uniforms.uDiplopiaTan.value.set(0, 0);
       uniforms.uEyeOffset.value.set(0, 0);
+      uniforms.uVrClipFade.value = THREE.MathUtils.clamp(state.vrClipFade || 0, 0, 1);
 
-      const domAstigD = f.s.astigmatismD || 0;
-      const domAstigAxisRad = THREE.MathUtils.degToRad(f.s.astigmatismAxisDeg ?? 90);
       for (let i = 0; i < eyeCameras.length; i++) {
         const eyeCam = eyeCameras[i];
         const vp = eyeCam.viewport;
@@ -739,24 +857,26 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         // Share single shadow-map pass across both eyes
         renderer.shadowMap.needsUpdate = false;
 
-        if (needBlur) {
-          downUniforms.tSource.value = rtXrEye.texture;
-          downUniforms.uTexel.value.set(1 / xrEyeW, 1 / xrEyeH);
-          renderer.setRenderTarget(rtXrBlurV);
-          renderer.render(downScene, quadCamera);
+        downUniforms.tSource.value = rtXrEye.texture;
+        downUniforms.uTexel.value.set(1 / xrEyeW, 1 / xrEyeH);
+        renderer.setRenderTarget(rtXrBlurV);
+        renderer.render(downScene, quadCamera);
 
-          const scaledBlurStep = blurStepUV / proj.fovScale;
-          xrBlurStepH.set(scaledBlurStep / eyeAspect, 0);
-          xrBlurStepV.set(0, scaledBlurStep);
-          blurUniforms.tSource.value = rtXrBlurV.texture;
-          blurUniforms.uStep.value = xrBlurStepH;
-          renderer.setRenderTarget(rtXrBlurH);
-          renderer.render(blurScene, quadCamera);
+        const scaledBlurStep = blurStepUV / proj.fovScale;
+        xrBlurStepH.set(scaledBlurStep / eyeAspect, 0);
+        xrBlurStepV.set(0, scaledBlurStep);
+        blurUniforms.tSource.value = rtXrBlurV.texture;
+        blurUniforms.uStep.value = xrBlurStepH;
+        renderer.setRenderTarget(rtXrBlurH);
+        renderer.render(blurScene, quadCamera);
 
-          blurUniforms.tSource.value = rtXrBlurH.texture;
-          blurUniforms.uStep.value = xrBlurStepV;
-          renderer.setRenderTarget(rtXrBlurV);
-          renderer.render(blurScene, quadCamera);
+        blurUniforms.tSource.value = rtXrBlurH.texture;
+        blurUniforms.uStep.value = xrBlurStepV;
+        renderer.setRenderTarget(rtXrBlurV);
+        renderer.render(blurScene, quadCamera);
+
+        if ((state.eyelidClose || 0) > 0.005) {
+          renderEyelidLightField(rtXrBlurV.texture, eyeAspect, proj.fovScale);
         }
 
         uniforms.tColorOD.value = rtXrEye.texture;
@@ -773,17 +893,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         uniforms.uAcuityBlurNonDom.value = uniforms.uAcuityBlurDom.value;
         uniforms.uOcclOD.value = isRightEye ? (state.occlOD || 0) : (state.occlOS || 0);
         uniforms.uOcclNonDom.value = isRightEye ? (state.occlOS || 0) : (state.occlOD || 0);
-        uniforms.uMyopiaD.value = (f.s.myopiaD || 0) + (f.isIol && !isThisEyeDom ? f.iol.osExtraMyopiaD : 0);
-        if (!isThisEyeDom && f.isIol && f.iol.osResidualCylD > 0.005) {
-          uniforms.uAstigmatismD.value = f.iol.osResidualCylD;
-          uniforms.uAstigmatismAxisRad.value = 0.0;
-        } else if (!isThisEyeDom && (f.s.aphakia || 0) > 0.5) {
-          uniforms.uAstigmatismD.value = domAstigD;
-          uniforms.uAstigmatismAxisRad.value = 0.0;
-        } else {
-          uniforms.uAstigmatismD.value = domAstigD;
-          uniforms.uAstigmatismAxisRad.value = domAstigAxisRad;
-        }
+        applyEyeClinicalUniforms(f, isRightEye ? 'OD' : 'OS', isThisEyeDom);
         uniforms.uEyeSuppression.value = computeXrEyeSuppression(
           state.focusStrength || 0,
           f.hasDiplopia,
@@ -803,6 +913,16 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
           renderer.setScissorTest(true);
         }
         renderer.render(quadScene, quadCamera);
+        // Post-shader pathology-immune overlay pass (VR quick-settings panel + laser): raw steady world eye pose (zero MLN/strabismus/blur)
+        if (overlayScene) {
+          xrEyeCamera.matrixWorld.copy(eyeCam.matrixWorld);
+          xrEyeCamera.matrixWorldInverse.copy(xrEyeCamera.matrixWorld).invert();
+          const prevAutoClear = renderer.autoClear;
+          renderer.autoClear = false;
+          renderer.clearDepth();
+          renderer.render(overlayScene, xrEyeCamera);
+          renderer.autoClear = prevAutoClear;
+        }
       }
     } finally {
       renderer.xr.enabled = prevXrEnabled;
@@ -819,9 +939,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uProjCenter.value.set(0.5, 0.5);
       uniforms.uFovScale.value = 1.0;
       uniforms.uEyeSuppression.value = 0.0;
-      uniforms.uMyopiaD.value = f.s.myopiaD || 0;
-      uniforms.uAstigmatismD.value = f.s.astigmatismD || 0;
-      uniforms.uAstigmatismAxisRad.value = THREE.MathUtils.degToRad(f.s.astigmatismAxisDeg ?? 90);
+      uniforms.uVrClipFade.value = 0.0;
+      applyEyeClinicalUniforms(f, f.domIsOS ? 'OS' : 'OD', true);
       uniforms.uFastOptics.value = isQuest ? 1.0 : 0.0;
       if (xrTarget) {
         xrTarget.viewport.copy(savedXrViewport);
@@ -878,6 +997,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     rtBlurH.dispose();
     rtBlurV.dispose();
     rtNonDom.dispose();
+    rtEyelidH.dispose();
+    rtEyelidV.dispose();
     rtXrEye?.dispose();
     rtXrBlurH?.dispose();
     rtXrBlurV?.dispose();

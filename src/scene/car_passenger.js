@@ -1076,9 +1076,21 @@ export function createCarPassengerScene(renderer = null) {
 
   const seatPose = {
     position: new THREE.Vector3(0.36, 1.16, 0.20),
+    xrPosition: new THREE.Vector3(0.36, 1.16, 0.16),
     yaw: 0.0,
     pitch: -0.02,
   };
+  const vrBounds = { minX: -0.72, maxX: 0.72, minZ: -0.36, maxZ: 1.15 };
+  const vrClipBoxes = [
+    { minX: 0.12, maxX: 0.60, minY: 0.45, maxY: 1.32, minZ: 0.37, maxZ: 0.52 },
+    { minX: -0.62, maxX: -0.14, minY: 0.45, maxY: 1.32, minZ: 0.31, maxZ: 0.48 },
+    { minX: -0.75, maxX: 0.75, minY: 0.45, maxY: 0.95, minZ: -0.95, maxZ: -0.26 },
+    { minX: -0.75, maxX: 0.75, minY: 0.95, maxY: 1.52, minZ: -0.95, maxZ: -0.34 },
+    { minX: -0.80, maxX: 0.80, minY: 1.44, maxY: 1.65, minZ: -0.35, maxZ: 1.65 },
+    { minX: 0.71, maxX: 0.95, minY: 0.40, maxY: 1.50, minZ: -0.45, maxZ: 1.55 },
+    { minX: -0.95, maxX: -0.71, minY: 0.40, maxY: 1.50, minZ: -0.45, maxZ: 1.55 },
+    { minX: -0.80, maxX: 0.80, minY: 0.40, maxY: 1.50, minZ: 1.15, maxZ: 1.65 },
+  ];
   const standPose = {
     position: seatPose.position.clone(),
     yaw: seatPose.yaw,
@@ -1433,6 +1445,9 @@ export function createCarPassengerScene(renderer = null) {
     standPose,
     pickables,
     colliders: [],
+    vrBounds,
+    vrClipBoxes,
+    vrCeilingY: 1.44,
     updateScene,
     dispose,
   };

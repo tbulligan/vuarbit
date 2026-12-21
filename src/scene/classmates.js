@@ -5,7 +5,8 @@ export function createPersonAssets() {
   const assets = {
     geos: {
       torso: new THREE.BoxGeometry(0.32, 0.44, 0.18),
-      shoulderCap: new THREE.BoxGeometry(0.35, 0.11, 0.19),
+      // Keep shoulderCap depth inside torso (0.172 < 0.18) so chest front/back stays one unbroken plane (zero horizontal slice/shadow seam)
+      shoulderCap: new THREE.BoxGeometry(0.35, 0.11, 0.172),
       collar: new THREE.CylinderGeometry(0.064, 0.074, 0.032, 10),
       neck: new THREE.CylinderGeometry(0.044, 0.050, 0.075, 10),
       head: new THREE.SphereGeometry(0.102, 14, 12),

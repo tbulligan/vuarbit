@@ -2,18 +2,24 @@ import * as THREE from 'three';
 import {
   applyStickDeadzone,
   clamp,
+  computeVrClipFade,
   cycleTimeOfDay,
   getSceneById,
   hasSuppressionMechanics,
+  setUnilateralEyeMode,
+  stepPrimarySeverity,
   stepSnapTurn,
   toggleCompareNormal,
   toggleGlasses,
 } from './state.js';
+import { NO_RAYCAST } from './scene/scene_utils.js';
+import { createXrQuickPanel } from './xr_panel.js';
 
 const DEFAULT_BOUNDS = { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 };
 const PLAYER_RADIUS = 0.30;
 const XR_WALK_SPEED = 2.0;
-const XR_FRAMEBUFFER_SCALE = 0.8;
+const XR_FRAMEBUFFER_SCALE = 0.85;
+const LASER_MAX_LEN = 2.2;
 
 function wrapAngleDelta(delta) {
   let d = delta;
@@ -34,9 +40,8 @@ function isBtnPressed(gp, idx) {
 }
 
 /**
- * WebXR immersive-vr session manager, HMD pose rig, and Quest Touch controller bindings.
- * Uses a dedicated rigCamera child of xrRig so odCamera stays root-level (world-space) and
- * keeps its 2D 62 deg FOV untouched after exiting VR.
+ * WebXR immersive-vr session manager, HMD pose rig, 6-DoF clipping guard,
+ * right-controller laser/hand-anchored held props, and in-VR 3D quick-settings panel.
  */
 export function createXrManager(renderer, state, sceneApi, controls, callbacks = {}) {
   let activeSceneApi = sceneApi;
@@ -53,16 +58,176 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   const rigCamera = new THREE.PerspectiveCamera(62, 1, 0.02, 30.0);
   xrRig.add(rigCamera);
 
+  // Subtle right-controller laser & tip reticle dot (non-raycastable, zero-GC)
+  const laserGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0, -1),
+  ]);
+  const laserMat = new THREE.LineBasicMaterial({
+    color: '#cfe4ff',
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    fog: false,
+  });
+  const laserLine = new THREE.Line(laserGeo, laserMat);
+  laserLine.name = 'vuarbit-xr-laser';
+  laserLine.visible = false;
+  laserLine.renderOrder = 20;
+  laserLine.raycast = NO_RAYCAST;
+
+  const dotGeo = new THREE.SphereGeometry(0.0055, 8, 8);
+  const dotMat = new THREE.MeshBasicMaterial({
+    color: '#e8f4ff',
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    fog: false,
+  });
+  const laserDot = new THREE.Mesh(dotGeo, dotMat);
+  laserDot.name = 'vuarbit-xr-laser-dot';
+  laserDot.visible = false;
+  laserDot.renderOrder = 21;
+  laserDot.raycast = NO_RAYCAST;
+
+  // Post-shader pathology-immune overlay scene (holds VR quick-settings panel + its laser & dot)
+  const xrOverlayScene = new THREE.Scene();
+  const overlayLaserPos = new Float32Array(6);
+  const overlayLaserGeo = new THREE.BufferGeometry();
+  overlayLaserGeo.setAttribute('position', new THREE.BufferAttribute(overlayLaserPos, 3));
+  const overlayLaserMat = new THREE.LineBasicMaterial({
+    color: '#cfe4ff',
+    transparent: true,
+    opacity: 0.72,
+    toneMapped: false,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+  });
+  const overlayLaserLine = new THREE.Line(overlayLaserGeo, overlayLaserMat);
+  overlayLaserLine.frustumCulled = false;
+  overlayLaserLine.visible = false;
+  overlayLaserLine.renderOrder = 20;
+  overlayLaserLine.raycast = NO_RAYCAST;
+
+  const overlayDotMat = new THREE.MeshBasicMaterial({
+    color: '#eef6ff',
+    transparent: true,
+    opacity: 0.95,
+    toneMapped: false,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+  });
+  const overlayLaserDot = new THREE.Mesh(dotGeo, overlayDotMat);
+  overlayLaserDot.visible = false;
+  overlayLaserDot.renderOrder = 21;
+  overlayLaserDot.raycast = NO_RAYCAST;
+  xrOverlayScene.add(overlayLaserLine, overlayLaserDot);
+
+  // WebXR target-ray controller tracking (slots 0 & 1) for right laser aiming & quick-settings panel
+  const ctrlSlots = [];
+  let rightSlotIdx = -1;
+  const ctrlCleanups = [];
+
+  function resolveRightSlot() {
+    let fallback = -1;
+    for (let i = 0; i < ctrlSlots.length; i += 1) {
+      const slot = ctrlSlots[i];
+      if (!slot.connected) continue;
+      if (slot.handedness === 'right') return i;
+      if (fallback < 0 && slot.handedness !== 'left') fallback = i;
+    }
+    return fallback;
+  }
+
+  function attachLaserToRightSlot() {
+    if (laserLine.parent) laserLine.parent.remove(laserLine);
+    if (laserDot.parent) laserDot.parent.remove(laserDot);
+    rightSlotIdx = resolveRightSlot();
+    if (rightSlotIdx >= 0) {
+      ctrlSlots[rightSlotIdx].ray.add(laserLine);
+      ctrlSlots[rightSlotIdx].ray.add(laserDot);
+    } else {
+      laserLine.visible = false;
+      laserDot.visible = false;
+    }
+  }
+
+  if (renderer?.xr?.getController) {
+    for (let i = 0; i < 2; i += 1) {
+      const ray = renderer.xr.getController(i);
+      xrRig.add(ray);
+      const slot = { ray, connected: false, handedness: null };
+      ctrlSlots.push(slot);
+
+      const onConnected = (ev) => {
+        slot.connected = true;
+        slot.handedness = ev?.data?.handedness || null;
+        attachLaserToRightSlot();
+      };
+      const onDisconnected = () => {
+        slot.connected = false;
+        slot.handedness = null;
+        attachLaserToRightSlot();
+      };
+      ray.addEventListener?.('connected', onConnected);
+      ray.addEventListener?.('disconnected', onDisconnected);
+      ctrlCleanups.push(() => {
+        ray.removeEventListener?.('connected', onConnected);
+        ray.removeEventListener?.('disconnected', onDisconnected);
+      });
+    }
+  }
+
+  // Diegetic in-VR 3D quick-settings panel (Left Grip + X chord, rendered pathology-immune in xrOverlayScene)
+  const quickPanel = createXrQuickPanel({
+    onCyclePersona(dir) {
+      callbacks.onCyclePersona?.(dir);
+    },
+    onStepSeverity(dir) {
+      stepPrimarySeverity(state, dir);
+    },
+    onCycleScene(dir) {
+      callbacks.onCycleScene?.(dir);
+    },
+    onEyeMode(mode) {
+      setUnilateralEyeMode(state, mode);
+    },
+    onTimeOfDay(tod) {
+      if (!getSceneById(state.sceneId)?.fixedTimeOfDay) {
+        state.timeOfDay = tod;
+      }
+    },
+    onLightsToggle() {
+      if (state.sceneId !== 'car_passenger') {
+        state.lightsOn = state.lightsOn === false;
+      }
+    },
+    onGlassesToggle() {
+      toggleGlasses(state);
+    },
+    onCompareToggle() {
+      toggleCompareNormal(state);
+    },
+    onExitVr() {
+      exitVr();
+    },
+  });
+  xrOverlayScene.add(quickPanel.mesh);
+  let panelNeedsReposition = false;
+
   const standPos = activeSceneApi.standPose.position.clone();
   let standEyeY = activeSceneApi.standPose.position.y || 1.40;
   let standBaseGroundY = activeSceneApi.getGroundY ? activeSceneApi.getGroundY(standPos.x, standPos.z) : 0;
   let smoothedGroundY = standBaseGroundY;
-  let seatPos = activeSceneApi.seatPose.position;
+  let seatPos = activeSceneApi.seatPose.xrPosition || activeSceneApi.seatPose.position;
   let rigYaw = activeSceneApi.seatPose?.xrYaw ?? activeSceneApi.seatPose?.yaw ?? 0;
   let seatPanX = 0;
   let seatPanZ = 0;
 
   let snapLatched = false;
+  let lGripChordUsed = false;
   const prevBtns = {
     rTrig: false,
     lTrig: false,
@@ -89,6 +254,12 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   const hmdForward = new THREE.Vector3();
   const hmdRight = new THREE.Vector3();
   const moveDir = new THREE.Vector3();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const rayQuat = new THREE.Quaternion();
+  const rayScale = new THREE.Vector3();
+  const panelRaycaster = new THREE.Raycaster();
+  const panelHits = [];
 
   if (renderer?.xr) {
     renderer.xr.enabled = true;
@@ -99,6 +270,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
 
   function resetButtonState() {
     snapLatched = false;
+    lGripChordUsed = false;
     for (const k of Object.keys(prevBtns)) {
       prevBtns[k] = false;
     }
@@ -117,7 +289,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     standEyeY = activeSceneApi.standPose.position.y || 1.40;
     standBaseGroundY = activeSceneApi.getGroundY ? activeSceneApi.getGroundY(standPos.x, standPos.z) : 0;
     smoothedGroundY = standBaseGroundY;
-    seatPos = activeSceneApi.seatPose.position;
+    seatPos = activeSceneApi.seatPose.xrPosition || activeSceneApi.seatPose.position;
     const pose = state.mode === 'seated' ? activeSceneApi.seatPose : activeSceneApi.standPose;
     rigYaw = pose?.xrYaw ?? pose?.yaw ?? 0;
     hasPrevHmd = false;
@@ -190,13 +362,120 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     xrRig.updateMatrixWorld(true);
   }
 
+  function getRightAimRay(headCamera) {
+    if (rightSlotIdx >= 0 && ctrlSlots[rightSlotIdx]?.connected) {
+      const ctrl = ctrlSlots[rightSlotIdx].ray;
+      ctrl.updateMatrixWorld(true);
+      ctrl.matrixWorld.decompose(rayOrigin, rayQuat, rayScale);
+      rayDir.set(0, 0, -1).applyQuaternion(rayQuat).normalize();
+      return { hasControllerRay: true, origin: rayOrigin, direction: rayDir };
+    }
+    if (headCamera) {
+      rayOrigin.copy(headCamera.position);
+      headCamera.getWorldDirection(rayDir);
+      return { hasControllerRay: false, origin: rayOrigin, direction: rayDir };
+    }
+    return null;
+  }
+
+  function updateLaserPointer(headCamera) {
+    const hasRightCtrl = rightSlotIdx >= 0 && ctrlSlots[rightSlotIdx]?.connected;
+    const panelOpen = quickPanel.isOpen();
+    const showLaser = presenting && hasRightCtrl && !state.eyesClosed && (panelOpen || !state.holding);
+    if (!showLaser) {
+      laserLine.visible = false;
+      laserDot.visible = false;
+      overlayLaserLine.visible = false;
+      overlayLaserDot.visible = false;
+      if (panelOpen && headCamera) {
+        // Fallback head-gaze pointer when no controller ray is connected
+        panelRaycaster.set(headCamera.position, headCamera.getWorldDirection(rayDir));
+        panelRaycaster.near = 0.05;
+        panelRaycaster.far = 3.0;
+        panelHits.length = 0;
+        panelRaycaster.intersectObject(quickPanel.mesh, false, panelHits);
+        quickPanel.setHoverUv(panelHits.length > 0 ? panelHits[0].uv : null);
+      }
+      return;
+    }
+
+    const aim = getRightAimRay(headCamera);
+    if (!aim) {
+      laserLine.visible = false;
+      laserDot.visible = false;
+      overlayLaserLine.visible = false;
+      overlayLaserDot.visible = false;
+      return;
+    }
+
+    let len = LASER_MAX_LEN;
+    let isTarget = false;
+    if (panelOpen) {
+      // Render laser + dot inside pathology-immune xrOverlayScene when quick panel is open
+      laserLine.visible = false;
+      laserDot.visible = false;
+      panelRaycaster.set(aim.origin, aim.direction);
+      panelRaycaster.near = 0.05;
+      panelRaycaster.far = 3.0;
+      panelHits.length = 0;
+      panelRaycaster.intersectObject(quickPanel.mesh, false, panelHits);
+      if (panelHits.length > 0) {
+        len = panelHits[0].distance;
+        const hov = quickPanel.setHoverUv(panelHits[0].uv);
+        isTarget = Boolean(hov);
+      } else {
+        quickPanel.setHoverUv(null);
+      }
+      const endX = aim.origin.x + aim.direction.x * Math.max(0.05, len);
+      const endY = aim.origin.y + aim.direction.y * Math.max(0.05, len);
+      const endZ = aim.origin.z + aim.direction.z * Math.max(0.05, len);
+      overlayLaserPos[0] = aim.origin.x;
+      overlayLaserPos[1] = aim.origin.y;
+      overlayLaserPos[2] = aim.origin.z;
+      overlayLaserPos[3] = endX;
+      overlayLaserPos[4] = endY;
+      overlayLaserPos[5] = endZ;
+      overlayLaserGeo.attributes.position.needsUpdate = true;
+      overlayLaserLine.visible = true;
+      overlayLaserMat.opacity = isTarget ? 0.92 : 0.48;
+      overlayLaserMat.color.set(isTarget ? '#8cc8ff' : '#d6e8ff');
+      overlayLaserDot.visible = panelHits.length > 0;
+      overlayLaserDot.position.set(endX, endY, endZ);
+      overlayDotMat.opacity = isTarget ? 1.0 : 0.60;
+      return;
+    }
+
+    overlayLaserLine.visible = false;
+    overlayLaserDot.visible = false;
+    const hit = controls.hitTestRay?.(aim.origin, aim.direction, LASER_MAX_LEN);
+    if (hit) {
+      len = Math.min(LASER_MAX_LEN, hit.distance);
+      isTarget = true;
+    }
+
+    laserLine.visible = true;
+    laserLine.scale.set(1, 1, Math.max(0.05, len));
+    laserMat.opacity = isTarget ? 0.78 : 0.32;
+    laserMat.color.set(isTarget ? '#8cc8ff' : '#cfe4ff');
+
+    laserDot.visible = isTarget;
+    laserDot.position.set(0, 0, -Math.max(0.05, len));
+    dotMat.opacity = isTarget ? 0.95 : 0.45;
+  }
+
   function onSessionEnd() {
     activeSession = null;
     if (!presenting && !state.xrPresenting) return;
     presenting = false;
     state.xrPresenting = false;
     state.squinting = false;
+    state.vrClipFade = 0;
     hasPrevHmd = false;
+    laserLine.visible = false;
+    laserDot.visible = false;
+    overlayLaserLine.visible = false;
+    overlayLaserDot.visible = false;
+    quickPanel.close();
     resetButtonState();
     if (xrRig.parent) {
       xrRig.parent.remove(xrRig);
@@ -218,9 +497,10 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
       }
       activeSession = acquiredSession;
       await renderer.xr.setSession(acquiredSession);
-      renderer.xr.setFoveation?.(1.0);
+      renderer.xr.setFoveation?.(0.85);
       presenting = true;
       state.xrPresenting = true;
+      state.vrClipFade = 0;
       resetButtonState();
       if (xrRig.parent !== activeSceneApi.scene) {
         activeSceneApi.scene.add(xrRig);
@@ -259,9 +539,13 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     activeSceneApi = nextSceneApi;
     colliders = activeSceneApi.colliders || [];
     bounds = activeSceneApi.bounds || DEFAULT_BOUNDS;
+    state.vrClipFade = 0;
     if (presenting) {
       activeSceneApi.scene.add(xrRig);
       syncRigFromScene(false);
+      if (quickPanel.isOpen()) {
+        panelNeedsReposition = true;
+      }
     }
   }
 
@@ -292,6 +576,30 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     // Continuous squint on Right Grip hold
     state.squinting = !state.eyesClosed && rGrip;
 
+    // Left Grip + X chord toggles the in-VR 3D quick-settings panel (without misfiring Focus or Time of Day)
+    if (lGrip && xBtn && !prevBtns.x) {
+      lGripChordUsed = true;
+      if (quickPanel.isOpen()) {
+        quickPanel.close();
+      } else {
+        if (state.eyesClosed) {
+          state.eyesClosed = false;
+          state.focusing = hasSuppressionMechanics(state.settings);
+        }
+        quickPanel.open(headCamera, state);
+      }
+    } else if (xBtn && !prevBtns.x && !lGrip && !getSceneById(state.sceneId)?.fixedTimeOfDay) {
+      state.timeOfDay = cycleTimeOfDay(state.timeOfDay);
+    }
+
+    // Left Grip release (when not used as panel chord) toggles Focus suppression
+    if (!lGrip && prevBtns.lGrip) {
+      if (!lGripChordUsed && !state.eyesClosed) {
+        state.focusing = !state.focusing;
+      }
+      lGripChordUsed = false;
+    }
+
     // Edge-triggered clinical & interaction controls
     if (aBtn && !prevBtns.a) {
       toggleGlasses(state);
@@ -299,19 +607,14 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     if (bBtn && !prevBtns.b) {
       toggleCompareNormal(state);
     }
-    if (xBtn && !prevBtns.x && !getSceneById(state.sceneId)?.fixedTimeOfDay) {
-      state.timeOfDay = cycleTimeOfDay(state.timeOfDay);
-    }
     if (yBtn && !prevBtns.y) {
       state.eyesClosed = !state.eyesClosed;
       if (state.eyesClosed) {
         state.focusing = false;
+        if (quickPanel.isOpen()) quickPanel.close();
       } else {
         state.focusing = hasSuppressionMechanics(state.settings);
       }
-    }
-    if (lGrip && !prevBtns.lGrip && !state.eyesClosed) {
-      state.focusing = !state.focusing;
     }
     if (lStickBtn && !prevBtns.lStick && state.sceneId !== 'car_passenger') {
       state.lightsOn = state.lightsOn === false;
@@ -324,15 +627,28 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
       controls.toggleGrab(headCamera);
     }
     if (rTrig && !prevBtns.rTrig) {
-      if (state.holding) {
-        const acted = controls.triggerPrimaryAction(headCamera);
+      if (quickPanel.isOpen()) {
+        if (!state.eyesClosed) {
+          quickPanel.triggerHovered(state);
+        }
+      } else if (state.holding) {
+        const acted = controls.triggerPrimaryAction(headCamera, true);
         if (!acted) {
           controls.toggleGrab(headCamera);
         }
       } else {
-        const grabbed = controls.toggleGrab(headCamera);
-        if (!grabbed) {
-          controls.triggerPrimaryAction(headCamera);
+        const aim = getRightAimRay(headCamera);
+        let handled = false;
+        if (aim?.hasControllerRay) {
+          handled =
+            Boolean(controls.grabWithRay?.(aim.origin, aim.direction, LASER_MAX_LEN)) ||
+            Boolean(controls.triggerActionWithRay?.(aim.origin, aim.direction, LASER_MAX_LEN));
+        }
+        if (!handled) {
+          const grabbed = controls.toggleGrab(headCamera);
+          if (!grabbed) {
+            controls.triggerPrimaryAction(headCamera);
+          }
         }
       }
     }
@@ -372,7 +688,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
       }
     }
 
-    // Left thumbstick: HMD-oriented walk (standing), desk pan (seated), or held XY
+    // Left thumbstick: HMD-oriented walk (standing), desk pan (seated), or head-anchored held XY
     const lStick = readStickAxes(leftGp);
     const lx = applyStickDeadzone(lStick.x);
     const ly = applyStickDeadzone(lStick.y);
@@ -455,7 +771,29 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     xrCam.matrixWorld.decompose(headCamera.position, headCamera.quaternion, headCamera.scale);
     headCamera.updateMatrixWorld(true);
 
-    // 3. Feed HMD angular velocity into Alexander's law MLN fast-pan spikes and vitreous floater inertia
+    // Reposition open quick panel cleanly after a scene switch inside VR
+    if (panelNeedsReposition && quickPanel.isOpen()) {
+      panelNeedsReposition = false;
+      quickPanel.placeInFrontOf(headCamera);
+    }
+
+    // 3. Update right-controller laser aim and 3D quick-settings panel
+    updateLaserPointer(headCamera);
+    if (quickPanel.isOpen()) {
+      quickPanel.sync(state);
+    }
+
+    // 4. 6-DoF VR clipping guard: smooth fade-to-black when physical head enters desks, seatbacks, or walls
+    const clipBounds = activeSceneApi.vrBounds || bounds;
+    const targetClipFade = computeVrClipFade(headCamera.position, clipBounds, activeSceneApi.vrClipBoxes, {
+      maxY: activeSceneApi.vrCeilingY,
+    });
+    const clipRate = targetClipFade > (state.vrClipFade || 0) ? 18 : 12;
+    const clipAlpha = 1 - Math.exp(-clipRate * step);
+    const nextFade = (state.vrClipFade || 0) + (targetClipFade - (state.vrClipFade || 0)) * clipAlpha;
+    state.vrClipFade = nextFade < 0.002 ? 0 : clamp(nextFade, 0, 1);
+
+    // 5. Feed HMD angular velocity into Alexander's law MLN fast-pan spikes and vitreous floater inertia
     hmdEuler.setFromQuaternion(headCamera.quaternion, 'YXZ');
     const curYaw = hmdEuler.y;
     const curPitch = hmdEuler.x;
@@ -507,12 +845,25 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   function dispose() {
     disposed = true;
     renderer?.xr?.removeEventListener?.('sessionend', onSessionEnd);
+    for (let i = 0; i < ctrlCleanups.length; i += 1) {
+      ctrlCleanups[i]();
+    }
+    ctrlCleanups.length = 0;
     if (activeSession) {
       activeSession.end().catch(() => {});
       activeSession = null;
     }
     presenting = false;
     state.xrPresenting = false;
+    state.vrClipFade = 0;
+    quickPanel.dispose();
+    laserGeo.dispose();
+    laserMat.dispose();
+    dotGeo.dispose();
+    dotMat.dispose();
+    overlayLaserGeo.dispose();
+    overlayLaserMat.dispose();
+    overlayDotMat.dispose();
     if (xrRig.parent) {
       xrRig.parent.remove(xrRig);
     }
@@ -521,6 +872,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   return {
     isSupported: () => supported,
     isPresenting: () => presenting,
+    getOverlayScene: () => (presenting && quickPanel.isOpen() ? xrOverlayScene : null),
     enterVr,
     exitVr,
     setScene,

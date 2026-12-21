@@ -8,6 +8,15 @@ import {
   FRAME_SHAPES,
   FRAME_COLORS,
   IOL_GLASSES_SLOTS,
+  PER_EYE_KEYS,
+  getEyeSetting,
+  hasAsymmetricEyes,
+  getUnilateralEyeMode,
+  canUseUnilateralEyeMode,
+  setUnilateralEyeMode,
+  getPrimarySeverityControl,
+  stepPrimarySeverity,
+  isMatchingPersona,
   getPersonaById,
   getSceneById,
   cycleSceneId,
@@ -35,6 +44,8 @@ import {
   createSimState,
   detectTouchDevice,
   detectQuestBrowser,
+  shouldPauseQuestFlatRender,
+  computeVrClipFade,
   computeAutoDprCap,
   computeXrProjectionParams,
   computeXrEyeSuppression,
@@ -48,6 +59,7 @@ import {
   computeMlnFreqScale,
   computeEffectiveLensPower,
   computeHeldRestOffset,
+  computeVrHeldRestOffset,
   computeMaxYaw,
   computeDecompensation,
   updateHeldRotation,
@@ -56,6 +68,7 @@ import {
   updateSimState,
 } from '../src/state.js';
 import { computeTinnitusGain } from '../src/audio.js';
+import { VR_HELP_BUTTONS, VR_PANEL_BUTTONS, hitTestVrPanelUv } from '../src/xr_panel.js';
 import {
   AMSLER_SPEC,
   ETDRS_ROWS,
@@ -1340,7 +1353,7 @@ assert.ok(fragSrc.includes('fineBlurUV + astBlurUV + motionSmearUV'), 'blurDrive
 assert.ok(fragSrc.includes('exp(-2.2 * r * r)') && fragSrc.includes('bokehFlat'), 'sampleOD must use Gaussian weights for intrinsic acuity blur and flat CoC for 3D defocus');
 assert.ok(fragSrc.includes('achromMix') && fragSrc.includes('dazAdd'), 'achromatopsia must keep photostress dazzle and scotopic tint strictly monochrome');
 assert.ok(fragSrc.includes('photoDrive = max(uAlbinism, achromPhoto)'), 'achromatopsia photophobia must decouple from uAlbinism');
-assert.ok(fragSrc.includes('innerLid = mix(innerLid, vec3(dot(innerLid, vec3(0.05, 0.62, 0.33)))'), 'closed eyelids (R) must render monochrome under achromatopsia');
+assert.ok(fragSrc.includes('applyClosedEyelidConditions(innerLidLin') && fragSrc.includes('applyMachadoCvdLinear(lidLin)'), 'closed eyelids (R) must apply ocular pathologies and Machado CVD/achromatopsia');
 assert.ok(fragSrc.includes('smoothstep(0.85, 2.20, linLumaOS)'), 'osGlareBreak must trigger only on true HDR lights, not SDR chalk/faces on dark backgrounds');
 assert.ok(fragSrc.includes('domAdv') && fragSrc.includes('nonDomAdv') && fragSrc.includes('samplePlanarVergSlope') && fragSrc.includes('(1.0 - domBlocked) * nonDomOpen'), 'diplopia must use Levelt contour-dominance, 2D planar-vergence foreground step & occlusion-gated overlap confusion');
 assert.ok(!fragSrc.includes('tunnelMask * 0.96'), 'RP dead outer retina must reach full 1.0 blackout so HDR lights never bleed through');
@@ -1600,7 +1613,10 @@ assert.equal(
 
   // Contract checks for WebXR session manager, optics stereo pipeline, main loop, and localized VR keys
   const xrSrc = fs.readFileSync(new URL('../src/xr.js', import.meta.url), 'utf8');
+  const xrPanelSrc = fs.readFileSync(new URL('../src/xr_panel.js', import.meta.url), 'utf8');
   const mainSrcXr = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const controlsSrcXr = fs.readFileSync(new URL('../src/controls.js', import.meta.url), 'utf8');
+  const sceneUtilsSrcXr = fs.readFileSync(new URL('../src/scene/scene_utils.js', import.meta.url), 'utf8');
   assert.ok(
     xrSrc.includes("isSessionSupported('immersive-vr')") &&
       xrSrc.includes('rigCamera') &&
@@ -1610,25 +1626,309 @@ assert.equal(
       xrSrc.includes('state.lightsOn = state.lightsOn === false') &&
       xrSrc.includes('hmdZeroOffset') &&
       xrSrc.includes('setFoveation') &&
-      xrSrc.includes('setFramebufferScaleFactor'),
-    'xr.js must probe immersive-vr, use isolated rigCamera, hook renderer.xr sessionend, clean up failed sessions, filter snap-turn gaze velocity, bind Left Stick Click to Lights, zero HMD offset on entry, and enable foveation + framebuffer scale'
+      xrSrc.includes('setFramebufferScaleFactor') &&
+      xrSrc.includes('computeVrClipFade') &&
+      xrSrc.includes('createXrQuickPanel') &&
+      xrSrc.includes('vuarbit-xr-laser') &&
+      xrSrc.includes('xrOverlayScene') &&
+      xrSrc.includes('setUnilateralEyeMode') &&
+      xrSrc.includes('lGripChordUsed'),
+    'xr.js must probe immersive-vr, use isolated rigCamera, hook sessionend, clean up failed sessions, filter snap-turn gaze velocity, bind Left Stick Click to Lights, zero HMD offset, enable foveation + framebuffer scale, run 6-DoF clipping guard, render pathology-immune xrOverlayScene, wire unilateral eye mode, and support Left Grip + X quick-settings panel'
+  );
+  const shaderSrcXr = fs.readFileSync(new URL('../src/shaders/vision.frag.glsl', import.meta.url), 'utf8');
+  const downtownSrcXr = fs.readFileSync(new URL('../src/scene/downtown.js', import.meta.url), 'utf8');
+  const classmatesSrcXr = fs.readFileSync(new URL('../src/scene/classmates.js', import.meta.url), 'utf8');
+  assert.ok(
+    opticsSrc.includes('function renderXr(dt, state, overlayScene = null)') &&
+      opticsSrc.includes('const xrInterval = isCarScene ? 2 : state.sceneId === \'classroom\' ? 30 : 0;') &&
+      opticsSrc.includes('renderer.shadowMap.needsUpdate = false;') &&
+      opticsSrc.includes('renderer.clearDepth()') &&
+      opticsSrc.includes('renderer.render(overlayScene, xrEyeCamera)') &&
+      !opticsSrc.includes('renderer.render(overlayScene, eyeCam)') &&
+      opticsSrc.includes('uVrClipFade') &&
+      opticsSrc.includes('applyEyeClinicalUniforms') &&
+      opticsSrc.includes('return { odCamera, render, renderXr, resize, setScene, dispose };'),
+    'optics.js must export renderXr with single shared shadow pass, static-scene VR shadow throttling, post-shader overlayScene pass via xrEyeCamera, uVrClipFade, and per-eye clinical uniforms'
   );
   assert.ok(
-    opticsSrc.includes('function renderXr(dt, state)') &&
-      opticsSrc.includes('renderer.shadowMap.needsUpdate = false;') &&
-      opticsSrc.includes('return { odCamera, render, renderXr, resize, setScene, dispose };'),
-    'optics.js must export renderXr with single shared shadow pass per stereo frame'
+    shaderSrcXr.includes('sampleFxaaOD(') &&
+      shaderSrcXr.includes('xrFrameScale') &&
+      shaderSrcXr.includes('texture2D(tEyelid,') &&
+      shaderSrcXr.includes('applyClosedEyelidConditions(') &&
+      shaderSrcXr.includes('computeGlaucomaMasks(') &&
+      shaderSrcXr.includes('evalDrCloud(') &&
+      shaderSrcXr.includes('computeRpMasks(') &&
+      opticsSrc.includes('rtEyelidV') &&
+      downtownSrcXr.includes('fClamp') &&
+      classmatesSrcXr.includes('BoxGeometry(0.35, 0.11, 0.172)'),
+    'vision.frag.glsl, optics.js, downtown.js, and classmates.js must keep Quest/VR FXAA, VR frame scaling, 24x24 Gaussian tEyelid glow + shared closed-lid pathology masks, bottom-clamped fermata signpole, and recessed shoulderCap'
   );
   assert.ok(
     mainSrcXr.includes('renderer.setAnimationLoop(frame)') &&
-      mainSrcXr.includes('optics.renderXr(dt, state)') &&
-      mainSrcXr.includes('questFlatSkip'),
-    'main.js must drive frame loop via renderer.setAnimationLoop, dispatch renderXr when presenting, and throttle Quest 2D flat-panel rAF'
+      mainSrcXr.includes('optics.renderXr(dt, state, xr.getOverlayScene())') &&
+      mainSrcXr.includes('shouldPauseQuestFlatRender(isQuestBrowser, state)') &&
+      !mainSrcXr.includes('questFlatSkip'),
+    'main.js must drive frame loop via renderer.setAnimationLoop, pass xr.getOverlayScene() into renderXr, pause Quest 2D flat-panel rendering behind welcome card, and remove questFlatSkip'
   );
+  assert.ok(
+    controlsSrcXr.includes('hitTestRay') &&
+      controlsSrcXr.includes('grabWithRay') &&
+      controlsSrcXr.includes('triggerActionWithRay') &&
+      sceneUtilsSrcXr.includes("hit.side === 'left'") &&
+      xrPanelSrc.includes('hitTestVrPanelUv'),
+    'controls.js, scene_utils.js, and xr_panel.js must wire VR laser aiming, VR booklet page-flip fallback, and 3D quick panel'
+  );
+
+  // P11: Quest 2D flat-panel welcome-card pause helper
+  assert.equal(shouldPauseQuestFlatRender(true, { entered: false, xrPresenting: false, settingsOpen: false }), true);
+  assert.equal(shouldPauseQuestFlatRender(true, { entered: true, xrPresenting: false, settingsOpen: false }), false);
+  assert.equal(shouldPauseQuestFlatRender(true, { entered: false, xrPresenting: true, settingsOpen: false }), false);
+  assert.equal(shouldPauseQuestFlatRender(true, { entered: false, xrPresenting: false, settingsOpen: true }), false);
+  assert.equal(shouldPauseQuestFlatRender(false, { entered: false, xrPresenting: false, settingsOpen: false }), false);
+
+  // P11: 6-DoF VR clipping guard math & scene clearance verification
+  const carBoxes = [
+    { minX: 0.12, maxX: 0.60, minY: 0.45, maxY: 1.32, minZ: 0.37, maxZ: 0.52 },
+    { minX: -0.75, maxX: 0.75, minY: 0.45, maxY: 0.95, minZ: -0.95, maxZ: -0.26 },
+  ];
+  const carBounds = { minX: -0.72, maxX: 0.72, minZ: -0.36, maxZ: 1.15 };
+  assert.equal(
+    computeVrClipFade({ x: 0.36, y: 1.16, z: 0.16 }, carBounds, carBoxes, { maxY: 1.44 }),
+    0,
+    'Car Passenger VR seated pose must have zero clipping fade'
+  );
+  assert.equal(
+    computeVrClipFade({ x: 0.36, y: 1.20, z: 0.42 }, carBounds, carBoxes, { maxY: 1.44 }),
+    1,
+    'Head entering car headrest must reach full fade-to-black'
+  );
+  const nearHeadrestFade = computeVrClipFade({ x: 0.36, y: 1.16, z: 0.33 }, carBounds, carBoxes, { maxY: 1.44 });
+  assert.ok(nearHeadrestFade > 0.1 && nearHeadrestFade < 0.95, 'approaching car headrest must ramp fade smoothly');
+  assert.equal(
+    computeVrClipFade({ x: 0.36, y: 1.46, z: 0.16 }, carBounds, carBoxes, { maxY: 1.44 }),
+    1,
+    'Head entering car roof ceiling must fade to black'
+  );
+  assert.equal(computeVrClipFade({ x: NaN, y: 1, z: 0 }, carBounds, carBoxes), 0, 'non-finite head pose must safely return 0');
+
+  // Verify zero clipping fade at VR seated poses across the remaining 4 scenes
+  assert.equal(
+    computeVrClipFade(
+      { x: -1.92, y: 1.08, z: -0.98 },
+      { minX: -3.8, maxX: 3.8, minZ: -4.15, maxZ: 4.2 },
+      [
+        { minX: -2.93, maxX: -1.57, minY: 0, maxY: 0.73, minZ: -1.65, maxZ: -1.09 },
+        { minX: -2.93, maxX: -1.57, minY: 0.52, maxY: 0.86, minZ: -0.81, maxZ: -0.73 },
+      ],
+      { maxY: 3.15 }
+    ),
+    0,
+    'Classroom VR seated pose must have zero clipping fade'
+  );
+  assert.equal(
+    computeVrClipFade(
+      { x: 0.0, y: 1.26, z: 1.75 },
+      { minX: -2.20, maxX: 2.20, minZ: -2.30, maxZ: 3.30 },
+      [
+        { minX: -0.26, maxX: 0.26, minY: 0.55, maxY: 1.40, minZ: 2.04, maxZ: 2.19 },
+        { minX: -0.72, maxX: -0.40, minY: 0, maxY: 1.85, minZ: 1.61, maxZ: 1.99 },
+      ],
+      { maxY: 2.85 }
+    ),
+    0,
+    'Exam Room VR seated pose must have zero clipping fade'
+  );
+  assert.equal(
+    computeVrClipFade(
+      { x: -1.82, y: 1.38, z: 0.96 },
+      { minX: -4.55, maxX: 11.0, minZ: -13.0, maxZ: 8.0 },
+      [{ minX: -2.46, maxX: -2.36, minY: 0.14, maxY: 2.52, minZ: -1.42, maxZ: 2.14 }],
+      { maxY: Infinity }
+    ),
+    0,
+    'Bus Stop VR seated pose must have zero clipping fade'
+  );
+  assert.equal(
+    computeVrClipFade(
+      { x: 0.0, y: 1.20, z: 0.36 },
+      { minX: -2.1, maxX: 2.1, minZ: -1.6, maxZ: 2.2 },
+      [
+        { minX: -0.72, maxX: 0.72, minY: 0, maxY: 0.74, minZ: -0.60, maxZ: 0.16 },
+        { minX: -0.22, maxX: 0.22, minY: 0.74, maxY: 1.16, minZ: -0.58, maxZ: -0.25 },
+        { minX: -0.23, maxX: 0.23, minY: 0.55, maxY: 1.00, minZ: 0.53, maxZ: 0.62 },
+      ],
+      { maxY: 2.75 }
+    ),
+    0,
+    'Computer VR seated pose must have zero clipping fade'
+  );
+
+  for (const sceneFile of ['../src/scene.js', '../src/scene/exam_room.js', '../src/scene/car_passenger.js', '../src/scene/downtown.js', '../src/scene/computer.js']) {
+    const sSrc = fs.readFileSync(new URL(sceneFile, import.meta.url), 'utf8');
+    assert.ok(
+      sSrc.includes('vrClipBoxes') && sSrc.includes('vrCeilingY'),
+      `${sceneFile} must export vrClipBoxes and vrCeilingY for 6-DoF VR clipping guard`
+    );
+  }
+
+  // P11: Per-eye asymmetric clinical conditions (OD / OS independent) + URL serialization
+  assert.ok(PER_EYE_KEYS.includes('glaucoma') && PER_EYE_KEYS.includes('amd') && PER_EYE_KEYS.includes('cataract') && PER_EYE_KEYS.includes('myopiaD'));
+  const asymState = createSimState();
+  applyPersona(asymState, 'normal');
+  assert.equal(hasAsymmetricEyes(asymState.settings), false);
+  updateVisualSetting(asymState, 'cataract', 0.75, 'OS');
+  assert.equal(getEyeSetting(asymState.settings, 'cataract', 'OD'), 0);
+  assert.equal(getEyeSetting(asymState.settings, 'cataract', 'OS'), 0.75);
+  assert.equal(hasAsymmetricEyes(asymState.settings), true);
+  updateVisualSetting(asymState, 'myopiaD', 3.5, 'OD');
+  assert.equal(getEyeSetting(asymState.settings, 'myopiaD', 'OD'), 3.5);
+  assert.equal(getEyeSetting(asymState.settings, 'myopiaD', 'OS'), 0);
+  const asymQs = encodeCustomProfileParams(asymState.settings, { personaId: asymState.personaId });
+  assert.ok(asymQs.includes('os_cataract=0.75') && asymQs.includes('os_myopiaD=0'), 'URL encoder must serialize differing OS overrides');
+  const asymDecoded = decodeCustomProfileParams(`?${asymQs}&os_evil=999`);
+  assert.ok(asymDecoded, 'decoder must parse asymmetric URL params');
+  assert.equal(getEyeSetting(asymDecoded.settings, 'cataract', 'OD'), 0);
+  assert.equal(getEyeSetting(asymDecoded.settings, 'cataract', 'OS'), 0.75);
+  assert.equal(getEyeSetting(asymDecoded.settings, 'myopiaD', 'OD'), 3.5);
+  assert.equal(getEyeSetting(asymDecoded.settings, 'myopiaD', 'OS'), 0);
+  assert.equal(Object.hasOwn(asymDecoded.settings.os || {}, 'evil'), false, 'unknown os_* URL params must be rejected');
+  // Re-linking in 'both' mode clears OS override
+  updateVisualSetting(asymState, 'cataract', 0.3, 'both');
+  updateVisualSetting(asymState, 'myopiaD', 1.0, 'both');
+  assert.equal(hasAsymmetricEyes(asymState.settings), false);
+  assert.equal(asymState.settings.os, undefined, 'empty os map must be pruned when eyes re-link');
+  // Matching OS back to OD also cleans up os override
+  updateVisualSetting(asymState, 'amd', 0.6, 'OS');
+  assert.equal(hasAsymmetricEyes(asymState.settings), true);
+  updateVisualSetting(asymState, 'amd', 0.0, 'OS');
+  assert.equal(hasAsymmetricEyes(asymState.settings), false);
+
+  // Unilateral 1-click eye mode (VR quick-settings panel) losslessly switches Both <-> OD only <-> OS only
+  const uniState = createSimState();
+  for (const bilateralId of ['vuarbit_frut', 'vuarbit_grant', 'normal', 'retinitis_pigmentosa', 'albinism', 'deuteranopia', 'achromatopsia', 'low_vision']) {
+    applyPersona(uniState, bilateralId);
+    assert.equal(canUseUnilateralEyeMode(uniState.settings), false, `${bilateralId} must disable unilateral OD/OS toggle`);
+    assert.equal(setUnilateralEyeMode(uniState, 'OD'), false, `${bilateralId} must reject unilateral mutation`);
+  }
+  for (const lateralId of ['glaucoma', 'amd', 'cataracts', 'diabetic_retinopathy', 'myopia', 'astigmatism', 'presbyopia']) {
+    applyPersona(uniState, lateralId);
+    assert.equal(canUseUnilateralEyeMode(uniState.settings), true, `${lateralId} must allow unilateral OD/OS toggle`);
+  }
+  applyPersona(uniState, 'amd');
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'both');
+  assert.equal(setUnilateralEyeMode(uniState, 'OD'), true);
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'OD');
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OD'), 0.65);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OS'), 0);
+  assert.equal(setUnilateralEyeMode(uniState, 'OS'), true);
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'OS');
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OD'), 0);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OS'), 0.65);
+  assert.equal(setUnilateralEyeMode(uniState, 'both'), true);
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'both');
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OD'), 0.65);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OS'), 0.65);
+  applyPersona(uniState, 'cataracts');
+  assert.equal(setUnilateralEyeMode(uniState, 'OS'), true);
+  assert.equal(uniState.settings.vodAcuity, 1.0);
+  assert.equal(uniState.settings.vosAcuity, 0.50);
+  assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OD'), 0);
+  assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OS'), 0.68);
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'OS');
+
+  // Primary VR severity stepper preserves unilateral OD/OS mode and disables on Normal/Frut/Grant
+  for (const fixedId of ['normal', 'vuarbit_frut', 'vuarbit_grant']) {
+    applyPersona(uniState, fixedId);
+    assert.equal(getPrimarySeverityControl(uniState.settings), null, `${fixedId} must disable single severity stepper`);
+  }
+  applyPersona(uniState, 'amd');
+  setUnilateralEyeMode(uniState, 'OS');
+  assert.equal(stepPrimarySeverity(uniState, 1), true);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OD'), 0);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OS'), 0.75);
+  assert.equal(stepPrimarySeverity(uniState, -1), true);
+  assert.equal(getEyeSetting(uniState.settings, 'amd', 'OS'), 0.65);
+  applyPersona(uniState, 'low_vision');
+  assert.equal(stepPrimarySeverity(uniState, 1), true);
+  assert.equal(uniState.settings.vodAcuity, 0.05);
+  assert.equal(stepPrimarySeverity(uniState, -1), true);
+  assert.equal(uniState.settings.vodAcuity, 0.10);
+  // Stepping severity on custom asymmetric OD/OS preserves both eyes' difference
+  applyPersona(uniState, 'normal');
+  updateVisualSetting(uniState, 'cataract', 0.30, 'OD');
+  updateVisualSetting(uniState, 'cataract', 0.70, 'OS');
+  assert.equal(getUnilateralEyeMode(uniState.settings), 'custom');
+  assert.equal(stepPrimarySeverity(uniState, 1), true);
+  assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OD'), 0.40);
+  assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OS'), 0.80);
+
+  // applyPersona / applyCustomProfile always clear 2D previewEye; isMatchingPersona catches VR Severity/Eyes edits on exit
+  uniState.previewEye = 'OS';
+  applyPersona(uniState, 'glaucoma');
+  assert.equal(uniState.previewEye, null, 'applyPersona must clear stale 2D previewEye');
+  assert.equal(isMatchingPersona(uniState), true, 'unmodified preset must match its persona');
+  stepPrimarySeverity(uniState, 1);
+  assert.equal(isMatchingPersona(uniState), false, 'VR severity edit must make isMatchingPersona false');
+  applyPersona(uniState, 'glaucoma');
+  setUnilateralEyeMode(uniState, 'OD');
+  assert.equal(isMatchingPersona(uniState), false, 'VR unilateral eye edit must make isMatchingPersona false');
+  uniState.previewEye = 'OD';
+  applyCustomProfile(uniState, { settings: createDefaultVisualSettings(), glassesOn: true });
+  assert.equal(uniState.previewEye, null, 'applyCustomProfile must clear stale 2D previewEye');
+
+  // VR booklet trigger must fall through to opposite-side flip when forehead ray hits a non-flippable edge
+  const controlsSrcVr = fs.readFileSync(new URL('../src/controls.js', import.meta.url), 'utf8');
+  assert.ok(
+    controlsSrcVr.includes('if (heldItem.onPrimaryClick(hit, state) || !isVr) return true;'),
+    'controls.js triggerPrimaryAction must allow VR opposite-side flip fallback on non-flippable edge hit'
+  );
+
+  // VR glasses must not auto-slip on nose during head pitch/flicks (prevents VR frame jitter)
+  const vrSlideState = createSimState({ maxTouchPoints: 0, coarsePointer: false, finePointer: true });
+  vrSlideState.xrPresenting = true;
+  vrSlideState.pitch = -0.6;
+  vrSlideState.gazeVel = 3.0;
+  for (let i = 0; i < 60; i += 1) updateSimState(vrSlideState, 0.05);
+  assert.equal(vrSlideState.glassesSlide, 0, 'glassesSlide must stay locked at 0 while presenting in VR');
+
+  // VR centered stereo grab offset avoids 2D OD rightward bias & nose-close strain
+  const vrRestNorm = computeVrHeldRestOffset(0.38, false, false);
+  assert.equal(vrRestNorm.x, 0);
+  assert.equal(vrRestNorm.z, 0.38);
+  const vrRestAph = computeVrHeldRestOffset(0.28, true, true);
+  assert.equal(vrRestAph.x, 0);
+  assert.equal(vrRestAph.z, 0.28);
+  assert.ok(vrRestAph.y < vrRestNorm.y, 'aphakic glasses-on VR rest must drop slightly into lower bifocal');
+
+  // P11: In-VR 3D quick-settings panel UV hit-testing (main + help views) & bidirectional scene cycle
+  assert.equal(cycleSceneId('classroom', -1), 'exam_room');
+  assert.equal(cycleSceneId('car_passenger', -1), 'classroom');
+  for (const btn of VR_PANEL_BUTTONS) {
+    const cx = btn.x + btn.w * 0.5;
+    const cy = 1.0 - (btn.y + btn.h * 0.5);
+    assert.equal(hitTestVrPanelUv(cx, cy, 'main'), btn.id, `hitTestVrPanelUv(main) must resolve ${btn.id} at center`);
+  }
+  for (const btn of VR_HELP_BUTTONS) {
+    const cx = btn.x + btn.w * 0.5;
+    const cy = 1.0 - (btn.y + btn.h * 0.5);
+    assert.equal(hitTestVrPanelUv(cx, cy, 'help'), btn.id, `hitTestVrPanelUv(help) must resolve ${btn.id} at center`);
+  }
+  assert.equal(hitTestVrPanelUv(0.01, 0.99, 'main'), null, 'corner margin must return null');
+  assert.equal(hitTestVrPanelUv(NaN, 0.5, 'main'), null, 'non-finite UV must return null');
+
   for (const lang of LANGUAGES) {
     assert.ok(TRANSLATIONS[lang]['hud.vr.enter'], `${lang} must define hud.vr.enter`);
     assert.ok(TRANSLATIONS[lang]['hud.vr.exit'], `${lang} must define hud.vr.exit`);
     assert.ok(TRANSLATIONS[lang]['toast.vrError'], `${lang} must define toast.vrError`);
+    assert.ok(TRANSLATIONS[lang]['settings.label.eyeScope'], `${lang} must define settings.label.eyeScope`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.title'], `${lang} must define vr.panel.title`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.severity'], `${lang} must define vr.panel.severity`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.controls'], `${lang} must define vr.panel.controls`);
+    assert.ok(TRANSLATIONS[lang]['vr.help.title'], `${lang} must define vr.help.title`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.eyes'], `${lang} must define vr.panel.eyes`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.eyesOD'], `${lang} must define vr.panel.eyesOD`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.eyesOS'], `${lang} must define vr.panel.eyesOS`);
+    assert.ok(TRANSLATIONS[lang]['vr.panel.hint'], `${lang} must define vr.panel.hint`);
   }
 }
 const stDesk = createSimState({ maxTouchPoints: 10, coarsePointer: false, finePointer: true });

@@ -15,6 +15,15 @@ import {
   IOL_OS_RESIDUAL_CYL_D,
   FRAME_SHAPES,
   FRAME_COLORS,
+  PER_EYE_KEYS,
+  getEyeSetting,
+  hasAsymmetricEyes,
+  getUnilateralEyeMode,
+  canUseUnilateralEyeMode,
+  setUnilateralEyeMode,
+  getPrimarySeverityControl,
+  stepPrimarySeverity,
+  isMatchingPersona,
   getPersonaById,
   getSceneById,
   cycleSceneId,
@@ -66,6 +75,15 @@ export {
   IOL_OS_RESIDUAL_CYL_D,
   FRAME_SHAPES,
   FRAME_COLORS,
+  PER_EYE_KEYS,
+  getEyeSetting,
+  hasAsymmetricEyes,
+  getUnilateralEyeMode,
+  canUseUnilateralEyeMode,
+  setUnilateralEyeMode,
+  getPrimarySeverityControl,
+  stepPrimarySeverity,
+  isMatchingPersona,
   getPersonaById,
   getSceneById,
   cycleSceneId,
@@ -189,6 +207,72 @@ export function stepSnapTurn(axisX, latched, snapRad = Math.PI / 6, engage = 0.6
 }
 
 /**
+ * Smooth 6-DoF VR comfort fade-to-black [0, 1] when the physical HMD approaches or enters
+ * room walls, ceiling/roof, floor, or 3D solid geometry AABBs (desks, car seatbacks/headrests, etc.).
+ */
+export function computeVrClipFade(headPos, bounds, boxes = null, opts = {}) {
+  if (!headPos || !Number.isFinite(headPos.x) || !Number.isFinite(headPos.y) || !Number.isFinite(headPos.z)) {
+    return 0;
+  }
+  const x = headPos.x;
+  const y = headPos.y;
+  const z = headPos.z;
+  const wallMargin = Number.isFinite(opts.wallMargin) ? opts.wallMargin : 0.11;
+  const boxMargin = Number.isFinite(opts.boxMargin) ? opts.boxMargin : 0.075;
+  const minY = Number.isFinite(opts.minY) ? opts.minY : 0.25;
+  const maxY = Number.isFinite(opts.maxY) ? opts.maxY : Infinity;
+
+  let fade = 0;
+
+  if (bounds) {
+    if (Number.isFinite(bounds.minX)) {
+      fade = Math.max(fade, smoothstep(wallMargin, 0.01, x - bounds.minX));
+    }
+    if (Number.isFinite(bounds.maxX)) {
+      fade = Math.max(fade, smoothstep(wallMargin, 0.01, bounds.maxX - x));
+    }
+    if (Number.isFinite(bounds.minZ)) {
+      fade = Math.max(fade, smoothstep(wallMargin, 0.01, z - bounds.minZ));
+    }
+    if (Number.isFinite(bounds.maxZ)) {
+      fade = Math.max(fade, smoothstep(wallMargin, 0.01, bounds.maxZ - z));
+    }
+  }
+
+  if (Number.isFinite(minY)) {
+    fade = Math.max(fade, smoothstep(wallMargin, 0.01, y - minY));
+  }
+  if (Number.isFinite(maxY)) {
+    fade = Math.max(fade, smoothstep(wallMargin, 0.01, maxY - y));
+  }
+
+  if (Array.isArray(boxes)) {
+    for (let i = 0; i < boxes.length; i += 1) {
+      const b = boxes[i];
+      if (!b) continue;
+      const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
+      const dy = y < b.minY ? b.minY - y : y > b.maxY ? y - b.maxY : 0;
+      const dz = z < b.minZ ? b.minZ - z : z > b.maxZ ? z - b.maxZ : 0;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < boxMargin) {
+        fade = Math.max(fade, smoothstep(boxMargin, 0.01, dist));
+        if (fade >= 0.999) return 1;
+      }
+    }
+  }
+
+  return clamp(fade, 0, 1);
+}
+
+/**
+ * Pause continuous 2D WebGL rendering on Quest Browser while the welcome card is up
+ * so resizing the 2D flat panel never stalls Horizon OS Passthrough / Loft compositing.
+ */
+export function shouldPauseQuestFlatRender(isQuestBrowser, state) {
+  return Boolean(isQuestBrowser) && !state?.xrPresenting && !state?.entered && !state?.settingsOpen;
+}
+
+/**
  * Automatic pixel-ratio cap: crisp 1.75x on desktop/large displays, 1.25x on touch/compact viewports,
  * and <= 1.0x capped to ~1.15 MP on Quest Browser flat panel so resizing never starves XR passthrough.
  */
@@ -304,6 +388,16 @@ export function computeMlnFreqScale(focusStrength, fatigue, occlusionLevel, fast
 }
 
 /**
+ * Compute centered stereo-comfortable head-local offset (meters) for VR held objects
+ * (avoids 2D desktop OD rightward shift and 22 cm vergence-accommodation strain).
+ */
+export function computeVrHeldRestOffset(zMeters, glassesOn, isAphakic = false) {
+  const z = clamp(Number.isFinite(zMeters) ? zMeters : (isAphakic ? 0.28 : 0.38), 0.14, 0.65);
+  const y = glassesOn && isAphakic ? -0.055 : -0.03;
+  return { x: 0, y, z };
+}
+
+/**
  * Compute target head-local offset (meters) placing a held object in the center
  * of the dominant right eye's lower bifocal lens (or bare OD pupil when glasses off).
  * Converges gently toward OD's pupillary axis at very close range (<0.18m) for smooth monocular occlusion.
@@ -408,13 +502,16 @@ export function createSimState(env) {
   return {
     language: detectDefaultLanguage(),
     isTouchDevice,
+    entered: false,
     xrSupported: false,
     xrPresenting: false,
+    vrClipFade: 0,
     sceneId: 'classroom',
     sceneLoading: false,
     personaId: 'vuarbit_frut',
     customProfile: null,
     settings: createDefaultVisualSettings(),
+    previewEye: null,
     settingsOpen: false,
     timeOfDay: 'sunny',
     lightsOn: true,
@@ -618,8 +715,8 @@ export function updateSimState(state, dt) {
 
   // Glasses nose-slip dynamics (0..14 mm): creeps down when upright/pitched down/leaning;
   // slips back toward nose bridge when tilting head up or flicking upward sharply; Space pins, Shift slides down.
-  // Disabled on touch devices (no manual Space/Shift slide controls).
-  if (!state.glassesOn || s.lensProfile === 'none' || state.isTouchDevice) {
+  // Disabled on touch devices and in VR (no manual Space/Shift slide controls; prevents head-motion jitter in headset).
+  if (!state.glassesOn || s.lensProfile === 'none' || state.isTouchDevice || state.xrPresenting) {
     state.glassesSlide = 0;
     state.glassesPinned = false;
     state.glassesSlidingDown = false;

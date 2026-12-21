@@ -55,9 +55,12 @@ export function getSceneById(id) {
   return SCENES.find((scene) => scene.id === id);
 }
 
-export function cycleSceneId(current) {
+export function cycleSceneId(current, step = 1) {
+  const n = SCENES.length;
+  const dir = step < 0 ? -1 : 1;
   const idx = SCENES.findIndex((scene) => scene.id === current);
-  return SCENES[(idx + 1) % SCENES.length].id;
+  if (idx < 0) return SCENES[dir > 0 ? 0 : n - 1].id;
+  return SCENES[((idx + dir) % n + n) % n].id;
 }
 
 export function cyclePersonaId(current, step = 1) {
@@ -372,6 +375,249 @@ export const FRAME_COLORS = Object.freeze([
   'burgundy',
 ]);
 
+export const PER_EYE_KEYS = Object.freeze([
+  'glaucoma',
+  'amd',
+  'cataract',
+  'diabeticRetinopathy',
+  'myopiaD',
+  'presbyopiaD',
+  'astigmatismD',
+  'astigmatismAxisDeg',
+]);
+
+const PER_EYE_KEY_SET = new Set(PER_EYE_KEYS);
+
+/**
+ * Read a setting key for a specific eye ('OD' or 'OS'); omitted OS overrides inherit from OD/shared settings.
+ */
+export function getEyeSetting(settings, key, eye = 'OD') {
+  const s = settings || createDefaultVisualSettings();
+  const spec = SETTING_SPECS[key];
+  const fallback = spec ? spec.default : 0;
+  if (eye === 'OS' && PER_EYE_KEY_SET.has(key) && s.os && Object.hasOwn(s.os, key)) {
+    const ov = s.os[key];
+    return Number.isFinite(ov) ? ov : fallback;
+  }
+  const base = s[key];
+  if (spec?.type === 'enum') return base !== undefined ? base : fallback;
+  return Number.isFinite(base) ? base : fallback;
+}
+
+/**
+ * True when any per-eye pathology or refractive override differs between OD and OS.
+ */
+export function hasAsymmetricEyes(settings) {
+  if (!settings || typeof settings !== 'object') return false;
+  if (settings.os && typeof settings.os === 'object') {
+    for (let i = 0; i < PER_EYE_KEYS.length; i += 1) {
+      const k = PER_EYE_KEYS[i];
+      if (Object.hasOwn(settings.os, k)) {
+        const odVal = Number.isFinite(settings[k]) ? settings[k] : SETTING_SPECS[k].default;
+        if (Math.abs(settings.os[k] - odVal) > 1e-4) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const UNILATERAL_MAG_KEYS = Object.freeze([
+  'glaucoma',
+  'amd',
+  'cataract',
+  'diabeticRetinopathy',
+  'myopiaD',
+  'presbyopiaD',
+  'astigmatismD',
+]);
+
+/**
+ * Detect whether active pathologies/refraction/acuity are symmetric ('both'),
+ * unilateral right ('OD'), unilateral left ('OS'), or custom mixed ('custom').
+ */
+export function getUnilateralEyeMode(settings) {
+  if (!settings || typeof settings !== 'object') return 'both';
+  const vod = Number.isFinite(settings.vodAcuity) ? settings.vodAcuity : 1.0;
+  const vos = Number.isFinite(settings.vosAcuity) ? settings.vosAcuity : 1.0;
+  let odHas = vod < 0.99;
+  let osHas = vos < 0.99;
+  let anyDiff = Math.abs(vod - vos) > 0.01;
+  for (let i = 0; i < UNILATERAL_MAG_KEYS.length; i += 1) {
+    const k = UNILATERAL_MAG_KEYS[i];
+    const od = getEyeSetting(settings, k, 'OD');
+    const os = getEyeSetting(settings, k, 'OS');
+    if (od > 0.005) odHas = true;
+    if (os > 0.005) osHas = true;
+    if (Math.abs(od - os) > 1e-4) anyDiff = true;
+  }
+  if (!anyDiff) return 'both';
+  if (odHas && !osHas) return 'OD';
+  if (osHas && !odHas) return 'OS';
+  return 'custom';
+}
+
+/**
+ * True when active settings contain a lateralizable pathology/refraction and are not a fixed
+ * bilateral profile (Frut aphakia, Grant IOL, RP, Albinism, Achromatopsia, Deuteranopia, Normal, or pure Low Vision).
+ */
+export function canUseUnilateralEyeMode(settings) {
+  if (!settings || typeof settings !== 'object') return false;
+  if ((settings.aphakia || 0) > 0.5 || settings.lensProfile === 'pseudophakic_iol') return false;
+  if ((settings.albinism || 0) > 0.005 || (settings.retinitisPigmentosa || 0) > 0.005) return false;
+  for (let i = 0; i < UNILATERAL_MAG_KEYS.length; i += 1) {
+    const k = UNILATERAL_MAG_KEYS[i];
+    if (getEyeSetting(settings, k, 'OD') > 0.005 || getEyeSetting(settings, k, 'OS') > 0.005) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const SEVERITY_SPECS = Object.freeze([
+  Object.freeze({ key: 'glaucoma', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'amd', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'cataract', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'diabeticRetinopathy', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'retinitisPigmentosa', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'albinism', step: 0.1, min: 0.05, max: 1.0, kind: 'pct' }),
+  Object.freeze({ key: 'myopiaD', step: 0.5, min: 0.5, max: 10.0, kind: 'minusD' }),
+  Object.freeze({ key: 'presbyopiaD', step: 0.5, min: 0.5, max: 4.0, kind: 'plusD' }),
+  Object.freeze({ key: 'astigmatismD', step: 0.5, min: 0.5, max: 5.0, kind: 'plusD' }),
+]);
+
+/**
+ * Identify the active primary severity control for compact VR [- / val / +] stepping.
+ * Returns null for Normal Vision and multi-parameter bilateral profiles (Frut/Grant).
+ */
+export function getPrimarySeverityControl(settings) {
+  if (!settings || typeof settings !== 'object') return null;
+  if ((settings.aphakia || 0) > 0.5 || settings.lensProfile === 'pseudophakic_iol') return null;
+  for (let i = 0; i < SEVERITY_SPECS.length; i += 1) {
+    const sp = SEVERITY_SPECS[i];
+    const od = getEyeSetting(settings, sp.key, 'OD');
+    const os = getEyeSetting(settings, sp.key, 'OS');
+    const mag = Math.max(od, os);
+    if (mag > 0.005) {
+      return { ...sp, value: mag };
+    }
+  }
+  if (settings.cvdType && settings.cvdType !== 'none' && (settings.cvdSeverity || 0) > 0.005) {
+    return { key: 'cvdSeverity', step: 0.1, min: 0.1, max: 1.0, kind: 'pct', value: settings.cvdSeverity };
+  }
+  const minAcuity = Math.min(
+    Number.isFinite(settings.vodAcuity) ? settings.vodAcuity : 1.0,
+    Number.isFinite(settings.vosAcuity) ? settings.vosAcuity : 1.0
+  );
+  if (minAcuity < 0.99) {
+    return { key: '_acuity', step: 0.05, min: 0.05, max: 0.95, kind: 'acuity', value: minAcuity };
+  }
+  return null;
+}
+
+/**
+ * Step the active primary condition's severity up (+1) or down (-1) while preserving unilateral OD/OS mode.
+ */
+export function stepPrimarySeverity(state, dir = 1) {
+  if (!state || !state.settings) return false;
+  const ctrl = getPrimarySeverityControl(state.settings);
+  if (!ctrl) return false;
+  const stepSign = dir < 0 ? -1 : 1;
+  const s = state.settings;
+  if (ctrl.key === '_acuity') {
+    // Higher severity = lower Snellen acuity (e.g. 20/100 -> 20/200)
+    const next = clamp(Math.round((ctrl.value - stepSign * ctrl.step) * 100) / 100, ctrl.min, ctrl.max);
+    s.vodAcuity = next;
+    s.vosAcuity = next;
+    return true;
+  }
+  const next = clamp(Math.round((ctrl.value + stepSign * ctrl.step) * 100) / 100, ctrl.min, ctrl.max);
+  if (PER_EYE_KEY_SET.has(ctrl.key)) {
+    const mode = getUnilateralEyeMode(s);
+    if (mode === 'OD') {
+      s[ctrl.key] = next;
+      if (!s.os || typeof s.os !== 'object') s.os = {};
+      s.os[ctrl.key] = 0;
+    } else if (mode === 'OS') {
+      s[ctrl.key] = 0;
+      if (!s.os || typeof s.os !== 'object') s.os = {};
+      s.os[ctrl.key] = next;
+    } else if (mode === 'custom' && s.os && Object.hasOwn(s.os, ctrl.key)) {
+      const odVal = getEyeSetting(s, ctrl.key, 'OD');
+      const osVal = getEyeSetting(s, ctrl.key, 'OS');
+      const nextOd = odVal > 0.005 ? clamp(Math.round((odVal + stepSign * ctrl.step) * 100) / 100, ctrl.min, ctrl.max) : 0;
+      const nextOs = osVal > 0.005 ? clamp(Math.round((osVal + stepSign * ctrl.step) * 100) / 100, ctrl.min, ctrl.max) : 0;
+      s[ctrl.key] = nextOd;
+      if (Math.abs(nextOs - nextOd) > 1e-4) {
+        s.os[ctrl.key] = nextOs;
+      } else {
+        delete s.os[ctrl.key];
+        if (Object.keys(s.os).length === 0) delete s.os;
+      }
+    } else {
+      s[ctrl.key] = next;
+      if (s.os && Object.hasOwn(s.os, ctrl.key)) {
+        delete s.os[ctrl.key];
+        if (Object.keys(s.os).length === 0) delete s.os;
+      }
+    }
+  } else {
+    s[ctrl.key] = next;
+  }
+  return true;
+}
+
+/**
+ * Losslessly switch active per-eye conditions/refraction/acuity between bilateral ('both'),
+ * right-eye-only ('OD'), or left-eye-only ('OS') — ideal for 1-click stereo VR comparison.
+ */
+export function setUnilateralEyeMode(state, mode) {
+  if (!state || !state.settings || (mode !== 'both' && mode !== 'OD' && mode !== 'OS')) return false;
+  if (!canUseUnilateralEyeMode(state.settings)) return false;
+  const s = state.settings;
+  const prevVod = Number.isFinite(s.vodAcuity) ? s.vodAcuity : 1.0;
+  const prevVos = Number.isFinite(s.vosAcuity) ? s.vosAcuity : 1.0;
+  const worstAcuity = Math.min(prevVod, prevVos);
+  const odAstig = getEyeSetting(s, 'astigmatismD', 'OD');
+  const osAstig = getEyeSetting(s, 'astigmatismD', 'OS');
+  const sharedAxis =
+    osAstig > odAstig + 1e-4
+      ? getEyeSetting(s, 'astigmatismAxisDeg', 'OS')
+      : getEyeSetting(s, 'astigmatismAxisDeg', 'OD');
+
+  const nextOs = {};
+  for (let i = 0; i < UNILATERAL_MAG_KEYS.length; i += 1) {
+    const k = UNILATERAL_MAG_KEYS[i];
+    const mag = Math.max(getEyeSetting(s, k, 'OD'), getEyeSetting(s, k, 'OS'));
+    if (mode === 'both') {
+      s[k] = mag;
+    } else if (mode === 'OD') {
+      s[k] = mag;
+      if (mag > 1e-4) nextOs[k] = 0;
+    } else {
+      s[k] = 0;
+      if (mag > 1e-4) nextOs[k] = mag;
+    }
+  }
+  s.astigmatismAxisDeg = sharedAxis;
+
+  if (mode === 'both') {
+    s.vodAcuity = worstAcuity;
+    s.vosAcuity = worstAcuity;
+    delete s.os;
+  } else if (mode === 'OD') {
+    s.vodAcuity = worstAcuity;
+    s.vosAcuity = 1.0;
+    if (Object.keys(nextOs).length > 0) s.os = nextOs;
+    else delete s.os;
+  } else {
+    s.vodAcuity = 1.0;
+    s.vosAcuity = worstAcuity;
+    if (Object.keys(nextOs).length > 0) s.os = nextOs;
+    else delete s.os;
+  }
+  return true;
+}
+
 export const SETTING_SPECS = Object.freeze({
   aphakia: Object.freeze({ type: 'number', min: 0, max: 1, step: 1, default: 1 }),
   lensProfile: Object.freeze({ type: 'enum', values: LENS_PROFILES, default: 'aphakic_bifocal' }),
@@ -443,6 +689,22 @@ export function sanitizeVisualSettings(partial) {
   for (const [key, spec] of Object.entries(SETTING_SPECS)) {
     if (Object.hasOwn(partial, key)) {
       out[key] = sanitizeSettingValue(spec, partial[key]);
+    }
+  }
+  if (partial.os && typeof partial.os === 'object') {
+    let hasOsOverride = false;
+    const cleanOs = {};
+    for (let i = 0; i < PER_EYE_KEYS.length; i += 1) {
+      const key = PER_EYE_KEYS[i];
+      if (!Object.hasOwn(partial.os, key)) continue;
+      const val = sanitizeSettingValue(SETTING_SPECS[key], partial.os[key]);
+      if (Math.abs(val - out[key]) > 1e-4) {
+        cleanOs[key] = val;
+        hasOsOverride = true;
+      }
+    }
+    if (hasOsOverride) {
+      out.os = cleanOs;
     }
   }
   return out;
@@ -734,7 +996,23 @@ function settingsEqual(a, b) {
       return false;
     }
   }
+  for (let i = 0; i < PER_EYE_KEYS.length; i += 1) {
+    const key = PER_EYE_KEYS[i];
+    if (Math.abs(getEyeSetting(a, key, 'OS') - getEyeSetting(b, key, 'OS')) > 1e-4) {
+      return false;
+    }
+  }
   return true;
+}
+
+/**
+ * True when state.personaId names a built-in preset whose settings still match state.settings.
+ */
+export function isMatchingPersona(state) {
+  if (!state || !state.settings || !state.personaId) return false;
+  const preset = getPersonaById(state.personaId);
+  if (!preset) return false;
+  return settingsEqual(sanitizeVisualSettings(state.settings), preset.settings);
 }
 
 /**
@@ -811,6 +1089,15 @@ export function encodeCustomProfileParams(settings, opts = {}) {
       wroteSetting = true;
     }
   }
+  if (clean.os) {
+    for (let i = 0; i < PER_EYE_KEYS.length; i += 1) {
+      const key = PER_EYE_KEYS[i];
+      if (Object.hasOwn(clean.os, key)) {
+        params.set(`os_${key}`, String(Number(clean.os[key].toFixed(2))));
+        wroteSetting = true;
+      }
+    }
+  }
   if (!wroteSetting) {
     params.set('lensProfile', clean.lensProfile);
   }
@@ -848,6 +1135,19 @@ export function decodeCustomProfileParams(searchOrParams) {
       rawPartial[key] = params.get(key);
       foundSetting = true;
     }
+  }
+  let rawOs = null;
+  for (let i = 0; i < PER_EYE_KEYS.length; i += 1) {
+    const key = PER_EYE_KEYS[i];
+    const paramKey = `os_${key}`;
+    if (params.has(paramKey)) {
+      if (!rawOs) rawOs = {};
+      rawOs[key] = params.get(paramKey);
+      foundSetting = true;
+    }
+  }
+  if (rawOs) {
+    rawPartial.os = rawOs;
   }
   if (!preset && !foundSetting) return null;
   const settings = sanitizeVisualSettings(rawPartial);
@@ -903,6 +1203,7 @@ export function applyCustomProfile(state, profile) {
   }
   state.settings = sanitizeVisualSettings(profile.settings);
   state.personaId = 'custom';
+  state.previewEye = null;
   state.compareNormal = false;
   state.fatigue = 0.08;
   const suppression = hasSuppressionMechanics(state.settings);
@@ -955,6 +1256,7 @@ export function applyPersona(state, personaId) {
   }
   state.settings = sanitizeVisualSettings(persona.settings);
   state.personaId = persona.id;
+  state.previewEye = null;
   state.compareNormal = false;
   state.fatigue = 0.08;
   const suppression = hasSuppressionMechanics(state.settings);
@@ -980,9 +1282,10 @@ export function applyPersona(state, personaId) {
 
 /**
  * Validate and apply one setting key/value to simulation state, marking personaId as 'custom'.
+ * Optional eyeScope ('both' | 'OD' | 'OS') enables independent per-eye editing for PER_EYE_KEYS.
  * Returns the validated value, or undefined if key is not in SETTING_SPECS.
  */
-export function updateVisualSetting(state, key, value) {
+export function updateVisualSetting(state, key, value, eyeScope = 'both') {
   if (!state || typeof key !== 'string' || !Object.hasOwn(SETTING_SPECS, key)) {
     return undefined;
   }
@@ -990,7 +1293,38 @@ export function updateVisualSetting(state, key, value) {
     state.settings = createDefaultVisualSettings();
   }
   const validated = sanitizeSettingValue(SETTING_SPECS[key], value);
-  state.settings[key] = validated;
+  const scope = eyeScope === 'OD' || eyeScope === 'OS' ? eyeScope : 'both';
+  if (PER_EYE_KEY_SET.has(key) && scope !== 'both') {
+    const prevOd = Number.isFinite(state.settings[key]) ? state.settings[key] : SETTING_SPECS[key].default;
+    const prevOs = getEyeSetting(state.settings, key, 'OS');
+    if (scope === 'OD') {
+      state.settings[key] = validated;
+      if (Math.abs(validated - prevOs) > 1e-4) {
+        if (!state.settings.os || typeof state.settings.os !== 'object') state.settings.os = {};
+        state.settings.os[key] = prevOs;
+      } else if (state.settings.os && Object.hasOwn(state.settings.os, key)) {
+        delete state.settings.os[key];
+      }
+    } else {
+      if (Math.abs(validated - prevOd) > 1e-4) {
+        if (!state.settings.os || typeof state.settings.os !== 'object') state.settings.os = {};
+        state.settings.os[key] = validated;
+      } else if (state.settings.os && Object.hasOwn(state.settings.os, key)) {
+        delete state.settings.os[key];
+      }
+    }
+    if (state.settings.os && Object.keys(state.settings.os).length === 0) {
+      delete state.settings.os;
+    }
+  } else {
+    state.settings[key] = validated;
+    if (PER_EYE_KEY_SET.has(key) && state.settings.os && Object.hasOwn(state.settings.os, key)) {
+      delete state.settings.os[key];
+      if (Object.keys(state.settings.os).length === 0) {
+        delete state.settings.os;
+      }
+    }
+  }
   state.personaId = 'custom';
   if (key === 'lensProfile') {
     state.glassesOn = validated !== 'none';

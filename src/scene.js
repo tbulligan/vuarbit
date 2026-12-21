@@ -689,6 +689,7 @@ export function createClassroomScene(renderer = null) {
   });
 
   const colliders = [];
+  const vrClipBoxes = [];
   const focusTargets = [];
 
   const addFocusMesh = (mesh) => {
@@ -962,6 +963,7 @@ export function createClassroomScene(renderer = null) {
   cabinet.receiveShadow = true;
   scene.add(addFocusMesh(cabinet));
   colliders.push({ minX: 3.28, maxX: 3.8, minZ: 0.58, maxZ: 1.92 });
+  vrClipBoxes.push({ minX: 3.28, maxX: 3.8, minY: 0, maxY: 1.65, minZ: 0.58, maxZ: 1.92 });
 
   // Teacher's desk (cattedra) + register + chair + teacher
   const cattedraGroup = new THREE.Group();
@@ -1007,6 +1009,7 @@ export function createClassroomScene(renderer = null) {
   );
   scene.add(cattedraGroup);
   colliders.push({ minX: 0.14, maxX: 1.56, minZ: -3.55, maxZ: -2.56 });
+  vrClipBoxes.push({ minX: 0.14, maxX: 1.56, minY: 0, maxY: 0.78, minZ: -3.55, maxZ: -2.56 });
 
   // Standing teacher near blackboard, angled toward class (+Z) while gesturing
   const personAssets = createPersonAssets();
@@ -1060,6 +1063,10 @@ export function createClassroomScene(renderer = null) {
         minZ: rowsZ[r] - 0.30,
         maxZ: rowsZ[r] + 0.64,
       });
+      vrClipBoxes.push(
+        { minX: colSpec.x - halfW, maxX: colSpec.x + halfW, minY: 0, maxY: 0.73, minZ: rowsZ[r] - 0.28, maxZ: rowsZ[r] + 0.28 },
+        { minX: colSpec.x - halfW, maxX: colSpec.x + halfW, minY: 0.52, maxY: 0.86, minZ: rowsZ[r] + 0.56, maxZ: rowsZ[r] + 0.64 },
+      );
     }
   }
 
@@ -1077,6 +1084,7 @@ export function createClassroomScene(renderer = null) {
   const deskPos = new THREE.Vector3(-1.92, 0.73, -1.37);
   const seatPose = {
     position: new THREE.Vector3(-1.92, 1.06, -1.05),
+    xrPosition: new THREE.Vector3(-1.92, 1.08, -0.98),
     yaw: -0.44,
     xrYaw: 0.0,
     pitch: -0.02,
@@ -1244,6 +1252,8 @@ export function createClassroomScene(renderer = null) {
     standPose,
     pickables,
     colliders,
+    vrClipBoxes,
+    vrCeilingY: 3.15,
     updateScene,
     dispose,
   };

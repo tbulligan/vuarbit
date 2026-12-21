@@ -1266,17 +1266,20 @@ export function createDowntownScene(renderer = null) {
     { minX: -2.42, maxX: -1.84, minZ: 0.10, maxZ: 1.76 } // Shelter bench
   );
 
-  // Classic yellow/blue FERMATA palina pole south of shelter (with solid pole collider)
+  // Classic yellow/blue FERMATA palina pole south of shelter (pole terminates cleanly into bottom clamp, zero pass-through)
   const fermataPole = new THREE.Group();
   fermataPole.position.set(-0.45, CURB_HEIGHT_M, -2.55);
-  const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 2.74, 10), shelterSteelMat);
-  fPost.position.y = 1.37;
+  const fPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 2.12, 10), shelterSteelMat);
+  fPost.position.y = 1.06;
   fPost.castShadow = true;
+  const fClamp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.05, 0.068), shelterSteelMat);
+  fClamp.position.set(0, 2.10, 0);
+  fClamp.rotation.y = 0.28;
   const fSignMat = new THREE.MeshStandardMaterial({ map: fermataTex, roughness: 0.45 });
   const fSign = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.04), fSignMat);
   fSign.position.set(0, 2.38, 0);
   fSign.rotation.y = 0.28;
-  fermataPole.add(fPost, fSign);
+  fermataPole.add(fPost, fClamp, fSign);
   scene.add(fermataPole);
   colliders.push({ minX: -0.59, maxX: -0.31, minZ: -2.69, maxZ: -2.41 });
 
@@ -1622,6 +1625,14 @@ export function createDowntownScene(renderer = null) {
     defaultFocusDistM: 12.0,
     rayFar: 55.0,
   });
+
+  const vrClipBoxes = [
+    { minX: -2.46, maxX: -2.36, minY: CURB_HEIGHT_M, maxY: CURB_HEIGHT_M + 2.38, minZ: -1.42, maxZ: 2.14 },
+    { minX: -2.44, maxX: -1.10, minY: CURB_HEIGHT_M, maxY: CURB_HEIGHT_M + 2.38, minZ: 2.08, maxZ: 2.18 },
+    { minX: -2.65, maxX: -0.85, minY: CURB_HEIGHT_M + 2.35, maxY: CURB_HEIGHT_M + 2.85, minZ: -1.48, maxZ: 2.18 },
+    { minX: -2.36, maxX: -1.86, minY: CURB_HEIGHT_M, maxY: CURB_HEIGHT_M + 0.50, minZ: 0.10, maxZ: 1.76 },
+    { minX: -4.80, maxX: -4.45, minY: 0, maxY: 4.5, minZ: -14.0, maxZ: 10.0 },
+  ];
 
   // Standing (desktop default, clear of curb pedestrian path) & Seated (shelter bench, unobstructed diagonal view)
   const standPose = {
@@ -1976,6 +1987,8 @@ export function createDowntownScene(renderer = null) {
     standPose,
     pickables,
     colliders,
+    vrClipBoxes,
+    vrCeilingY: Infinity,
     getGroundY: getDowntownGroundY,
     collidesDynamic,
     updateScene,

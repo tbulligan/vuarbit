@@ -1,11 +1,14 @@
 import {
+  PER_EYE_KEYS,
   PERSONAS,
   SCENES,
   SETTING_SPECS,
   TIME_OF_DAY_PRESETS,
   formatSnellenAcuity,
+  getEyeSetting,
   getPersonaById,
   getSceneById,
+  hasAsymmetricEyes,
   resolveIolGlassesOptics,
 } from './personas.js';
 import { CONTACT_DISPLAY, CONTACT_EMAIL, LANGUAGE_OPTIONS, normalizeLanguage, t } from './i18n.js';
@@ -160,6 +163,13 @@ const PRIMARY_GROUPS = [
       { key: 'tinnitus', labelKey: 'param.tinnitus', kind: 'range', format: formatPct },
     ],
   },
+];
+
+const PER_EYE_KEY_SET = new Set(PER_EYE_KEYS);
+const EYE_SCOPE_OPTIONS = [
+  { value: 'both', key: 'settings.eye.both' },
+  { value: 'OD', key: 'settings.eye.OD' },
+  { value: 'OS', key: 'settings.eye.OS' },
 ];
 
 const HIGHLIGHT_ZERO_KEYS = new Set([
@@ -532,6 +542,41 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
 
   const settingControls = new Map();
   let acuityBothCtrl = null;
+  let eyeScope = 'both';
+  let latestState = initialState;
+
+  // Compact OD / OS eye-scope selector (enables asymmetric per-eye pathologies & refraction in stereo VR & 2D)
+  const eyeScopeRow = makeEl('div', 'eye-scope-row');
+  const eyeScopeLabelWrap = makeEl('div', 'eye-scope-label-wrap');
+  const eyeScopeLbl = bindText(makeEl('span', 'setting-label'), 'settings.label.eyeScope');
+  const eyeAsymBadge = bindText(makeEl('span', 'eye-asym-badge is-hidden'), 'settings.eye.asymBadge');
+  eyeScopeLabelWrap.replaceChildren(eyeScopeLbl, eyeAsymBadge);
+  const eyeScopeSeg = makeEl('div', 'eye-scope-seg');
+  eyeScopeSeg.setAttribute('role', 'group');
+  const eyeScopeButtons = new Map();
+  for (const opt of EYE_SCOPE_OPTIONS) {
+    const btn = bindText(makeEl('button', 'settings-btn eye-scope-btn'), opt.key);
+    btn.type = 'button';
+    btn.setAttribute('data-eye-scope', opt.value);
+    btn.setAttribute('aria-pressed', opt.value === 'both' ? 'true' : 'false');
+    btn.classList.toggle('is-active', opt.value === 'both');
+    listen(btn, 'click', () => {
+      if (eyeScope === opt.value) return;
+      eyeScope = opt.value;
+      callbacks.onEyeScopeChange?.(eyeScope);
+      if (latestState) sync(latestState, true);
+    });
+    eyeScopeSeg.appendChild(btn);
+    eyeScopeButtons.set(opt.value, btn);
+  }
+  eyeScopeRow.replaceChildren(eyeScopeLabelWrap, eyeScopeSeg);
+
+  function formatCompactPairVal(key, val) {
+    if (key === 'myopiaD') return val > 0.001 ? `-${val.toFixed(1)}` : '0';
+    if (key === 'presbyopiaD' || key === 'astigmatismD') return val.toFixed(1);
+    if (key === 'astigmatismAxisDeg') return `${Math.round(val)}°`;
+    return `${Math.round(val * 100)}%`;
+  }
 
   function buildControlRow(cfg) {
     const row = makeEl('label', 'setting-row');
@@ -541,7 +586,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       const spec = SETTING_SPECS[cfg.key];
       const picker = createPicker(cfg.labelKey, cfg.options, (val) => {
         lastValues.set(cfg.key, val);
-        callbacks.onSettingChange?.(cfg.key, val);
+        callbacks.onSettingChange?.(cfg.key, val, 'both');
       });
       row.replaceChildren(lbl, picker.button);
       settingControls.set(cfg.key, { kind: 'select', row, input: picker.button, picker, spec });
@@ -562,14 +607,21 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       readout.textContent = cfg.format(val, currentLang);
       if (cfg.kind === 'acuityBoth') {
         readout.classList.toggle('is-nonzero', val < 0.99);
-        callbacks.onSettingChange?.('vodAcuity', val);
-        callbacks.onSettingChange?.('vosAcuity', val);
+        if (eyeScope === 'OD') {
+          callbacks.onSettingChange?.('vodAcuity', val, 'both');
+        } else if (eyeScope === 'OS') {
+          callbacks.onSettingChange?.('vosAcuity', val, 'both');
+        } else {
+          callbacks.onSettingChange?.('vodAcuity', val, 'both');
+          callbacks.onSettingChange?.('vosAcuity', val, 'both');
+        }
       } else {
         if (HIGHLIGHT_ZERO_KEYS.has(cfg.key)) {
           readout.classList.toggle('is-nonzero', val > 0.005);
         }
-        lastValues.set(cfg.key, val);
-        callbacks.onSettingChange?.(cfg.key, val);
+        const scope = PER_EYE_KEY_SET.has(cfg.key) ? eyeScope : 'both';
+        lastValues.delete(cfg.key);
+        callbacks.onSettingChange?.(cfg.key, val, scope);
       }
     });
 
@@ -609,6 +661,9 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   for (const group of PRIMARY_GROUPS) {
     const section = makeEl('section', 'setting-group');
     section.appendChild(bindText(makeEl('h3', 'setting-group-title'), group.titleKey));
+    if (group.id === 'conditions') {
+      section.appendChild(eyeScopeRow);
+    }
     if (group.id === 'refraction') {
       section.appendChild(glassesRow);
     }
@@ -716,14 +771,22 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   });
 
   listen(compareBtn, 'click', () => callbacks.onCompareToggle?.());
-  listen(resetBtn, 'click', () => callbacks.onReset?.());
+  listen(resetBtn, 'click', () => {
+    eyeScope = 'both';
+    callbacks.onEyeScopeChange?.('both');
+    callbacks.onReset?.();
+  });
   listen(closeBtn, 'click', () => callbacks.onClose?.());
 
   const onPresetClick = (e) => {
     const btn = e.target instanceof Element ? e.target.closest('[data-persona-id]') : null;
     if (!btn) return;
     const id = btn.getAttribute('data-persona-id');
-    if (id) callbacks.onSelectPersona?.(id);
+    if (id) {
+      eyeScope = 'both';
+      callbacks.onEyeScopeChange?.('both');
+      callbacks.onSelectPersona?.(id);
+    }
   };
   listen(vuarbitGrid, 'click', onPresetClick);
   listen(condGrid, 'click', onPresetClick);
@@ -769,6 +832,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   let lastLightsOn = null;
   let lastGlareLightOn = null;
   let lastAcuitySig = null;
+  let lastEyeScopeSig = null;
   const lastValues = new Map();
   const lastDisabled = new Map();
 
@@ -794,6 +858,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
   }
 
   function sync(state, force = false) {
+    latestState = state;
     const open = Boolean(state.settingsOpen);
     if (force || open !== lastOpen) {
       lastOpen = open;
@@ -883,6 +948,23 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     }
 
     const s = state.settings || {};
+    const expectedScope = state.previewEye === 'OD' || state.previewEye === 'OS' ? state.previewEye : 'both';
+    if (expectedScope !== eyeScope) {
+      eyeScope = expectedScope;
+    }
+    const isAsym = hasAsymmetricEyes(s);
+    const eyeScopeSig = `${eyeScope}|${isAsym}`;
+    if (refresh || eyeScopeSig !== lastEyeScopeSig) {
+      lastEyeScopeSig = eyeScopeSig;
+      eyeAsymBadge.classList.toggle('is-hidden', !isAsym);
+      for (const [val, btn] of eyeScopeButtons) {
+        const active = val === eyeScope;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+
+    const activeEyeForDisable = eyeScope === 'OS' ? 'OS' : 'OD';
     const lensDisabled = s.lensProfile === 'none';
     const isAphakic = s.lensProfile === 'aphakic_bifocal';
     const eyeAphakic = (s.aphakia || 0) > 0.5;
@@ -890,7 +972,10 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       s.lensProfile === 'none' || s.lensProfile === 'single_vision' || s.lensProfile === 'sunglasses';
     const cylDisabled = s.lensProfile === 'none' || isAphakic;
     const lensAxisDisabled = cylDisabled || (s.lensCylD || 0) <= 0.05;
-    const astigDisabled = (s.astigmatismD || 0) <= 0.05;
+    const astigDisabled =
+      eyeScope === 'both'
+        ? Math.max(getEyeSetting(s, 'astigmatismD', 'OD'), getEyeSetting(s, 'astigmatismD', 'OS')) <= 0.05
+        : getEyeSetting(s, 'astigmatismD', activeEyeForDisable) <= 0.05;
     const cvdDisabled = !s.cvdType || s.cvdType === 'none';
 
     const gOn = Boolean(state.glassesOn) && !lensDisabled;
@@ -932,31 +1017,59 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       const vod = Number.isFinite(s.vodAcuity) ? s.vodAcuity : SETTING_SPECS.vodAcuity.default;
       const vos = Number.isFinite(s.vosAcuity) ? s.vosAcuity : SETTING_SPECS.vosAcuity.default;
       const domAcuity = s.dominantEye === 'OS' ? vos : vod;
-      const asym = Math.abs(vod - vos) > 0.01;
-      const acuitySig = `${vod.toFixed(2)}|${vos.toFixed(2)}|${s.dominantEye}`;
+      const shownAcuity = eyeScope === 'OD' ? vod : eyeScope === 'OS' ? vos : domAcuity;
+      const asym = eyeScope === 'both' && Math.abs(vod - vos) > 0.01;
+      const acuitySig = `${eyeScope}|${vod.toFixed(2)}|${vos.toFixed(2)}|${s.dominantEye}`;
       if (refresh || acuitySig !== lastAcuitySig) {
         acuityBothCtrl.readout.textContent = asym
           ? `${vod.toFixed(2)} / ${vos.toFixed(2)}`
-          : acuityBothCtrl.format(domAcuity, lang);
-        acuityBothCtrl.readout.classList.toggle('is-nonzero', Math.min(vod, vos) < 0.99);
-        if (Math.abs(Number(acuityBothCtrl.input.value) - domAcuity) > 1e-6) {
-          acuityBothCtrl.input.value = String(domAcuity);
+          : acuityBothCtrl.format(shownAcuity, lang);
+        acuityBothCtrl.readout.classList.toggle(
+          'is-nonzero',
+          eyeScope === 'both' ? Math.min(vod, vos) < 0.99 : shownAcuity < 0.99
+        );
+        if (Math.abs(Number(acuityBothCtrl.input.value) - shownAcuity) > 1e-6) {
+          acuityBothCtrl.input.value = String(shownAcuity);
         }
         lastAcuitySig = acuitySig;
       }
     }
 
     for (const [key, ctrl] of settingControls) {
-      const rawVal = s[key] !== undefined ? s[key] : ctrl.spec.default;
-      const prevVal = lastValues.get(key);
-
+      const isPerEye = PER_EYE_KEY_SET.has(key);
       if (ctrl.kind === 'select') {
+        const rawVal = s[key] !== undefined ? s[key] : ctrl.spec.default;
+        const prevVal = lastValues.get(key);
         if (refresh || rawVal !== prevVal) {
           ctrl.picker.setValue(rawVal);
           lastValues.set(key, rawVal);
         }
+      } else if (isPerEye) {
+        const odVal = getEyeSetting(s, key, 'OD');
+        const osVal = getEyeSetting(s, key, 'OS');
+        const asym = Math.abs(odVal - osVal) > 1e-4;
+        const shownVal = eyeScope === 'OS' ? osVal : odVal;
+        const sig = `${eyeScope}|${odVal.toFixed(3)}|${osVal.toFixed(3)}`;
+        if (refresh || sig !== lastValues.get(key)) {
+          ctrl.readout.textContent =
+            eyeScope === 'both' && asym
+              ? `${formatCompactPairVal(key, odVal)} / ${formatCompactPairVal(key, osVal)}`
+              : ctrl.format(shownVal, lang);
+          if (HIGHLIGHT_ZERO_KEYS.has(key)) {
+            ctrl.readout.classList.toggle(
+              'is-nonzero',
+              eyeScope === 'both' ? Math.max(odVal, osVal) > 0.005 : shownVal > 0.005
+            );
+          }
+          if (Math.abs(Number(ctrl.input.value) - shownVal) > 1e-6) {
+            ctrl.input.value = String(shownVal);
+          }
+          lastValues.set(key, sig);
+        }
       } else {
+        const rawVal = s[key] !== undefined ? s[key] : ctrl.spec.default;
         const numVal = Number.isFinite(rawVal) ? rawVal : ctrl.spec.default;
+        const prevVal = lastValues.get(key);
         if (refresh || numVal !== prevVal) {
           ctrl.readout.textContent = ctrl.format(numVal, lang);
           if (HIGHLIGHT_ZERO_KEYS.has(key)) {

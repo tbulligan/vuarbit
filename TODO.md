@@ -50,21 +50,24 @@
 - [x] Four live CRT modes cycled via `LMB` right (next) / left (prev) half of screen (and mobile tap, zero new keybinds): procedural 2.5D DDA raycaster attract demo (*MOOD II: Haze on Earth*), glowing DOS 6.22 80×25 text screen, bright 1994 Desktop/Write document, and CRT Standby, plus 2nd-floor window (`3.5 m`) overlooking San Daniele del Friuli terracotta roofs, historic façades, stone campanile, streetlamps, and Friulian Prealps horizon.
 - [x] Unlocks radiant-screen optics: light-on-dark phosphor halation, astigmatism/OS diplopia doubling glowing lines, dark-room photopic CRT vs scotopic room contrast (`T` Night + `L` OFF), and `+13/+17 D` / presbyopia / `Vuarbit Grant` intermediate IOL focus showcase.
 
----
-
-## Next Up
-
 ### P10 — Polish & WebXR Dual-Eye Stereo VR (v1)
 - [x] Mobile touch UX: tap-to-grab, direct drag/pinch/rotate inspection, comic tap-flip, 2-finger pinch-to-lean, contextual `Grab`/`Posa` & `Rest` bar actions, outside-tap Settings dismiss, auto-fullscreen + toggle, portrait rotate guard, and zero passive glasses slip on touch.
 - [x] Shareable preset & custom URLs (`?preset=<id>`, `scene`, `tod`, `lights`, `glasses`/`slot`) + Open Graph / Twitter Card metadata & `1200×630` preview.
 - [x] WebXR / stereo VR headset dual-eye rendering mode (true independent OD/OS optics, angular frustum calibration, monocular spectacle frames, physical non-dominant strabismus + Focus suppression, full conjugate nystagmus, Quest Touch controllers, and zero-dependency `dev:xr` HTTPS workflow).
+- [x] **Car Passenger shadow polish**: cast complete shadows across tree trunks/crowns and vehicle wheels/bumpers, extend shadow frustum past fog distance to stop pop-in, and refresh shadows every frame in `Car Passenger` so fast-moving traffic and trees never detach from their shadows.
+- [x] **Neural / amblyopic Low Vision (`20/200` & `VOS`) overhaul**: decouple **neural resolution & crowding loss ("seeing less" / inability to resolve detail)** from **optical refractive blur** — model spatial crowding, high-frequency detail suppression, and contrast sensitivity drop instead of heavy Gaussian/CoC bokeh.
 
 ### P11 — VR Comfort Polish & Next-Gen Clinical Realism
-- [ ] **Pause Quest 2D canvas behind welcome card**: stop continuous WebGL rendering on Quest Browser 2D flat panel until the user enters VR or interacts (enlarging the Quest 2D window causes single-frame Adreno 740 >11 ms stalls that shake Passthrough/Loft/Focus Mode even at 45 FPS half-rate `rAF`), and remove `questFlatSkip` in `src/main.js`.
-- [x] **Car Passenger shadow polish**: cast complete shadows across tree trunks/crowns and vehicle wheels/bumpers, extend shadow frustum past fog distance to stop pop-in, and refresh shadows every frame in `Car Passenger` so fast-moving traffic and trees never detach from their shadows.
-- [ ] **6-DoF VR clipping guard & seated clearance**: detect when the user's physical head enters desks, car seatbacks/headrests, or walls and apply a gentle VR comfort fade-to-black + tuned seated clearance across all 5 scenes.
-- [ ] **In-VR 3D quick-settings panel (v2)**: compact diegetic floating/wrist panel to switch Preset, Scene, Time of Day, and Lights without exiting VR (bind to a WebXR-exposed chord/long-press since Quest Left Menu is not exposed; currently exiting VR opens the 2D Settings drawer).
-- [x] **Neural / amblyopic Low Vision (`20/200` & `VOS`) overhaul**: decouple **neural resolution & crowding loss ("seeing less" / inability to resolve detail)** from **optical refractive blur** — model spatial crowding, high-frequency detail suppression, and contrast sensitivity drop instead of heavy Gaussian/CoC bokeh.
-- [ ] **Per-eye asymmetric clinical conditions (OD / OS independent)**: optional unlink of OD & OS pathologies (e.g., asymmetric glaucoma, unilateral Wet AMD, unilateral cataract, monovision/anisometropia) to leverage true stereoscopic VR headsets.
-- [ ] **VR interaction polish**: subtle right-controller laser/aim indicator and hand-anchored held-object inspection.
+- [x] **Pause Quest 2D canvas behind welcome card**: stop continuous WebGL rendering on Quest Browser 2D flat panel until the user enters VR or interacts (debounced single-frame static resize redraw while paused), and removed `questFlatSkip` in `src/main.js`.
+- [x] **6-DoF VR clipping guard & seated clearance**: smooth fade-to-black (`uVrClipFade`) when the physical HMD approaches or enters desks, car seatbacks/headrests/dash/roof, walls, or ceilings (`computeVrClipFade`), with tuned seated `xrPosition` clearances and 3D `vrClipBoxes` across all 5 scenes.
+- [x] **In-VR 3D quick-settings panel (v2)**: compact diegetic floating 3D panel (`src/xr_panel.js`) rendered in a post-shader pathology-immune overlay pass, toggled via `Left Grip + X` chord (deferred `Left Grip` Focus release prevents misfires), and operated with the right-controller laser + Trigger to switch Preset, single-condition Severity (`−`/`+`), Scene, unilateral Eyes (`Both` / `OD only` / `OS only` for clinically lateralizable conditions), Daylight, Lights, Glasses, Compare Normal, Quest Touch `Controls` reference view, or Exit VR.
+- [x] **Per-eye asymmetric clinical conditions (OD / OS independent)**: optional `Both | OD (R) | OS (L)` eye-scope toggle in Settings (with live 2D single-eye preview) unlinking OD & OS lateralizable pathologies (`glaucoma`, `amd`, `cataract`, `diabeticRetinopathy`) and refraction (`myopiaD`, `presbyopiaD`, `astigmatismD`, `astigmatismAxisDeg`) with `os_*` shareable URL + `localStorage` persistence and independent per-eye stereo WebXR rendering.
+- [x] **VR interaction polish**: subtle right-controller laser/aim indicator with interactive target highlight, stereo-centered VR held-object distance (`0.38 m` / `0.28 m` aphakic), and gaze-assisted VR booklet page flipping.
+
+---
+
+## Next Up
+
+### P12 — New Scenes & Features
 - [ ] **Foggy (*Nebbia*) 4th daytime weather preset**: low-contrast Friulian mist (`fogNear`/`fogFar` tightened, milky sky, daytime headlights & illuminated bus signs, zero particle GPU overhead) as a daytime contrast-sensitivity & glare-free baseline for Cataracts, Glaucoma, AMD, and Ocular Albinism across outdoor & windowed scenes.
+- [ ] **Temporal glare persistence, negative afterimages & sustained-fixation adaptation**: lightweight retinal-locked temporal bleach/adaptation buffer (`64×64`–`96×96` ping-pong target in `optics.js` + `vision.frag.glsl`, 2D & VR) modeling localized photostress recovery after bright point sources (Exam Room glare lamp, oncoming headlights, sun, CRT; prolonged in Wet AMD/DR/RP/Cataracts/Albinism), complementary/inverted-color negative afterimages (e.g. green pharmacy cross → magenta ghost), and sustained-fixation local border/contrast adaptation.

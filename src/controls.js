@@ -3,6 +3,7 @@ import {
   applyLookDelta,
   clamp,
   computeHeldRestOffset,
+  computeVrHeldRestOffset,
   computeMaxYaw,
   cycleTimeOfDay,
   filterPointerLockDelta,
@@ -239,17 +240,26 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     state.holding = chosen.id;
     const isAphakic = (state.settings?.aphakia || 0) > 0.5 && state.settings?.lensProfile === 'aphakic_bifocal';
     if (chosen.anchorToHead === false) {
-      const initZ =
+      const baseZ =
         isAphakic && Number.isFinite(chosen.aphakicHoldZ)
           ? chosen.aphakicHoldZ
           : Number.isFinite(chosen.defaultHoldZ)
             ? chosen.defaultHoldZ
             : 0.26;
+      const maxZ = Number.isFinite(chosen.maxHoldZ) ? chosen.maxHoldZ : 0.65;
+      const initZ = state.xrPresenting
+        ? clamp(isAphakic ? Math.max(0.28, baseZ) : Math.max(0.36, baseZ), 0.18, maxZ)
+        : baseZ;
       state.heldOffset = {
         x: Number.isFinite(chosen.defaultHoldX) ? chosen.defaultHoldX : 0,
         y: Number.isFinite(chosen.defaultHoldY) ? chosen.defaultHoldY : -0.10,
         z: initZ,
       };
+    } else if (state.xrPresenting) {
+      const maxZ = Number.isFinite(chosen.maxHoldZ) ? chosen.maxHoldZ : 0.65;
+      const baseZ = Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.38;
+      const initZ = clamp(isAphakic ? 0.28 : Math.max(0.38, baseZ), 0.18, maxZ);
+      state.heldOffset = computeVrHeldRestOffset(initZ, state.glassesOn, isAphakic);
     } else {
       const initZ = !isAphakic && Number.isFinite(chosen.defaultHoldZ) ? chosen.defaultHoldZ : 0.22;
       // Start centered in dominant eye's lower bifocal reading sweet spot (~22cm for +17 D, or clinical distance for exam cards)
@@ -277,11 +287,93 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     return false;
   }
 
+  function findPickableByRay(origin, direction, maxDist = 2.2) {
+    if (!origin || !direction || activeSceneApi.pickables.length === 0) return null;
+    if (state.eyesClosed || (state.eyelidClose || 0) > 0.15) return null;
+    raycaster.set(origin, direction);
+    raycaster.near = 0.02;
+    raycaster.far = maxDist;
+    const hits = raycaster.intersectObjects(pickableMeshes, true);
+    if (hits.length > 0) {
+      const direct = findPickableFromObject(hits[0].object);
+      if (direct) return { item: direct, distance: hits[0].distance };
+    }
+    let chosen = null;
+    let chosenDist = maxDist;
+    let bestScore = Infinity;
+    for (const item of activeSceneApi.pickables) {
+      toItem.copy(item.mesh.position).sub(origin);
+      const dist = toItem.length();
+      if (dist > maxDist || dist < 1e-4) continue;
+      const itemRadius = Math.max(0.032, item.halfDepth || 0.035, item.occluderRadius || 0.025);
+      const maxAngle = Math.min(0.14, Math.atan2(itemRadius, dist) + 0.055);
+      const angle = direction.angleTo(toItem.divideScalar(dist));
+      if (angle > maxAngle) continue;
+      const score = angle + dist * 0.04;
+      if (score < bestScore) {
+        bestScore = score;
+        chosen = item;
+        chosenDist = dist;
+      }
+    }
+    return chosen ? { item: chosen, distance: chosenDist } : null;
+  }
+
+  const worldHitScratch = { distance: 0 };
+
+  function hitTestRay(origin, direction, maxDist = 2.2) {
+    if (!origin || !direction || state.settingsOpen || state.eyesClosed || (state.eyelidClose || 0) > 0.15) {
+      return null;
+    }
+    if (!state.holding) {
+      const pick = findPickableByRay(origin, direction, maxDist);
+      if (pick) return { kind: 'pickable', distance: pick.distance };
+      if (activeSceneApi.getWorldClickCue) {
+        raycaster.set(origin, direction);
+        raycaster.near = 0.02;
+        raycaster.far = maxDist;
+        worldHitScratch.distance = maxDist;
+        const cue = activeSceneApi.getWorldClickCue(raycaster, state, worldHitScratch);
+        if (cue) return { kind: 'world', distance: Math.min(maxDist, worldHitScratch.distance) };
+      }
+    }
+    return null;
+  }
+
+  function grabWithRay(origin, direction, maxDist = 2.2) {
+    if (state.holding) {
+      placeBackHeldObject();
+      return true;
+    }
+    const pick = findPickableByRay(origin, direction, maxDist);
+    if (pick) {
+      grabPickable(pick.item, false);
+      return true;
+    }
+    return false;
+  }
+
+  function triggerActionWithRay(origin, direction, maxDist = 2.2) {
+    if (!origin || !direction || state.holding || state.settingsOpen || state.eyesClosed || (state.eyelidClose || 0) > 0.15) {
+      return false;
+    }
+    if (activeSceneApi.onWorldClick) {
+      raycaster.set(origin, direction);
+      raycaster.near = 0.02;
+      raycaster.far = maxDist;
+      return Boolean(activeSceneApi.onWorldClick(raycaster, state));
+    }
+    return false;
+  }
+
   function toggleGrab(cameraOverride = null, fromTouch = false) {
     return tryTogglePickup(cameraOverride || latestCamera, fromTouch);
   }
 
-  function triggerPrimaryAction(cameraOverride = null) {
+  const vrFlipLocalPos = new THREE.Vector3();
+  const vrFlipLocalDir = new THREE.Vector3();
+
+  function triggerPrimaryAction(cameraOverride = null, isVr = false) {
     const cam = cameraOverride || latestCamera;
     if (!cam || state.settingsOpen || state.eyesClosed || (state.eyelidClose || 0) > 0.15) return false;
     if (state.holding) {
@@ -289,7 +381,29 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
       if (heldItem?.onPrimaryClick) {
         const hit = raycastHeldMesh(cam, heldItem);
         if (hit) {
-          heldItem.onPrimaryClick(hit, state);
+          if (heldItem.onPrimaryClick(hit, state) || !isVr) return true;
+        }
+        if (isVr && heldItem.mesh) {
+          // In VR, glancing down with eyes misses dead-center forehead raycast: project gaze onto booklet local X
+          cam.getWorldDirection(forward);
+          vrFlipLocalPos.copy(cam.position);
+          vrFlipLocalDir.copy(cam.position).add(forward);
+          heldItem.mesh.worldToLocal(vrFlipLocalPos);
+          heldItem.mesh.worldToLocal(vrFlipLocalDir);
+          vrFlipLocalDir.sub(vrFlipLocalPos);
+          // Evaluate where gaze passes booklet depth (local y = 0 for flat booklets, else nearest x)
+          let localX = 0;
+          if (Math.abs(vrFlipLocalDir.y) > 1e-4) {
+            const tPlane = -vrFlipLocalPos.y / vrFlipLocalDir.y;
+            if (tPlane > 0 && tPlane < 2.0) {
+              localX = vrFlipLocalPos.x + vrFlipLocalDir.x * tPlane;
+            }
+          }
+          const primarySide = localX < -0.025 ? 'left' : 'right';
+          const flipped = heldItem.onPrimaryClick({ side: primarySide }, state);
+          if (!flipped) {
+            heldItem.onPrimaryClick({ side: primarySide === 'right' ? 'left' : 'right' }, state);
+          }
           return true;
         }
       }
@@ -1055,5 +1169,15 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     window.removeEventListener('blur', onBlur);
   }
 
-  return { update, setScene, toggleSeatMode, toggleGrab, triggerPrimaryAction, dispose };
+  return {
+    update,
+    setScene,
+    toggleSeatMode,
+    toggleGrab,
+    triggerPrimaryAction,
+    hitTestRay,
+    grabWithRay,
+    triggerActionWithRay,
+    dispose,
+  };
 }

@@ -179,6 +179,12 @@ body {
   color: #f7deb0;
 }
 
+.hud-pill-eye {
+  background: rgba(88, 166, 255, 0.22);
+  border-color: rgba(125, 184, 255, 0.58);
+  color: #c2e0ff;
+}
+
 .hud-fatigue-chip {
   padding: 4px 10px;
   background: rgba(14, 16, 20, 0.62);
@@ -887,6 +893,41 @@ body {
 
 .custom-bar .settings-btn {
   flex: 1;
+}
+
+.eye-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.eye-scope-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eye-asym-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #8cc4ff;
+  background: rgba(88, 166, 255, 0.16);
+  border: 1px solid rgba(88, 166, 255, 0.38);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.eye-scope-seg {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.eye-scope-btn {
+  padding: 3px 8px;
+  font-size: 11px;
 }
 
 .persona-desc {

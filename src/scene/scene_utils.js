@@ -333,6 +333,7 @@ export function createBookletFlipController({
 
   function resolveHitSide(hit) {
     if (!hit) return null;
+    if (hit.side === 'left' || hit.side === 'right') return hit.side;
     if (!flipAnim && flipSideKey && hit.object?.userData?.[flipSideKey]) {
       return hit.object.userData[flipSideKey];
     }

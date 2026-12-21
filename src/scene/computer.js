@@ -1298,6 +1298,7 @@ export function createComputerScene(renderer) {
   // -------------------------------------------------------------------------
   const seatPose = {
     position: new THREE.Vector3(0.0, 1.18, 0.34),
+    xrPosition: new THREE.Vector3(0.0, 1.20, 0.36),
     yaw: 0.0,
     pitch: -0.20,
   };
@@ -1321,6 +1322,13 @@ export function createComputerScene(renderer) {
     { minX: roomW * 0.5 - shD - 0.04, maxX: roomW * 0.5, minZ: shelfZ - shW * 0.5 - 0.02, maxZ: shelfZ + shW * 0.5 + 0.02 },
     // Left-wall radiator under window (allows walking right up to ~0.50 m from glass)
     { minX: leftWallX, maxX: leftWallX + 0.22, minZ: winZMin + 0.16, maxZ: winZMax - 0.16 },
+  ];
+  const vrClipBoxes = [
+    { minX: -deskW * 0.5, maxX: deskW * 0.5, minY: 0, maxY: deskTopY, minZ: deskCenterZ - deskD * 0.5, maxZ: deskCenterZ + deskD * 0.5 },
+    { minX: -0.22, maxX: 0.22, minY: deskTopY, maxY: deskTopY + 0.42, minZ: -0.58, maxZ: -0.25 },
+    { minX: 0.32, maxX: 0.56, minY: deskTopY, maxY: deskTopY + 0.40, minZ: -0.48, maxZ: -0.06 },
+    { minX: -0.23, maxX: 0.23, minY: 0.55, maxY: 1.00, minZ: 0.53, maxZ: 0.62 },
+    { minX: roomW * 0.5 - shD - 0.04, maxX: roomW * 0.5, minY: 0, maxY: shH, minZ: shelfZ - shW * 0.5, maxZ: shelfZ + shW * 0.5 },
   ];
 
   const playerShadow = createPlayerShadowCaster(scene);
@@ -1380,10 +1388,11 @@ export function createComputerScene(renderer) {
     return hit;
   }
 
-  function getWorldClickCue(raycaster, state) {
+  function getWorldClickCue(raycaster, state, outHit = null) {
     if (state?.holding || state?.settingsOpen || state?.eyesClosed) return null;
     const hit = raycastCrtScreen(raycaster, true);
     if (!hit?.uv) return null;
+    if (outHit) outHit.distance = hit.distance;
     return getCrtClickDirection(hit.uv.x);
   }
 
@@ -1594,6 +1603,8 @@ export function createComputerScene(renderer) {
     standPose,
     pickables,
     colliders,
+    vrClipBoxes,
+    vrCeilingY: 2.75,
     getWorldClickCue,
     onWorldClick,
     updateScene,

@@ -4,6 +4,7 @@ import {
   createSimState,
   detectQuestBrowser,
   normalizeLanguage,
+  shouldPauseQuestFlatRender,
   t,
   toggleCompareNormal,
   toggleGlasses,
@@ -21,6 +22,7 @@ import {
   encodeCustomProfileParams,
   getSceneById,
   hasSuppressionMechanics,
+  isMatchingPersona,
   sanitizeCustomName,
   sanitizeVisualSettings,
   updateVisualSetting,
@@ -212,6 +214,9 @@ async function init() {
 
   applyLanguage(state.language, false);
   hud = createHud(hudRoot, state, {
+    onEnter() {
+      state.entered = true;
+    },
     onLanguageChange(lang) {
       applyLanguage(lang);
     },
@@ -273,7 +278,10 @@ async function init() {
     }
   };
 
-  const onResize = () => {
+  const isQuestBrowser = detectQuestBrowser();
+  let questResizeTimer = null;
+
+  const applyResize = () => {
     if (!renderer || !optics || xr?.isPresenting()) return;
     const dprCap = computeAutoDprCap();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
@@ -281,9 +289,30 @@ async function init() {
     optics.resize(window.innerWidth, window.innerHeight);
   };
 
+  const onResize = () => {
+    if (!renderer || !optics || xr?.isPresenting()) return;
+    if (shouldPauseQuestFlatRender(isQuestBrowser, state)) {
+      if (questResizeTimer !== null) clearTimeout(questResizeTimer);
+      questResizeTimer = setTimeout(() => {
+        questResizeTimer = null;
+        if (disposed || !renderer || !optics || xr?.isPresenting()) return;
+        applyResize();
+        controls?.update(0.016, optics.odCamera);
+        sceneApi?.updateScene(0.016, state, optics.odCamera);
+        optics.render(0.016, state);
+      }, 180);
+      return;
+    }
+    applyResize();
+  };
+
   window.addEventListener('pagehide', (e) => {
     if (e.persisted) return;
     disposed = true;
+    if (questResizeTimer !== null) {
+      clearTimeout(questResizeTimer);
+      questResizeTimer = null;
+    }
     renderer?.setAnimationLoop(null);
     window.removeEventListener('resize', onResize);
     window.removeEventListener('touchend', unlockAudio, true);
@@ -360,8 +389,16 @@ async function init() {
         state.xrSupported = Boolean(ok);
         hud?.update(state);
       },
+      onCycleScene(dir) {
+        switchScene(cycleSceneId(pendingSceneId, dir));
+      },
+      onCyclePersona(dir) {
+        applyPersona(state, cyclePersonaId(state.personaId, dir));
+        clearUrlQuery();
+      },
       onSessionStart() {
         state.settingsOpen = false;
+        state.previewEye = null;
         document.exitPointerLock?.();
         settings?.sync(state);
         hud?.update(state);
@@ -369,6 +406,9 @@ async function init() {
       },
       onSessionEnd() {
         onResize();
+        if (!isMatchingPersona(state)) {
+          state.personaId = 'custom';
+        }
         state.settingsOpen = true;
         settings?.sync(state, true);
         hud?.update(state);
@@ -510,8 +550,11 @@ async function init() {
         fallbackUrlBar();
       }
     },
-    onSettingChange(key, value) {
-      updateVisualSetting(state, key, value);
+    onEyeScopeChange(scope) {
+      state.previewEye = scope === 'OD' || scope === 'OS' ? scope : null;
+    },
+    onSettingChange(key, value, eyeScope = 'both') {
+      updateVisualSetting(state, key, value, eyeScope);
     },
     onReset() {
       applyPersona(state, 'vuarbit_frut');
@@ -554,29 +597,36 @@ async function init() {
   window.addEventListener('resize', onResize);
 
   let lastTime = performance.now();
-  const isQuestBrowser = detectQuestBrowser();
-  let questFlatSkip = false;
 
   function frame(now, xrFrame) {
     if (disposed) return;
     if (xr?.isPresenting()) {
-      questFlatSkip = false;
+      if (questResizeTimer !== null) {
+        clearTimeout(questResizeTimer);
+        questResizeTimer = null;
+      }
       const tNow = Number.isFinite(now) ? now : performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (tNow - lastTime) / 1000));
       lastTime = tNow;
       xr.update(dt, xrFrame, optics.odCamera);
       sceneApi.updateScene(dt, state, optics.odCamera);
       updateSimState(state, dt);
-      optics.renderXr(dt, state);
+      optics.renderXr(dt, state, xr.getOverlayScene());
       audio.update(state);
       return;
     }
 
-    // Quest 2D flat-panel browser shares 90 Hz GPU budget with Horizon OS Loft & Passthrough:
-    // skip alternate rAF ticks (~45 FPS) so enlarging the browser window never shakes passthrough/Loft.
-    if (isQuestBrowser) {
-      questFlatSkip = !questFlatSkip;
-      if (questFlatSkip) return;
+    // Pause continuous 2D WebGL rendering on Quest Browser behind the welcome card so resizing
+    // the flat panel never causes >11 ms Adreno stalls that shake Passthrough/Loft/Focus Mode.
+    if (shouldPauseQuestFlatRender(isQuestBrowser, state)) {
+      lastTime = Number.isFinite(now) ? now : performance.now();
+      return;
+    }
+
+    if (questResizeTimer !== null) {
+      clearTimeout(questResizeTimer);
+      questResizeTimer = null;
+      applyResize();
     }
 
     const tNow = Number.isFinite(now) ? now : performance.now();

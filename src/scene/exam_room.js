@@ -874,6 +874,14 @@ export function createExamRoomScene(renderer = null) {
     }),
   ];
 
+  const vrClipBoxes = [
+    { minX: -0.26, maxX: 0.26, minY: 0.55, maxY: 1.40, minZ: SEATED_EYE_Z + 0.29, maxZ: SEATED_EYE_Z + 0.44 },
+    { minX: trayX - 0.27, maxX: trayX + 0.27, minY: 0, maxY: trayTopY, minZ: trayZ - 0.22, maxZ: trayZ + 0.22 },
+    { minX: -1.66, maxX: 1.66, minY: 0, maxY: 0.90, minZ: bounds.minZ, maxZ: bounds.minZ + 0.49 },
+    { minX: -0.72, maxX: -0.40, minY: 0, maxY: 1.85, minZ: SEATED_EYE_Z - 0.14, maxZ: SEATED_EYE_Z + 0.24 },
+    { minX: -1.72, maxX: -0.18, minY: 0, maxY: 0.88, minZ: bounds.maxZ - 0.48, maxZ: bounds.maxZ },
+  ];
+
   // Anchor poses
   const deskPos = new THREE.Vector3(trayX, trayTopY, trayZ);
   const seatPose = {
@@ -1000,6 +1008,8 @@ export function createExamRoomScene(renderer = null) {
     standPose,
     pickables,
     colliders,
+    vrClipBoxes,
+    vrCeilingY: 2.85,
     updateScene,
     dispose,
   };

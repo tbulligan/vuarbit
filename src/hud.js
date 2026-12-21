@@ -99,8 +99,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const mutePill = makeEl('button', 'hud-mute-btn is-hidden', '🔊 M');
   mutePill.type = 'button';
   mutePill.setAttribute('aria-pressed', 'false');
+  const eyePill = makeEl('span', 'hud-pill hud-pill-eye is-hidden', '');
   const comparePill = makeEl('span', 'hud-pill hud-pill-compare is-hidden', '');
-  headerPills.replaceChildren(mutePill, comparePill);
+  headerPills.replaceChildren(mutePill, eyePill, comparePill);
   headerRow.replaceChildren(titleGroup, headerPills);
   panel.replaceChildren(headerRow);
 
@@ -277,6 +278,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const onVrClick = (e) => {
     e.stopPropagation();
     entered = true;
+    callbacks.onEnter?.();
     callbacks.onVrToggle?.();
   };
   const onFullscreenClick = (e) => {
@@ -386,6 +388,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   const onOverlayClick = () => {
     if (overlayBlocked) return;
     entered = true;
+    callbacks.onEnter?.();
     overlay.classList.add('is-hidden');
     if (isTouch) {
       if (canFullscreen) {
@@ -486,8 +489,9 @@ export function createHud(rootElement, initialState, callbacks = {}) {
       overlay.classList.toggle('is-error', initError);
     }
 
-    if (state.pointerLocked) {
+    if (state.pointerLocked || state.entered) {
       entered = true;
+      if (!state.entered) state.entered = true;
     }
 
     const sceneId = state.sceneId || 'classroom';
@@ -676,6 +680,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
 
     const hasTinnitus = (s.tinnitus ?? 1) > 0.005;
     const showMutePill = hasTinnitus && !compareNow;
+    const previewEyeNow = !compareNow && (state.previewEye === 'OD' || state.previewEye === 'OS') ? state.previewEye : null;
     const showFatigue = !compareNow && (showSuppression || Boolean(state.squinting) || fatiguePct >= 12);
     const slideMm = Math.round(Math.min(14, Math.max(0, (state.glassesSlide || 0) * 14)));
     const pinnedNow = Boolean(state.glassesPinned);
@@ -700,14 +705,18 @@ export function createHud(rootElement, initialState, callbacks = {}) {
           : nearLoupeReady
             ? 'hud.cue.slideLoupe'
             : null;
-    const hudSig = `${lang}|${isTouch}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${cueKey || ''}`;
+    const hudSig = `${lang}|${isTouch}|${state.personaId}|${sceneId}|${compareNow}|${showMutePill}|${mutedNow}|${previewEyeNow || ''}|${showSuppression}|${showFatigue}|${isClosed}|${focusActive}|${fatiguePct}|${cueKey || ''}`;
     if (hudSig === lastHudSig) return;
     lastHudSig = hudSig;
 
     presetEl.textContent = personaLabel(state, lang);
     sceneEl.textContent = sceneLabel(state, lang);
+    eyePill.classList.toggle('is-hidden', !previewEyeNow);
+    if (previewEyeNow) {
+      eyePill.textContent = t(lang, `settings.eye.${previewEyeNow}`);
+    }
     comparePill.classList.toggle('is-hidden', !compareNow);
-    headerPills.classList.toggle('is-hidden', !showMutePill && !compareNow);
+    headerPills.classList.toggle('is-hidden', !showMutePill && !compareNow && !previewEyeNow);
     mutePill.classList.toggle('is-hidden', !showMutePill);
     if (showMutePill) {
       mutePill.textContent = mutedNow ? '🔇 M' : '🔊 M';
