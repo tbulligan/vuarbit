@@ -97,7 +97,6 @@ function buildParkedOrTrafficCar({
   const frontZ = facingSign * (halfL + 0.02);
   const rearZ = -facingSign * (halfL + 0.02);
   const lampX = width * 0.35;
-  const brakeMeshes = [];
   const halos = [];
   const wetMeshes = [];
 
@@ -109,7 +108,6 @@ function buildParkedOrTrafficCar({
     const tLamp = new THREE.Mesh(shared.carTailGeo, brakeMat || taillightMat);
     tLamp.position.set(lx, 0.60, rearZ);
     group.add(tLamp);
-    brakeMeshes.push(tLamp);
 
     if (dynamic && haloMat) {
       const halo = new THREE.Mesh(shared.headHaloGeo, haloMat);
@@ -140,7 +138,7 @@ function buildParkedOrTrafficCar({
     }
   }
 
-  return { group, bodyMat, brakeMeshes, halos, wetMeshes };
+  return { group, bodyMat, halos, wetMeshes };
 }
 
 function buildUrbanBus({ shared, routeTextures, headlightMat, haloMat, wetHeadMat, wetTailMat }) {
@@ -585,7 +583,7 @@ export function createDowntownScene(renderer = null) {
   paintSky('#3e84d2', '#8ec0ec', '#e5eef6');
 
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(126, 20, 14),
+    new THREE.SphereGeometry(120, 20, 14),
     new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
   skyDome.renderOrder = -3;
@@ -598,8 +596,10 @@ export function createDowntownScene(renderer = null) {
     emissiveIntensity: 10.5,
     roughness: 1.0,
     fog: false,
+    depthWrite: false,
   });
   const sunDisk = new THREE.Mesh(new THREE.SphereGeometry(4.0, 16, 12), sunDiskMat);
+  sunDisk.renderOrder = -2;
   scene.add(sunDisk);
 
   // Grounded hilltop castle distant panorama (+X West backdrop)
@@ -618,6 +618,7 @@ export function createDowntownScene(renderer = null) {
   const castleBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(132, 38), castleMat);
   castleBackdrop.rotation.y = -Math.PI * 0.5;
   castleBackdrop.position.set(74, 15.2, -6);
+  castleBackdrop.renderOrder = -1;
   scene.add(castleBackdrop);
 
   // Sparse dimmer high-altitude stars fitting downtown urban skyglow (r=116 stays inside skyDome=126 & farClip=140 everywhere in walkable bounds)
@@ -1229,8 +1230,8 @@ export function createDowntownScene(renderer = null) {
     map: timetableTex,
     emissive: '#fff4dc',
     emissiveMap: timetableTex,
-    emissiveIntensity: 0.15,
-    roughness: 0.32,
+    emissiveIntensity: 0.0,
+    roughness: 0.42,
   });
   const timetableFace = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.42), timetableMat);
   timetableFace.rotation.y = Math.PI * 0.5;
@@ -1546,7 +1547,7 @@ export function createDowntownScene(renderer = null) {
   const bagMat = new THREE.MeshStandardMaterial({ color: '#2f4558', roughness: 0.85 });
   const paperMat = new THREE.MeshStandardMaterial({ color: '#e5dfd0', roughness: 0.90 });
   const pedSpecs = [
-    { kind: 'sidewalk', x: -0.74, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', skin: '#dcad89', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.04 },
+    { kind: 'sidewalk', x: -1.35, z: -18.0, minZ: -28, maxZ: 22, dir: 1, speed: 1.24, shirt: '#3b5878', pants: '#2f343d', hair: '#2c221b', skin: '#dcad89', hairStyle: 'short', expression: 'focused', prop: 'briefcase', scale: 1.04 },
     { kind: 'sidewalk', x: -4.18, z: 12.0, minZ: -24, maxZ: 24, dir: -1, speed: 1.15, shirt: '#944348', pants: '#343b48', hair: '#5a3b26', skin: '#f0d2bc', hairStyle: 'bob', expression: 'smile', prop: 'bag', scale: 0.98 },
     { kind: 'sidewalk', x: 10.15, z: -6.0, minZ: -26, maxZ: 22, dir: 1, speed: 1.20, shirt: '#496e52', pants: '#403b35', hair: '#251d17', skin: '#c9956f', hairStyle: 'parted', expression: 'warm', prop: 'paper', scale: 1.03 },
     { kind: 'crosswalk', x: -0.78, z: -10.3, minX: -1.15, maxX: 8.2, dir: 1, speed: 1.30, shirt: '#b67d36', pants: '#2e3a4a', hair: '#3d2a1e', skin: '#e8c2a2', hairStyle: 'ponytail', expression: 'neutral', prop: 'bag', scale: 0.99 },
@@ -1595,7 +1596,7 @@ export function createDowntownScene(renderer = null) {
   });
 
   // Player shadow caster + comprehensive clinical focusTargets (excludes transparent shelter glass!)
-  const playerShadow = createPlayerShadowCaster(scene);
+  const playerShadow = createPlayerShadowCaster(scene, { getGroundY: getDowntownGroundY });
   const cardTiltQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
   const focusTargets = [
     timetableFace,
@@ -1626,11 +1627,13 @@ export function createDowntownScene(renderer = null) {
   const standPose = {
     position: new THREE.Vector3(-1.25, CURB_HEIGHT_M + 1.46, -0.55),
     yaw: -0.24,
+    xrYaw: 0.0,
     pitch: -0.02,
   };
   const seatPose = {
     position: new THREE.Vector3(-1.82, CURB_HEIGHT_M + 1.24, 0.96),
     yaw: -0.62,
+    xrYaw: -Math.PI * 0.5,
     pitch: -0.02,
   };
   const deskPos = new THREE.Vector3(-2.02, CURB_HEIGHT_M + 0.47, 0.46);
@@ -1739,22 +1742,16 @@ export function createDowntownScene(renderer = null) {
     for (const sw of streetWetStreaks) sw.visible = showStreetWet;
 
     busRig.routeMat.emissiveIntensity = currentLight.busSignEmissive;
-    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : currentLight.tod === 'overcast' ? 0.08 : 0.03;
+    busRig.interiorMat.emissiveIntensity = currentLight.streetlightsOn ? 0.34 : 0.03;
     streetLampMat.emissiveIntensity = currentLight.streetlightEmissive;
     streetHaloMat.opacity = currentLight.streetlightsOn ? 0.58 : 0.0;
     porticoLampMat.emissiveIntensity = currentLight.shopsOn
       ? 4.2
       : currentLight.streetlightsOn
         ? 0.45
-        : currentLight.tod === 'overcast'
-          ? 0.5
-          : 0.0;
-    // Municipal bus shelter canopy light remains ON alongside streetlights when shops close
-    shelterLampMat.emissiveIntensity = currentLight.streetlightsOn
-      ? 3.8
-      : currentLight.tod === 'overcast'
-        ? 0.45
         : 0.0;
+    // Municipal bus shelter canopy light remains ON alongside streetlights when shops close
+    shelterLampMat.emissiveIntensity = currentLight.streetlightsOn ? 3.8 : 0.0;
     // Recessed portico shopfronts dim noticeably when closed while staying softly legible under arcade night bounce
     const closedShopTint =
       !currentLight.shopsOn && currentLight.tod === 'night'
@@ -1777,8 +1774,8 @@ export function createDowntownScene(renderer = null) {
       um.emissiveIntensity = upperWinInt;
     }
     pharmacyMat.emissiveIntensity = currentLight.pharmacyEmissive;
-    pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : currentLight.tod === 'overcast' ? 0.16 : 0.08;
-    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : currentLight.tod === 'overcast' ? 0.14 : 0.0;
+    pharmHaloMat.opacity = currentLight.tod === 'night' || currentLight.tod === 'dusk' ? 0.42 : 0.08;
+    tabacchiSign.material.emissiveIntensity = currentLight.shopsOn ? 1.65 : 0.0;
     timetableMat.emissiveIntensity = currentLight.timetableEmissive;
   }
 
@@ -1803,6 +1800,16 @@ export function createDowntownScene(renderer = null) {
     trafficLights.update(signalState, currentLight.signalEmissive, sigHalo);
 
     const playerOnCw = camera ? isOnCrosswalk(camera.position.x, camera.position.z) : false;
+    let crosswalkOccupied = playerOnCw;
+    if (!crosswalkOccupied) {
+      for (let i = 0; i < pedestrians.length; i += 1) {
+        const p = pedestrians[i];
+        if (p.kind === 'crosswalk' && isOnCrosswalk(p.x, p.z, 0.15, 0.25)) {
+          crosswalkOccupied = true;
+          break;
+        }
+      }
+    }
 
     if (!paused) {
       const playerPos = camera ? camera.position : null;
@@ -1812,7 +1819,7 @@ export function createDowntownScene(renderer = null) {
         playerPos && Math.abs(playerPos.x - NEAR_LANE_X) < BUS_WIDTH_M * 0.5 + 0.45
           ? playerPos.z
           : Infinity;
-      stepBusKinematics(busState, step, signalState, playerOnCw, busBlockerZ, playerInNearLaneZ, nearCar.z);
+      stepBusKinematics(busState, step, signalState, crosswalkOccupied, busBlockerZ, playerInNearLaneZ, nearCar.z);
       busRig.group.position.z = busState.z;
       busRig.setRouteIndex(busState.routeIndex);
       busRig.setDoorOpen(busState.doorOpen);
@@ -1853,7 +1860,7 @@ export function createDowntownScene(renderer = null) {
           }
         }
         const prevCarZ = car.z;
-        stepTrafficCar(car, step, signalState, blockerDist, playerOnCw, respawnClearZ);
+        stepTrafficCar(car, step, signalState, blockerDist, crosswalkOccupied, respawnClearZ);
         if (Math.abs(car.z - prevCarZ) > 30) {
           car.colorIdx = (car.colorIdx + 1) % ITALIAN_CAR_PALETTE.length;
           car.rig.bodyMat.color.set(ITALIAN_CAR_PALETTE[car.colorIdx]);
@@ -1927,6 +1934,8 @@ export function createDowntownScene(renderer = null) {
   }
 
   function dispose() {
+    personAssets.dispose();
+    shared.dispose();
     disposeScene(
       scene,
       [
@@ -1959,7 +1968,7 @@ export function createDowntownScene(renderer = null) {
     defaultMode: 'standing',
     canStand: true,
     farClip: DOWNTOWN_FAR_CLIP,
-    seatPanBounds: { minX: -0.22, maxX: 0.24, minZ: -0.28, maxZ: 0.20 },
+    seatPanBounds: { minX: -0.22, maxX: 0.30, minZ: -0.28, maxZ: 0.20 },
     bounds: { minX: -4.55, maxX: 11.0, minZ: -13.0, maxZ: 8.0 },
     scene,
     deskPos,

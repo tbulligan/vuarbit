@@ -8,8 +8,10 @@ import {
   NO_RAYCAST,
   createGlowHaloTexture,
   createLicensePlateTexture,
+  createPrng,
   createStarField,
   makeCanvasTexture,
+  paintSkyDomeCanvas,
 } from './scene_utils.js';
 import { ITALIAN_CAR_PALETTE, buildItalianCarBody, createSharedVehicleAssets } from './vehicles.js';
 
@@ -23,11 +25,7 @@ function createOneWayAsphaltTexture() {
     (ctx, w, h) => {
       ctx.fillStyle = '#36393f';
       ctx.fillRect(0, 0, w, h);
-      let seed = 441994;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
+      const rand = createPrng(441994);
       for (let i = 0; i < 6000; i += 1) {
         const g = 38 + Math.floor(rand() * 34);
         ctx.fillStyle = `rgb(${g}, ${g + 1}, ${g + 3})`;
@@ -53,11 +51,7 @@ function createPalazzinaFacadeTexture(wallHex, blindHex) {
     ctx.fillRect(0, 0, w, h);
 
     // Subtle weathered plaster speckle (1960s-1980s Italian condominium render)
-    let seed = 19780412;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
+    const rand = createPrng(19780412);
     for (let i = 0; i < 1800; i += 1) {
       ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(65,68,72,0.07)';
       ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2 + rand() * 3);
@@ -214,17 +208,6 @@ function buildLeafyTree(trunkMat, leafMatA, leafMatB, treeGeos, scale = 1.0, kin
   return g;
 }
 
-function paintSkyDome(ctx, w, h, palette) {
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, palette.skyTop);
-  grad.addColorStop(0.36, palette.skyMid);
-  grad.addColorStop(0.51, palette.skyHorizon);
-  grad.addColorStop(0.62, palette.fogColor);
-  grad.addColorStop(1.0, palette.fogColor);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-}
-
 const EXTERIOR_PALETTES = Object.freeze({
   sunny: {
     skyTop: '#4c90dc',
@@ -245,26 +228,6 @@ const EXTERIOR_PALETTES = Object.freeze({
     neighborEmissive: 0.0,
     glassColor: '#dce8f6',
     glassOpacity: 0.032,
-  },
-  overcast: {
-    skyTop: '#7b8a99',
-    skyMid: '#9ca8b5',
-    skyHorizon: '#c2ccd5',
-    skyGain: 1.35,
-    nearHill: '#5c6c5f',
-    farPeak: '#808e9a',
-    fogColor: '#aab6c0',
-    fogNear: 28,
-    fogFar: 140,
-    sunVisible: false,
-    sunColor: '#d7e2ec',
-    sunPos: [-80, 52, -20],
-    sunMult: 1.0,
-    lampsOn: false,
-    lampPoolInt: 0.0,
-    neighborEmissive: 0.0,
-    glassColor: '#bcc8d4',
-    glassOpacity: 0.024,
   },
   dusk: {
     skyTop: '#1d1e3e',
@@ -668,7 +631,7 @@ export function createClassroomExterior(scene, addFocusMesh) {
 
   // 5. Full closed HDR Sky Sphere + pinpoint night starfield + high-res Julian Prealps ridge + HDR Sun Disc
   const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 256;
+  skyCanvas.width = 4;
   skyCanvas.height = 256;
   const skyCtx = skyCanvas.getContext('2d');
   const skyTex = new THREE.CanvasTexture(skyCanvas);
@@ -722,7 +685,7 @@ export function createClassroomExterior(scene, addFocusMesh) {
 
   function applyTimeOfDay(todId, glassMat) {
     const pal = EXTERIOR_PALETTES[todId] || EXTERIOR_PALETTES.sunny;
-    paintSkyDome(skyCtx, skyCanvas.width, skyCanvas.height, pal);
+    paintSkyDomeCanvas(skyCtx, skyCanvas.width, skyCanvas.height, pal);
     skyTex.needsUpdate = true;
     skyMat.color.setScalar(pal.skyGain);
 
@@ -799,7 +762,7 @@ export function createClassroomExterior(scene, addFocusMesh) {
     applyTimeOfDay,
     update,
     disposeExtras() {
-      sharedVeh.headHaloGeo.dispose();
+      sharedVeh.dispose();
     },
   };
 }

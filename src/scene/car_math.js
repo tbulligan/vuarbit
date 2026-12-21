@@ -7,7 +7,7 @@
 export const CAR_CRUISE_SPEED_MPS = 18.0; // ~65 km/h Friulian provincial road (SR 464 / SP 49)
 export const ONCOMING_CLOSING_SPEED_MPS = 34.0; // nominal combined relative speed (~122 km/h)
 export const ONCOMING_SPAWN_Z = -132.0; // behind fog.far (<=108 m) so spawns dissolve cleanly from fog
-export const ONCOMING_DESPAWN_Z = 18.0;
+const ONCOMING_DESPAWN_Z = 18.0;
 export const ONCOMING_MIN_GAP_M = 22.0; // minimum headway so faster oncoming vehicles never clip slower ones
 export const ROAD_LOOP_LEN_M = 320.0; // full scenic loop with left & right sweeping moraine bends
 export const ROAD_Z_MIN = -140.0;
@@ -30,7 +30,7 @@ export function wrapLoopZ(z, zMin = ROAD_Z_MIN, loopLen = ROAD_LOOP_LEN_M) {
  * Periodic global centerline X(s) for the Fagagna -> San Daniele moraine road.
  * Curves left smoothly around s ~ 80 m (curvature < 0) and right around s ~ 240 m (curvature > 0).
  */
-export function roadGlobalX(s) {
+function roadGlobalX(s) {
   const safeS = Number.isFinite(s) ? s : 0;
   return 16.0 * Math.sin(safeS * TWO_PI_OVER_LOOP) + 4.2 * Math.sin(safeS * 2.0 * TWO_PI_OVER_LOOP + 0.55);
 }
@@ -73,7 +73,7 @@ function roadGlobalSlopeY(s) {
  * when the car is at continuous road arc distance s0.
  * Strictly satisfies dx(0, s0) = 0, dy(0, s0) = 0, yaw(0, s0) = 0 so the car stays aligned with its lane.
  */
-export function computeRoadRelativeOffset(z, s0) {
+export function computeRoadRelativeOffset(z, s0, out = null) {
   const ahead = -(Number.isFinite(z) ? z : 0);
   const baseS = Number.isFinite(s0) ? s0 : 0;
   const s = baseS + ahead;
@@ -85,7 +85,31 @@ export function computeRoadRelativeOffset(z, s0) {
   const dy = roadGlobalY(s) - y0 - ahead * sy0;
   const yaw = -Math.atan(roadGlobalSlopeX(s) - sx0);
   const pitch = Math.atan(roadGlobalSlopeY(s) - sy0);
+  if (out) {
+    out.dx = dx;
+    out.dy = dy;
+    out.yaw = yaw;
+    out.pitch = pitch;
+    return out;
+  }
   return { dx, dy, yaw, pitch };
+}
+
+/**
+ * Fill shared (dx, dy) curve offsets for a sorted array of unique ribbon Z rows (zero per-frame allocs).
+ */
+export function fillRoadRibbonOffsets(zRows, s0, dxOut, dyOut) {
+  const baseS = Number.isFinite(s0) ? s0 : 0;
+  const x0 = roadGlobalX(baseS);
+  const sx0 = roadGlobalSlopeX(baseS);
+  const y0 = roadGlobalY(baseS);
+  const sy0 = roadGlobalSlopeY(baseS);
+  for (let i = 0; i < zRows.length; i += 1) {
+    const ahead = -zRows[i];
+    const s = baseS + ahead;
+    dxOut[i] = roadGlobalX(s) - x0 - ahead * sx0;
+    dyOut[i] = roadGlobalY(s) - y0 - ahead * sy0;
+  }
 }
 
 /**
@@ -142,7 +166,7 @@ function nextUnitRand(rng) {
  * Sample irregular rural oncoming headway (meters): mix of tight 2-3 car platoons,
  * typical solitary vehicles, and longer dark stretches with zero oncoming traffic.
  */
-export function sampleOncomingGapM(rng = Math.random) {
+function sampleOncomingGapM(rng = Math.random) {
   const r = nextUnitRand(rng);
   if (r < 0.32) return 24.0 + nextUnitRand(rng) * 24.0; // platoon follower (~0.7..1.4 s)
   if (r < 0.75) return 62.0 + nextUnitRand(rng) * 82.0; // normal rural gap (~1.8..4.2 s)
@@ -152,7 +176,7 @@ export function sampleOncomingGapM(rng = Math.random) {
 /**
  * Sample oncoming vehicle closing speed (m/s) around nominal ONCOMING_CLOSING_SPEED_MPS.
  */
-export function sampleOncomingSpeedMps(rng = Math.random) {
+function sampleOncomingSpeedMps(rng = Math.random) {
   return ONCOMING_CLOSING_SPEED_MPS - 4.5 + nextUnitRand(rng) * 9.0; // ~29.5..38.5 m/s
 }
 
@@ -253,29 +277,6 @@ const ROAD_LIGHTING_PROFILES = Object.freeze({
     houseWindowEmissive: 0.0,
     mirrorColor: '#7b8c9d',
   }),
-  overcast: Object.freeze({
-    fogColor: '#8e9aa6',
-    fogNear: 38,
-    fogFar: 100,
-    skyTop: '#6b7785',
-    skyMid: '#8d99a6',
-    skyHorizon: '#b9c4cf',
-    mountainNear: '#47535c',
-    mountainFar: '#707e8c',
-    sunVisible: false,
-    sunEmissive: 0.0,
-    sunPos: Object.freeze([-18, 38, -95]),
-    roadRoughness: 0.48,
-    roadMetalness: 0.04,
-    wetness: 0.40,
-    headlightEmissive: 3.4,
-    taillightEmissive: 3.2,
-    ownBeamIntensity: 4.0,
-    ownBeamPoolOpacity: 0.04,
-    dashEmissive: 0.35,
-    houseWindowEmissive: 0.4,
-    mirrorColor: '#586470',
-  }),
   dusk: Object.freeze({
     fogColor: '#2a2236',
     fogNear: 34,
@@ -334,6 +335,5 @@ export function computeRoadLighting(timeOfDay) {
     ...base,
     streetlightsOn: false,
     streetlightEmissive: 0.0,
-    streetlightPoolIntensity: 0.0,
   };
 }

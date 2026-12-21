@@ -26,7 +26,7 @@ export const COMIC_STATE_FRONT = 0;
 export const COMIC_STATE_SPREAD_1 = 1;
 export const COMIC_STATE_SPREAD_2 = 2;
 export const COMIC_STATE_BACK = 3;
-export const COMIC_MAX_STATE = COMIC_STATE_BACK;
+const COMIC_MAX_STATE = COMIC_STATE_BACK;
 
 export const COMIC_ART_PATHS = Object.freeze({
   cover: 'assets/comic/cover.webp',

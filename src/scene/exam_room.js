@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { TIME_OF_DAY_PRESETS } from '../state.js';
 import { createPlayerShadowCaster } from './player_shadow.js';
 import { createEyeOcclusionTracker, createRoomEnv, disposeScene } from './scene_utils.js';
 import { EXAM_VIEW_DISTANCE_M } from './exam_calibration.js';
@@ -311,21 +310,38 @@ function buildFrontClinicalCounter() {
   return group;
 }
 
+// Fixed neutral closed-blinds daylight baseline so clinical chart/contrast calibration never drifts with outdoor ToD
+const EXAM_FIXED_DAYLIGHT = Object.freeze({
+  skyBg: '#b6c2ce',
+  skyTop: '#8e9fae',
+  skyPlane: '#cdd8e2',
+  skyGain: 1.15,
+  hemiSky: '#cbd6e2',
+  hemiGround: '#8b8780',
+  hemiInt: 0.22,
+  sunColor: '#e4ecf4',
+  sunInt: 0.22,
+  sunPos: Object.freeze([-4.5, 5.0, -0.5]),
+  winColor: '#d2dce6',
+  winInt: 0.72,
+  blindsLux: 0.16,
+});
+
 /**
  * Build compact 4.0 m Optometry Exam Room for clinical MAR acuity & pathology calibration.
  */
 export function createExamRoomScene(renderer = null) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#c7daf0');
+  scene.background = new THREE.Color(EXAM_FIXED_DAYLIGHT.skyBg);
 
   const envRT = createRoomEnv(scene, renderer, 0.36, 0.04);
 
-  // Lighting rig (driven by state.timeOfDay, state.lightsOn, state.glareLightOn)
+  // Lighting rig (fixed closed-blinds clinical lane; driven by state.lightsOn & state.glareLightOn)
   const hemiLight = new THREE.HemisphereLight('#e5eef9', '#9ea6b0', 1.05);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#fff2dc', 1.6);
-  sunLight.position.set(-5.8, 3.6, -0.4);
+  const sunLight = new THREE.DirectionalLight(EXAM_FIXED_DAYLIGHT.sunColor, EXAM_FIXED_DAYLIGHT.sunInt);
+  sunLight.position.set(...EXAM_FIXED_DAYLIGHT.sunPos);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 0.5;
@@ -355,7 +371,14 @@ export function createExamRoomScene(renderer = null) {
   const bounds = { minX: -2.20, maxX: 2.20, minZ: -2.30, maxZ: 3.30 };
 
   // Inward-facing SpotLight aimed +X from closed venetian blinds into exam room (zero backward glare hotspot on white slats)
-  const windowLight = new THREE.SpotLight('#d4e6ff', 1.2, 8.0, Math.PI * 0.44, 0.90, 1.4);
+  const windowLight = new THREE.SpotLight(
+    EXAM_FIXED_DAYLIGHT.winColor,
+    EXAM_FIXED_DAYLIGHT.winInt,
+    8.0,
+    Math.PI * 0.44,
+    0.90,
+    1.4
+  );
   windowLight.name = 'exam_window_light';
   windowLight.position.set(bounds.minX + 0.14, 1.82, 0.30);
   windowLight.target.position.set(1.5, 1.15, 0.30);
@@ -441,7 +464,7 @@ export function createExamRoomScene(renderer = null) {
   addClinicWall(roomW, 0, bounds.maxZ, Math.PI, true);
   addClinicWall(roomD, bounds.maxX, roomCenterZ, -Math.PI / 2, false);
 
-  // Left wall (-X) with clinical frosted window bay (Z: -0.75..+1.35, Y: 0.98..2.42) driving T Time-of-Day
+  // Left wall (-X) with clinical frosted window bay (Z: -0.75..+1.35, Y: 0.98..2.42)
   const leftLow = new THREE.Mesh(new THREE.PlaneGeometry(roomD, 0.98), lowerWallMat);
   leftLow.position.set(bounds.minX, 0.49, roomCenterZ);
   leftLow.rotation.y = Math.PI / 2;
@@ -487,17 +510,17 @@ export function createExamRoomScene(renderer = null) {
     skyCtx.fillRect(0, 0, 4, 128);
     skyTex.needsUpdate = true;
   };
-  paintSkyGradient(TIME_OF_DAY_PRESETS.sunny.skyTop, TIME_OF_DAY_PRESETS.sunny.skyPlane);
+  paintSkyGradient(EXAM_FIXED_DAYLIGHT.skyTop, EXAM_FIXED_DAYLIGHT.skyPlane);
 
   const skyPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 2.4),
-    new THREE.MeshBasicMaterial({ map: skyTex, color: new THREE.Color(1.9, 1.9, 1.9) })
+    new THREE.MeshBasicMaterial({ map: skyTex, color: new THREE.Color().setScalar(EXAM_FIXED_DAYLIGHT.skyGain) })
   );
   skyPlane.position.set(bounds.minX - 0.55, 1.72, 0.30);
   skyPlane.rotation.y = Math.PI / 2;
   scene.add(skyPlane);
 
-  // Window aluminum frame + closed clinical venetian blinds (veneziane chiuse: blocks outdoor distractions while letting subtle ToD perimeter light bleed through)
+  // Window aluminum frame + closed clinical venetian blinds (veneziane chiuse: blocks outdoor distractions with fixed neutral perimeter daylight)
   const frameMat = new THREE.MeshStandardMaterial({ color: '#aeb7c2', metalness: 0.55, roughness: 0.36 });
   const winGlassMat = new THREE.MeshStandardMaterial({
     color: '#dce9f5',
@@ -861,16 +884,15 @@ export function createExamRoomScene(renderer = null) {
   const standPose = {
     position: new THREE.Vector3(-0.88, 1.50, 0.75),
     yaw: -0.26,
+    xrYaw: 0.0,
     pitch: -0.04,
   };
 
   const playerShadow = createPlayerShadowCaster(scene);
 
   // Reusable zero-GC update scratch objects
-  let lastTimeOfDay = null;
   let lastLightsOn = null;
   let lastGlareOn = null;
-  let lastSkyTod = 'sunny';
   let lastJaegerLang = null;
   const jaegerFaceMat = jaegerCard.mesh.material[2];
   const artHemiSky = new THREE.Color('#eef4fb');
@@ -903,10 +925,8 @@ export function createExamRoomScene(renderer = null) {
     camera.getWorldDirection(forward);
     playerShadow.update(state, camera);
 
-    const todId = TIME_OF_DAY_PRESETS[state.timeOfDay] ? state.timeOfDay : 'sunny';
     const lightsOn = state.lightsOn !== false;
     const glareOn = state.glareLightOn !== false;
-    const todPreset = TIME_OF_DAY_PRESETS[todId];
     const lang = state.language || 'en';
     if (lang !== lastJaegerLang) {
       lastJaegerLang = lang;
@@ -916,39 +936,26 @@ export function createExamRoomScene(renderer = null) {
       prevTex?.dispose();
     }
 
-    if (todId !== lastTimeOfDay || lightsOn !== lastLightsOn) {
-      lastTimeOfDay = todId;
+    if (lightsOn !== lastLightsOn) {
       lastLightsOn = lightsOn;
-      scene.background.set(todPreset.skyBg);
-      if (todId !== lastSkyTod) {
-        lastSkyTod = todId;
-        paintSkyGradient(todPreset.skyTop, todPreset.skyPlane);
-      }
-      skyPlane.material.color.setScalar(todPreset.skyGain * 0.8);
-
-      const artHemiInt = lightsOn ? 0.58 : 0.008;
-      const outdoorHemi = todPreset.hemiInt * 0.55;
+      const artHemiInt = lightsOn ? 0.76 : 0.015;
+      const outdoorHemi = EXAM_FIXED_DAYLIGHT.hemiInt;
       const totalHemi = outdoorHemi + artHemiInt;
       const artFrac = totalHemi > 0 ? artHemiInt / totalHemi : 0.0;
-      hemiLight.color.set(todPreset.hemiSky).lerp(artHemiSky, artFrac);
-      hemiLight.groundColor.set(todPreset.hemiGround).lerp(artHemiGround, artFrac);
+      hemiLight.color.set(EXAM_FIXED_DAYLIGHT.hemiSky).lerp(artHemiSky, artFrac);
+      hemiLight.groundColor.set(EXAM_FIXED_DAYLIGHT.hemiGround).lerp(artHemiGround, artFrac);
       hemiLight.intensity = totalHemi;
 
-      sunLight.color.set(todPreset.sunColor);
-      sunLight.intensity = todPreset.sunInt * 0.22;
-      sunLight.position.set(todPreset.sunPos[0] * 0.75, todPreset.sunPos[1], todPreset.sunPos[2]);
-
-      windowLight.color.set(todPreset.winColor);
-      windowLight.intensity = todPreset.winInt * 0.35;
-
-      ceilLight.intensity = lightsOn ? 1.05 : 0.0;
+      ceilLight.intensity = lightsOn ? 1.15 : 0.0;
+      ceilLight.shadow.autoUpdate = lightsOn;
+      if (lightsOn) ceilLight.shadow.needsUpdate = true;
       for (const pl of ledLights) {
-        pl.intensity = lightsOn ? 1.15 : 0.0;
+        pl.intensity = lightsOn ? 1.25 : 0.0;
       }
       ledPanelMat.emissiveIntensity = lightsOn ? 2.0 : 0.0;
       // Backlit ETDRS lightbox stays photopic & glare-free (strictly below dark HOA floor 1.05) even when room lights are OFF
       etdrsFaceMat.emissiveIntensity = lightsOn ? 0.42 : 0.72;
-      scene.environmentIntensity = 0.012 + todPreset.outdoorLux * 0.16 + (lightsOn ? 0.22 : 0.0);
+      scene.environmentIntensity = 0.03 + (lightsOn ? 0.28 : 0.02);
     }
 
     if (glareOn !== lastGlareOn) {
@@ -973,7 +980,7 @@ export function createExamRoomScene(renderer = null) {
     }
     state.eyelidLight = Math.min(
       1,
-      Math.max(0.02, 0.03 + todPreset.outdoorLux * 0.55 * (0.14 + winAlign * 0.65) + ceilFlux * (0.10 + ceilAlign * 0.48) + glareFlux)
+      Math.max(0.02, 0.03 + EXAM_FIXED_DAYLIGHT.blindsLux * (0.14 + winAlign * 0.65) + ceilFlux * (0.10 + ceilAlign * 0.48) + glareFlux)
     );
 
     eyeTracker.update(dt, state, camera, forward);

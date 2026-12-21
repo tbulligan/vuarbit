@@ -13,7 +13,7 @@ function configureShadowMesh(mesh) {
  * Keeps meshes on layer 0 with visible=true and colorWrite/depthWrite/depthTest=false
  * so Three.js r170 WebGLShadowMap renders the silhouette without drawing into the camera view.
  */
-export function createPlayerShadowCaster(scene) {
+export function createPlayerShadowCaster(scene, { getGroundY = null } = {}) {
   const group = new THREE.Group();
   const shadowMat = new THREE.MeshBasicMaterial({
     colorWrite: false,
@@ -59,7 +59,10 @@ export function createPlayerShadowCaster(scene) {
     const isStanding = state.mode === 'standing';
     legsGroup.visible = isStanding;
     if (isStanding) {
-      legsGroup.position.y = -camera.position.y;
+      const groundY = typeof getGroundY === 'function' ? getGroundY(camera.position.x, camera.position.z) : 0;
+      const legSpan = Math.max(0.25, camera.position.y - groundY - 0.56);
+      legsGroup.position.y = groundY - camera.position.y;
+      legsGroup.scale.y = legSpan / 0.84;
     }
   }
 

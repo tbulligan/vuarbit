@@ -22,6 +22,7 @@ import {
   computeRoadRelativeOffset,
   computeSteeringWheelAngle,
   createOncomingTrafficState,
+  fillRoadRibbonOffsets,
   stepOncomingTraffic,
   wrapLoopZ,
 } from './car_math.js';
@@ -68,6 +69,8 @@ function createWetStreakRibbon(width, length, segZ, tex, colorHex) {
   return { mesh, geo, mat, baseX, baseZ };
 }
 
+const roadOffScratch = { dx: 0, dy: 0, yaw: 0, pitch: 0 };
+
 function updateWetStreakRibbon(ribbon, lateralX, centerZ, travelDist, opacity, fogFar = 108.0) {
   const fadeEnd = fogFar - 2.0;
   const distFade = Math.min(1, Math.max(0, (fadeEnd + centerZ) / 28.0));
@@ -86,9 +89,9 @@ function updateWetStreakRibbon(ribbon, lateralX, centerZ, travelDist, opacity, f
     const wz = centerZ + baseZ[i];
     if (wz !== lastZ) {
       lastZ = wz;
-      const off = computeRoadRelativeOffset(wz, travelDist);
-      cachedDx = off.dx;
-      cachedDy = off.dy;
+      computeRoadRelativeOffset(wz, travelDist, roadOffScratch);
+      cachedDx = roadOffScratch.dx;
+      cachedDy = roadOffScratch.dy;
     }
     pos.setXYZ(i, lateralX + baseX[i] + cachedDx, cachedDy + 0.035, wz);
   }
@@ -579,6 +582,7 @@ function buildTree(variant, shared) {
   if (variant === 0) {
     const trunk = new THREE.Mesh(shared.trunkGeo0, shared.trunkMat);
     trunk.position.y = 0.8;
+    trunk.castShadow = true;
     const foliage = new THREE.Mesh(shared.foliageGeo0, shared.pineMat0);
     foliage.position.y = 4.4;
     foliage.castShadow = true;
@@ -586,15 +590,18 @@ function buildTree(variant, shared) {
   } else if (variant === 1) {
     const trunk = new THREE.Mesh(shared.trunkGeo1, shared.trunkMat);
     trunk.position.y = 1.0;
+    trunk.castShadow = true;
     const c1 = new THREE.Mesh(shared.coneGeo1a, shared.pineMat1);
     c1.position.y = 3.2;
+    c1.castShadow = true;
     const c2 = new THREE.Mesh(shared.coneGeo1b, shared.pineMat1);
     c2.position.y = 4.9;
-    c1.castShadow = true;
+    c2.castShadow = true;
     group.add(trunk, c1, c2);
   } else {
     const trunk = new THREE.Mesh(shared.trunkGeo2, shared.trunkMat);
     trunk.position.y = 1.25;
+    trunk.castShadow = true;
     const crownTop = new THREE.Mesh(shared.crownGeo2, shared.leafMat);
     crownTop.position.set(0, 3.85, 0);
     crownTop.scale.set(1.12, 0.90, 1.08);
@@ -602,9 +609,11 @@ function buildTree(variant, shared) {
     const crownL = new THREE.Mesh(shared.crownGeo2, shared.pineMat1);
     crownL.position.set(-0.82, 3.32, 0.42);
     crownL.scale.set(0.86, 0.78, 0.84);
+    crownL.castShadow = true;
     const crownR = new THREE.Mesh(shared.crownGeo2, shared.leafMat);
     crownR.position.set(0.78, 3.38, -0.44);
     crownR.scale.set(0.88, 0.80, 0.86);
+    crownR.castShadow = true;
     group.add(trunk, crownTop, crownL, crownR);
   }
   return group;
@@ -628,25 +637,26 @@ function createDeformableRibbon(width, length, segX, segZ, centerX, centerZ, ySl
     baseZ[i] = bz;
     pos.setY(i, by);
   }
-  return { geo, baseX, baseY, baseZ };
+  const cols = segX + 1;
+  const rows = segZ + 1;
+  const zRows = new Float32Array(rows);
+  for (let r = 0; r < rows; r += 1) {
+    zRows[r] = baseZ[r * cols];
+  }
+  return { geo, baseX, baseY, baseZ, cols, rows, zRows };
 }
 
-function deformRibbon(ribbon, travelDist) {
-  const { geo, baseX, baseY, baseZ } = ribbon;
+function deformRibbonWithTable(ribbon, dxRows, dyRows) {
+  const { geo, baseX, baseY, baseZ, cols, rows } = ribbon;
   const pos = geo.attributes.position;
-  const count = pos.count;
-  let lastZ = Infinity;
-  let cachedDx = 0;
-  let cachedDy = 0;
-  for (let i = 0; i < count; i += 1) {
-    const bz = baseZ[i];
-    if (bz !== lastZ) {
-      lastZ = bz;
-      const off = computeRoadRelativeOffset(bz, travelDist);
-      cachedDx = off.dx;
-      cachedDy = off.dy;
+  for (let r = 0; r < rows; r += 1) {
+    const dx = dxRows[r];
+    const dy = dyRows[r];
+    const rowStart = r * cols;
+    for (let c = 0; c < cols; c += 1) {
+      const i = rowStart + c;
+      pos.setXYZ(i, baseX[i] + dx, baseY[i] + dy, baseZ[i]);
     }
-    pos.setXYZ(i, baseX[i] + cachedDx, baseY[i] + cachedDy, bz);
   }
   pos.needsUpdate = true;
 }
@@ -749,22 +759,22 @@ export function createCarPassengerScene(renderer = null) {
   scene.add(hemiLight);
 
   const sunTarget = new THREE.Object3D();
-  sunTarget.position.set(0, 0, -24);
+  sunTarget.position.set(0, 0, -48);
   scene.add(sunTarget);
 
   const sunLight = new THREE.DirectionalLight('#fff2dc', 2.8);
-  sunLight.position.set(-22, 20, -64);
+  sunLight.position.set(-22, 24, -108);
   sunLight.target = sunTarget;
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 115;
-  sunLight.shadow.camera.left = -36;
-  sunLight.shadow.camera.right = 36;
-  sunLight.shadow.camera.top = 36;
-  sunLight.shadow.camera.bottom = -36;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 185;
+  sunLight.shadow.camera.left = -56;
+  sunLight.shadow.camera.right = 56;
+  sunLight.shadow.camera.top = 62;
+  sunLight.shadow.camera.bottom = -58;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.015;
   scene.add(sunLight);
 
   // Asymmetric 1990s European (ECE) warm-halogen low beams: left shorter/lower to spare oncoming drivers,
@@ -804,6 +814,8 @@ export function createCarPassengerScene(renderer = null) {
   // Zero envMapIntensity on road/ground prevents RoomEnvironment's indoor studio softboxes from casting fake specular streaks on wet asphalt
   const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.0 });
   const roadRibbon = createDeformableRibbon(8.4, roadLenM, 2, 56, -1.95, -68, null);
+  const sharedRibbonDx = new Float32Array(roadRibbon.rows);
+  const sharedRibbonDy = new Float32Array(roadRibbon.rows);
   const roadMesh = new THREE.Mesh(roadRibbon.geo, roadMat);
   roadMesh.receiveShadow = true;
   roadMesh.frustumCulled = false;
@@ -911,6 +923,7 @@ export function createCarPassengerScene(renderer = null) {
     const postH = isChevron ? 1.30 : 2.35;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, postH, 8), poleMat);
     post.position.y = postH * 0.5;
+    post.castShadow = true;
 
     const faceMat = new THREE.MeshStandardMaterial({
       map: signTextures[spec.kind],
@@ -929,9 +942,11 @@ export function createCarPassengerScene(renderer = null) {
     const boardY = isChevron ? 1.18 : 2.22;
     const board = new THREE.Mesh(signGeo, faceMat);
     board.position.set(0, boardY, 0.02);
+    board.castShadow = true;
     const back = new THREE.Mesh(signGeo, signBackMat);
     back.position.set(0, boardY, -0.02);
     back.rotation.y = Math.PI;
+    back.castShadow = true;
     group.add(post, board, back);
     group.visible = false;
     scene.add(addFocusMesh(group));
@@ -956,6 +971,7 @@ export function createCarPassengerScene(renderer = null) {
     ]) {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.85, 0.04), postWhiteMat);
       p.position.set(px, 0.425, 0);
+      p.castShadow = true;
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.14, 0.048), refMat);
       strip.position.set(px, 0.68, 0);
       group.add(p, strip);
@@ -1054,7 +1070,6 @@ export function createCarPassengerScene(renderer = null) {
   const comicBook = createComicBookProp({
     restPos: comicRestAnchor.getWorldPosition(new THREE.Vector3()),
     restEuler: new THREE.Euler(0, -0.22, 0),
-    initialLang: 'en',
   });
   scene.add(addFocusMesh(comicBook.root));
   const pickables = [comicBook.pickable];
@@ -1122,7 +1137,7 @@ export function createCarPassengerScene(renderer = null) {
     const visible = z > -118.0 && z < 16.0;
     objGroup.visible = visible;
     if (!visible) return z;
-    const off = computeRoadRelativeOffset(z, travelDist);
+    const off = computeRoadRelativeOffset(z, travelDist, roadOffScratch);
     const embankY = useEmbankment ? computeEmbankmentY(lateralX) : 0;
     objGroup.position.set(lateralX + off.dx, off.dy + embankY, z);
     objGroup.rotation.y = off.yaw + yawBias;
@@ -1214,10 +1229,11 @@ export function createCarPassengerScene(renderer = null) {
     }
 
     if (worldDirty) {
-      // Deform curving & rolling road + grassy hillsides
-      deformRibbon(roadRibbon, travelDist);
-      deformRibbon(groundRightRibbon, travelDist);
-      deformRibbon(groundLeftRibbon, travelDist);
+      // Deform curving & rolling road + grassy hillsides from one shared 57-row curve table
+      fillRoadRibbonOffsets(roadRibbon.zRows, travelDist, sharedRibbonDx, sharedRibbonDy);
+      deformRibbonWithTable(roadRibbon, sharedRibbonDx, sharedRibbonDy);
+      deformRibbonWithTable(groundRightRibbon, sharedRibbonDx, sharedRibbonDy);
+      deformRibbonWithTable(groundLeftRibbon, sharedRibbonDx, sharedRibbonDy);
 
       // Rotate distant horizon & sun azimuth with road heading; steer wheel & subtle body roll into bends
       const heading = computeRoadHeadingRad(travelDist);
@@ -1258,7 +1274,7 @@ export function createCarPassengerScene(renderer = null) {
 
       // Position lead car & oncoming cars on curved/rolling road surface
       const leadZ = computeLeadCarZ(simTime);
-      const leadOff = computeRoadRelativeOffset(leadZ, travelDist);
+      const leadOff = computeRoadRelativeOffset(leadZ, travelDist, roadOffScratch);
       leadCar.group.position.set(leadOff.dx, leadOff.dy + Math.sin(simTime * 5.2) * 0.008, leadZ);
       leadCar.group.rotation.set(leadOff.pitch, leadOff.yaw, 0, 'YXZ');
 
@@ -1270,7 +1286,7 @@ export function createCarPassengerScene(renderer = null) {
         const vis = z > -118.0 && z < 16.0;
         oc.group.visible = vis;
         if (!vis) continue;
-        const off = computeRoadRelativeOffset(z, travelDist);
+        const off = computeRoadRelativeOffset(z, travelDist, roadOffScratch);
         const wx = -3.90 + oc.slot.laneJitterX + off.dx;
         oc.group.position.set(wx, off.dy, z);
         oc.group.rotation.set(off.pitch, off.yaw, 0, 'YXZ');
@@ -1288,7 +1304,7 @@ export function createCarPassengerScene(renderer = null) {
 
       // Keep 1990s fixed low beams aligned to chassis -Z while tracking crest/dip pitch so beams sweep authentically on curves
       for (const { tgt, spec } of ownBeamTargets) {
-        const beamOff = computeRoadRelativeOffset(spec.tz, travelDist);
+        const beamOff = computeRoadRelativeOffset(spec.tz, travelDist, roadOffScratch);
         tgt.position.set(spec.tx, spec.ty + beamOff.dy, spec.tz);
       }
 
@@ -1302,9 +1318,9 @@ export function createCarPassengerScene(renderer = null) {
           const bz = ownBeamPoolBaseZ[i];
           if (bz !== lastZ) {
             lastZ = bz;
-            const off = computeRoadRelativeOffset(bz, travelDist);
-            cachedDx = off.dx;
-            cachedDy = off.dy;
+            computeRoadRelativeOffset(bz, travelDist, roadOffScratch);
+            cachedDx = roadOffScratch.dx;
+            cachedDy = roadOffScratch.dy;
           }
           const bx = ownBeamPoolBaseX[i];
           const roadRelX = bx - cachedDx;
@@ -1354,12 +1370,12 @@ export function createCarPassengerScene(renderer = null) {
       sunDisk.getWorldPosition(sunWorldDir).normalize();
       if (currentRoadLight.sunVisible) {
         sunLight.position.set(
-          sunTarget.position.x + sunWorldDir.x * 52,
-          Math.max(6.0, sunWorldDir.y * 52),
-          sunTarget.position.z + sunWorldDir.z * 52
+          sunTarget.position.x + sunWorldDir.x * 76,
+          Math.max(8.0, sunWorldDir.y * 76),
+          sunTarget.position.z + sunWorldDir.z * 76
         );
       } else {
-        // Park overhead/behind at night/overcast so faint moonlight never throws a fake forward specular stripe down the wet road
+        // Park overhead/behind at night so faint moonlight never throws a fake forward specular stripe down the wet road
         sunLight.position.set(14, 38, 24);
       }
 
@@ -1396,6 +1412,7 @@ export function createCarPassengerScene(renderer = null) {
 
   function dispose() {
     comicBook.dispose();
+    trafficShared.dispose();
     disposeScene(
       scene,
       [skyTex, mtnTex, headlightHaloTex, carPlateTex, wetHeadTex, wetTailTex, ownBeamPoolTex],

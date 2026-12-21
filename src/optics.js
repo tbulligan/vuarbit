@@ -433,8 +433,13 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       lastShadowLights = shadowLights;
       renderer.shadowMap.needsUpdate = true;
     } else if (!state.settingsOpen) {
-      if (shadowFrame % shadowInterval === 0) {
-        renderer.shadowMap.needsUpdate = true;
+      // Refresh every frame in sunlit Car Passenger so fast traffic & trees stay locked to their shadows; skip idle night pass
+      const isCarScene = state.sceneId === 'car_passenger';
+      if (!(isCarScene && shadowTod === 'night')) {
+        const interval = isCarScene ? 1 : shadowInterval;
+        if (shadowFrame % interval === 0) {
+          renderer.shadowMap.needsUpdate = true;
+        }
       }
       shadowFrame += 1;
     }
@@ -692,6 +697,8 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uDiplopiaTan.value.set(0, 0);
       uniforms.uEyeOffset.value.set(0, 0);
 
+      const domAstigD = f.s.astigmatismD || 0;
+      const domAstigAxisRad = THREE.MathUtils.degToRad(f.s.astigmatismAxisDeg ?? 90);
       for (let i = 0; i < eyeCameras.length; i++) {
         const eyeCam = eyeCameras[i];
         const vp = eyeCam.viewport;
@@ -767,7 +774,16 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
         uniforms.uOcclOD.value = isRightEye ? (state.occlOD || 0) : (state.occlOS || 0);
         uniforms.uOcclNonDom.value = isRightEye ? (state.occlOS || 0) : (state.occlOD || 0);
         uniforms.uMyopiaD.value = (f.s.myopiaD || 0) + (f.isIol && !isThisEyeDom ? f.iol.osExtraMyopiaD : 0);
-        uniforms.uAstigmatismD.value = (f.s.astigmatismD || 0) + (f.isIol && !isThisEyeDom ? f.iol.osResidualCylD : 0);
+        if (!isThisEyeDom && f.isIol && f.iol.osResidualCylD > 0.005) {
+          uniforms.uAstigmatismD.value = f.iol.osResidualCylD;
+          uniforms.uAstigmatismAxisRad.value = 0.0;
+        } else if (!isThisEyeDom && (f.s.aphakia || 0) > 0.5) {
+          uniforms.uAstigmatismD.value = domAstigD;
+          uniforms.uAstigmatismAxisRad.value = 0.0;
+        } else {
+          uniforms.uAstigmatismD.value = domAstigD;
+          uniforms.uAstigmatismAxisRad.value = domAstigAxisRad;
+        }
         uniforms.uEyeSuppression.value = computeXrEyeSuppression(
           state.focusStrength || 0,
           f.hasDiplopia,
@@ -803,6 +819,9 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uProjCenter.value.set(0.5, 0.5);
       uniforms.uFovScale.value = 1.0;
       uniforms.uEyeSuppression.value = 0.0;
+      uniforms.uMyopiaD.value = f.s.myopiaD || 0;
+      uniforms.uAstigmatismD.value = f.s.astigmatismD || 0;
+      uniforms.uAstigmatismAxisRad.value = THREE.MathUtils.degToRad(f.s.astigmatismAxisDeg ?? 90);
       uniforms.uFastOptics.value = isQuest ? 1.0 : 0.0;
       if (xrTarget) {
         xrTarget.viewport.copy(savedXrViewport);

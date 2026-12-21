@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { makeCanvasTexture } from './scene_utils.js';
+import { createPrng, makeCanvasTexture } from './scene_utils.js';
 import { DOWNTOWN_BUS_ROUTES } from './downtown_math.js';
 
 /**
@@ -7,13 +7,7 @@ import { DOWNTOWN_BUS_ROUTES } from './downtown_math.js';
  * 100% deterministic, CSP-safe, zero external image/font fetches.
  */
 
-function makePrng(seedInit) {
-  let s = seedInit >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
+const makePrng = createPrng;
 
 export function createPiasentinaSidewalkTexture() {
   return makeCanvasTexture(
@@ -954,13 +948,13 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   const isNight = light.tod === 'night';
   const isDusk = light.tod === 'dusk';
 
-  const hillFar = isNight ? '#0a1220' : isDusk ? '#312536' : light.tod === 'overcast' ? '#6c7a7c' : '#6f8b7d';
-  const hillNear = isNight ? '#0e1819' : isDusk ? '#29302a' : light.tod === 'overcast' ? '#566a58' : '#4a6e46';
-  const treeCanopy = isNight ? '#0a1212' : isDusk ? '#1f2822' : light.tod === 'overcast' ? '#435746' : '#355632';
-  const palaceBody = isNight ? '#242934' : isDusk ? '#6f5550' : light.tod === 'overcast' ? '#b8b2a6' : '#ddd0ba';
+  const hillFar = isNight ? '#0a1220' : isDusk ? '#312536' : '#6f8b7d';
+  const hillNear = isNight ? '#0e1819' : isDusk ? '#29302a' : '#4a6e46';
+  const treeCanopy = isNight ? '#0a1212' : isDusk ? '#1f2822' : '#355632';
+  const palaceBody = isNight ? '#242934' : isDusk ? '#6f5550' : '#ddd0ba';
   const palaceShadow = isNight ? '#191d26' : isDusk ? '#523e3b' : '#b7aa94';
   const roofCol = isNight ? '#1c181a' : isDusk ? '#4f2f2b' : '#964b35';
-  const winGlow = isNight || isDusk ? (light.streetlightsOn ? '#f5b85c' : '#1b2029') : '#38414d';
+  const winGlow = isNight || isDusk ? '#f5b85c' : '#38414d';
 
   // Far Julian Prealps / misty ridge tapering cleanly down to plain level before plane edges (zero ghostly mid-slope alpha cut)
   ctx.fillStyle = hillFar;
@@ -986,6 +980,36 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   // Symmetrical Renaissance Palazzo del Castello
   ctx.fillStyle = palaceBody;
   ctx.fillRect(cx - pw * 0.5, crestY - ph, pw, ph + 8);
+
+  // 1990s evening/night municipal monument uplighting (warm halogen/sodium fari monumentali on facade & terrace)
+  if (isNight || isDusk) {
+    const upAlpha = isNight ? 0.62 : 0.34;
+    const facadeWash = ctx.createLinearGradient(0, crestY + 6, 0, crestY - ph - 4);
+    facadeWash.addColorStop(0.0, `rgba(255, 198, 118, ${upAlpha})`);
+    facadeWash.addColorStop(0.55, `rgba(246, 178, 92, ${upAlpha * 0.55})`);
+    facadeWash.addColorStop(1.0, 'rgba(230, 152, 74, 0.0)');
+    ctx.fillStyle = facadeWash;
+    ctx.fillRect(cx - pw * 0.5, crestY - ph, pw, ph + 8);
+
+    // Three ground-mounted floodlight cones grazing the Renaissance facade arches
+    for (const fxOff of [-0.34, 0.0, 0.34]) {
+      const lx = cx + pw * fxOff;
+      const cone = ctx.createRadialGradient(lx, crestY + 2, 2, lx, crestY - ph * 0.36, pw * 0.28);
+      cone.addColorStop(0.0, `rgba(255, 224, 156, ${upAlpha * 0.72})`);
+      cone.addColorStop(0.55, `rgba(248, 184, 96, ${upAlpha * 0.24})`);
+      cone.addColorStop(1.0, 'rgba(240, 160, 74, 0.0)');
+      ctx.fillStyle = cone;
+      ctx.fillRect(cx - pw * 0.5, crestY - ph, pw, ph + 8);
+    }
+
+    // Warm rim wash across retaining terrace parapet
+    const wallWash = ctx.createLinearGradient(0, crestY + 18, 0, crestY - 4);
+    wallWash.addColorStop(0.0, 'rgba(230, 152, 74, 0.0)');
+    wallWash.addColorStop(1.0, `rgba(255, 192, 108, ${upAlpha * 0.45})`);
+    ctx.fillStyle = wallWash;
+    ctx.fillRect(cx - pw * 0.56, crestY - 4, pw * 1.12, 22);
+  }
+
   ctx.fillStyle = roofCol;
   ctx.beginPath();
   ctx.moveTo(cx - pw * 0.54, crestY - ph);
@@ -1009,6 +1033,15 @@ export function paintCastleVistaCanvas(ctx, w, h, light) {
   const ty = crestY + 26;
   ctx.fillStyle = palaceBody;
   ctx.fillRect(tx, ty - 74, 19, 86);
+  if (isNight || isDusk) {
+    const towerAlpha = isNight ? 0.58 : 0.30;
+    const towerWash = ctx.createLinearGradient(0, ty, 0, ty - 76);
+    towerWash.addColorStop(0.0, `rgba(255, 198, 118, ${towerAlpha})`);
+    towerWash.addColorStop(0.65, `rgba(246, 176, 90, ${towerAlpha * 0.48})`);
+    towerWash.addColorStop(1.0, 'rgba(232, 154, 76, 0.0)');
+    ctx.fillStyle = towerWash;
+    ctx.fillRect(tx, ty - 74, 19, 86);
+  }
   ctx.fillStyle = roofCol;
   ctx.beginPath();
   ctx.moveTo(tx - 2, ty - 74);

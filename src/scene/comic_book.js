@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { t } from '../i18n.js';
-import { createBookletFlipController } from './scene_utils.js';
+import {
+  createBookletFlipController,
+  createCanvasSurface,
+  makeCanvasTexture,
+  wrapLines,
+} from './scene_utils.js';
 import {
   COMIC_ART_PATHS,
   COMIC_CHARACTER_NAME,
@@ -19,24 +24,6 @@ import {
 function resolveAssetUrl(relPath) {
   const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
   return `${base.endsWith('/') ? base : `${base}/`}${relPath}`;
-}
-
-function wrapLines(ctx, text, maxWidth) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const lines = [];
-  let line = words[0];
-  for (let i = 1; i < words.length; i += 1) {
-    const candidate = `${line} ${words[i]}`;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      line = candidate;
-    } else {
-      lines.push(line);
-      line = words[i];
-    }
-  }
-  lines.push(line);
-  return lines;
 }
 
 function drawFallbackCoverArt(ctx, w, h) {
@@ -471,50 +458,36 @@ function paintBackCover(ctx, w, h, lang) {
   ctx.fillText(t(lang, 'comic.back.colophon'), w * 0.5, h - m - 24);
 }
 
-function makeCanvasSurface(width, height) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  return { canvas, ctx, tex };
-}
-
 function makeSpineTexture() {
   // BoxGeometry -X face maps u along Z (spine length 21 cm) and v along Y (thickness 8.5 mm)
-  const { ctx, tex } = makeCanvasSurface(512, 64);
-  ctx.fillStyle = '#efe7d2';
-  ctx.fillRect(0, 0, 512, 64);
-  ctx.fillStyle = '#b41e19';
-  ctx.fillRect(0, 0, 74, 64);
-  ctx.fillStyle = '#f4eedc';
-  ctx.font = 'bold 28px "DejaVu Sans", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(COMIC_ISSUE_NUMBER), 37, 33);
+  return makeCanvasTexture(512, 64, (ctx) => {
+    ctx.fillStyle = '#efe7d2';
+    ctx.fillRect(0, 0, 512, 64);
+    ctx.fillStyle = '#b41e19';
+    ctx.fillRect(0, 0, 74, 64);
+    ctx.fillStyle = '#f4eedc';
+    ctx.font = 'bold 28px "DejaVu Sans", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(COMIC_ISSUE_NUMBER), 37, 33);
 
-  ctx.fillStyle = '#9c1e1a';
-  ctx.font = '900 26px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${COMIC_CHARACTER_NAME}  ·  ${COMIC_ISSUE_TITLE}`, 292, 33);
-
-  tex.needsUpdate = true;
-  return tex;
+    ctx.fillStyle = '#9c1e1a';
+    ctx.font = '900 26px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${COMIC_CHARACTER_NAME}  ·  ${COMIC_ISSUE_TITLE}`, 292, 33);
+  });
 }
 
 function makePageEdgeTexture() {
-  const { ctx, tex } = makeCanvasSurface(64, 256);
-  ctx.fillStyle = '#e5ddc6';
-  ctx.fillRect(0, 0, 64, 256);
-  ctx.fillStyle = 'rgba(70, 58, 42, 0.22)';
-  for (let y = 4; y < 256; y += 6) {
-    ctx.fillRect(0, y, 64, 1.5);
-  }
-  tex.needsUpdate = true;
-  return tex;
+  return makeCanvasTexture(64, 256, (ctx) => {
+    ctx.fillStyle = '#e5ddc6';
+    ctx.fillRect(0, 0, 64, 256);
+    ctx.fillStyle = 'rgba(70, 58, 42, 0.22)';
+    for (let y = 4; y < 256; y += 6) {
+      ctx.fillRect(0, y, 64, 1.5);
+    }
+  });
 }
 
 /**
@@ -522,7 +495,7 @@ function makePageEdgeTexture() {
  * Supports live EN/IT/NL localization redraw, 4 physical states (Cover, pp. 1-2, pp. 3-4, Back),
  * and left/right page LMB flipping.
  */
-export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) {
+export function createComicBookProp({ restPos, restEuler }) {
   const root = new THREE.Group();
   root.position.copy(restPos);
   if (restEuler) root.rotation.copy(restEuler);
@@ -531,14 +504,14 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
   const restPosition = root.position.clone();
   const restQuaternion = root.quaternion.clone();
 
-  const coverSurf = makeCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT);
-  const backSurf = makeCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT);
-  const pageSurfs = [0, 1, 2, 3].map(() => makeCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT));
+  const coverSurf = createCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT);
+  const backSurf = createCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT);
+  const pageSurfs = [0, 1, 2, 3].map(() => createCanvasSurface(COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT));
   const spineTex = makeSpineTexture();
   const edgeTex = makePageEdgeTexture();
 
   const loadedImages = { cover: null, page1: null, page2: null, page3: null, page4: null };
-  let activeLang = initialLang || 'en';
+  let activeLang = null;
   let disposed = false;
 
   const paintAll = (lang) => {
@@ -558,7 +531,6 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
       pageSurfs[i].tex.needsUpdate = true;
     }
   };
-  paintAll(activeLang);
 
   // Lazy-load pre-generated WebP comic artwork asynchronously (safe fallback if offline/headless)
   if (typeof Image !== 'undefined') {
@@ -568,6 +540,7 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
       img.onload = () => {
         if (disposed) return;
         loadedImages[key] = img;
+        if (!activeLang) return;
         if (key === 'cover') {
           paintFrontCover(coverSurf.ctx, COMIC_TEX_WIDTH, COMIC_TEX_HEIGHT, activeLang, img);
           coverSurf.tex.needsUpdate = true;
@@ -717,10 +690,7 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
 
   flipLeafPivot.add(flipFrontMesh, flipBackMesh);
   openGroup.add(leftLeaf, rightLeaf, spineBridge, flipLeafPivot);
-
-  const visualPivot = new THREE.Group();
-  visualPivot.add(closedGroup, openGroup);
-  root.add(visualPivot);
+  root.add(closedGroup, openGroup);
 
   const booklet = createBookletFlipController({
     root,
@@ -745,7 +715,6 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     flipLift: 0.007,
     glossyRoughness: 0.36,
     matteRoughness: 0.92,
-    onDropBefore: () => visualPivot.rotation.set(0, 0, 0),
   });
 
   const shadedMats = [
@@ -808,6 +777,5 @@ export function createComicBookProp({ restPos, restEuler, initialLang = 'en' }) 
     pickable,
     update,
     dispose,
-    getPageState: booklet.getPageState,
   };
 }

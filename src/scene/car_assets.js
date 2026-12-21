@@ -1,4 +1,4 @@
-import { makeCanvasTexture } from './scene_utils.js';
+import { createPrng, makeCanvasTexture } from './scene_utils.js';
 
 /**
  * Seamless 2-lane Friulian provincial asphalt road texture (8.4 m wide x 16 m longitudinal tile).
@@ -11,11 +11,7 @@ export function createRoadAsphaltTexture(repeatY = 12) {
       ctx.fillStyle = '#26292e';
       ctx.fillRect(0, 0, w, h);
 
-      let seed = 941125;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
+      const rand = createPrng(941125);
 
       for (let i = 0; i < 6500; i += 1) {
         const v = 28 + Math.floor(rand() * 34);
@@ -395,11 +391,7 @@ export function createRoadsideGroundTexture(repeatX = 4, repeatY = 12) {
     (ctx, w, h) => {
       ctx.fillStyle = '#3a4c33';
       ctx.fillRect(0, 0, w, h);
-      let seed = 77341;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
+      const rand = createPrng(77341);
       for (let i = 0; i < 3200; i += 1) {
         const g = 60 + Math.floor(rand() * 34);
         const r = Math.floor(g * 0.78);

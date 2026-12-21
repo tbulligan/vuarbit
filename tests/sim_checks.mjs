@@ -26,6 +26,7 @@ import {
   formatSnellenAcuity,
   hasSuppressionMechanics,
   computeAmbientLight,
+  computeWindowAmbientLight,
   computeAdaptedExposure,
   stepRetinalAdaptation,
   computeTransientAdaptationGain,
@@ -129,6 +130,7 @@ import {
   CROSSWALK_Z_MIN,
   CURB_HEIGHT_M,
   DOWNTOWN_FAR_CLIP,
+  FAR_STOP_LINE_Z,
   NEAR_STOP_LINE_Z,
   ROAD_EAST_CURB_X,
   ROAD_WEST_CURB_X,
@@ -150,7 +152,7 @@ import {
   MOOD2_MAP,
   castMood2Ray,
   computeComputerLighting,
-  computeWindowAmbientLight,
+  createCrtScreenController,
   evaluateMood2Camera,
   getCrtClickDirection,
   stepCrtMode,
@@ -756,13 +758,32 @@ stPresby.pitch = -0.4;
 updateSimState(stPresby, 0.016);
 assert.equal(stPresby.activeZone, 'near', 'progressive lens looking down must report near zone');
 
-// Time-of-Day & Ceiling Lights ambient lux ordering, cycling + persona independence
-assert.deepEqual(Object.keys(TIME_OF_DAY_PRESETS), ['sunny', 'overcast', 'dusk', 'night']);
-assert.equal(cycleTimeOfDay('sunny'), 'overcast');
-assert.equal(cycleTimeOfDay('overcast'), 'dusk');
+// Time-of-Day & Ceiling Lights ambient lux ordering, cycling + Exam Room fixed clinical lane
+assert.deepEqual(Object.keys(TIME_OF_DAY_PRESETS), ['sunny', 'dusk', 'night']);
+assert.equal(cycleTimeOfDay('sunny'), 'dusk');
 assert.equal(cycleTimeOfDay('dusk'), 'night');
 assert.equal(cycleTimeOfDay('night'), 'sunny');
 assert.equal(cycleTimeOfDay('invalid'), 'sunny');
+assert.equal(getSceneById('exam_room')?.fixedTimeOfDay, true, 'Exam Room must declare fixedTimeOfDay');
+assert.equal(
+  computeAmbientLight('sunny', true, 'exam_room'),
+  computeAmbientLight('night', true, 'exam_room'),
+  'Exam Room ambient light must stay invariant across timeOfDay when lights are ON'
+);
+assert.equal(
+  computeAmbientLight('sunny', false, 'exam_room'),
+  computeAmbientLight('night', false, 'exam_room'),
+  'Exam Room ambient light must stay invariant across timeOfDay when lights are OFF'
+);
+assert.ok(
+  computeAmbientLight('sunny', true, 'exam_room') > computeAmbientLight('sunny', false, 'exam_room'),
+  'Exam Room ceiling lights must still toggle photopic vs darkened lane'
+);
+const examUrlQs = encodeCustomProfileParams(createDefaultVisualSettings(), {
+  sceneId: 'exam_room',
+  timeOfDay: 'night',
+});
+assert.equal(examUrlQs.includes('tod='), false, 'Exam Room share URL must omit fixed timeOfDay');
 const luxSunnyOn = computeAmbientLight('sunny', true);
 const luxSunnyOff = computeAmbientLight('sunny', false);
 const luxNightOn = computeAmbientLight('night', true);
@@ -1334,7 +1355,23 @@ assert.ok(carSceneSrc.includes('sunTarget') && carSceneSrc.includes('horizonPivo
 assert.ok(carSceneSrc.includes('computeEmbankmentY') && carSceneSrc.includes('worldDirty'), 'car scene must align roadside props to embankment slope and skip ribbon updates while paused');
 assert.ok(carSceneSrc.includes('dashBounceLight') && carSceneSrc.includes('cabinSweepColor') && !carSceneSrc.includes('streetLampMat'), 'car scene must provide night cabin fill + dynamic headlight/house sweep without highway streetlights');
 const downtownSceneSrc = fs.readFileSync(new URL('../src/scene/downtown.js', import.meta.url), 'utf8');
-assert.ok(downtownSceneSrc.includes('closedShopTint') && downtownSceneSrc.includes('sm.color.set(closedShopTint)'), 'Bus Stop must darken recessed portico shopfronts when Shop & Shelter Lights are OFF at dusk/night');
+assert.ok(downtownSceneSrc.includes('closedShopTint') && downtownSceneSrc.includes('sm.color.set(closedShopTint)'), 'Bus Stop must darken recessed portico shopfronts when Shop Lights are OFF at dusk/night');
+assert.ok(!fragSrc.includes('+ iolHaloOD * 0.16'), 'pseudophakic IOL halo must not inject directional astigmatic streaks when toric glasses cancel cylinder');
+assert.ok(
+  fragSrc.includes('vec2 userAstDir = vec2(-cos(netAstigAxisRad), sin(netAstigAxisRad));') &&
+    fragSrc.includes('vec2 conoidDir = sturmDelta < 0.0 ? vec2(-userAstDir.y, userAstDir.x) : userAstDir;') &&
+    fragSrc.includes('vec2 aphakicAxisDir = vec2(-cos(aphakicAxRad), sin(aphakicAxRad));'),
+  'Conoid of Sturm must use patient-view TABO mirror (pi - axis) and minus-cylinder power meridian for both Frut and Grant'
+);
+assert.ok(
+  fragSrc.includes('vec3 sampleSdrBlur(') &&
+    fragSrc.includes('vec3 applyLowVisionHorizon(') &&
+    fragSrc.includes('if (horizonDrive <= 0.005 || depthM <= 5.5) return linCol;') &&
+    fragSrc.includes('float dayPool = smoothstep(0.08, 0.45, uAmbientLight);') &&
+    fragSrc.includes('applyLowVisionHorizon(linOD, uvOD, depthOD, neuralDriveOD * neuralDriveOD * inCorrection)') &&
+    fragSrc.includes('float hoaOS = (uOsResidualCylD > 0.05 ? osOwnHoa : hoaOD)'),
+  'Low Vision must apply focus-independent SDR-clamped horizon pooling beyond 5.5 m, and OS HOA must use own Sturm conoid'
+);
 assert.ok(fragSrc.includes('float opticalDefocusBlur = refBlur') && fragSrc.includes('isIol > 0.5 ? (minFocusD + residualAstigD * 0.25)'), 'shader must keep healthy DoF bokeh out of lowAcuityDrop and lock monofocal IOL to fixed Conoid midpoint');
 assert.ok(
   fragSrc.includes('clamp(uAccomVerg, 0.0, 7.5)') &&
@@ -1785,7 +1822,6 @@ assert.ok(warnRight && warnRight.s < 226, 'right-curve warning sign must precede
 assert.ok(FRIULI_ROUTE_SIGNS.some((s) => s.kind === 'hamlet_fagagna') && FRIULI_ROUTE_SIGNS.some((s) => s.kind === 'dir_san_daniele'));
 
 const roadSunny = computeRoadLighting('sunny', true);
-const roadOvercast = computeRoadLighting('overcast', true);
 const roadDuskOn = computeRoadLighting('dusk', true);
 const roadNightOn = computeRoadLighting('night', true);
 const roadNightOff = computeRoadLighting('night', false);
@@ -1801,12 +1837,11 @@ assert.equal(roadNightOff.streetlightEmissive, 0);
 assert.ok(roadNightOff.ownBeamIntensity > 5, 'own car headlights stay ON at night on unlit rural road');
 assert.ok(
   roadSunny.ownBeamPoolOpacity === 0 &&
-    roadOvercast.ownBeamPoolOpacity > 0 &&
-    roadDuskOn.ownBeamPoolOpacity > roadOvercast.ownBeamPoolOpacity &&
+    roadDuskOn.ownBeamPoolOpacity > 0 &&
     roadNightOn.ownBeamPoolOpacity > roadDuskOn.ownBeamPoolOpacity,
   'own headlight ground pool opacity must scale monotonically from sunny (0) through night'
 );
-assert.ok(roadOvercast.wetness > 0 && roadDuskOn.wetness > roadOvercast.wetness);
+assert.ok(roadSunny.wetness === 0 && roadDuskOn.wetness > 0 && roadNightOn.wetness > roadDuskOn.wetness);
 
 // Verify irregular non-metronomic oncoming traffic scheduler (safe headway + clusters + dark lulls)
 {
@@ -2151,9 +2186,15 @@ for (const lang of LANGUAGES) {
   assert.equal(/udine/i.test(t(lang, 'scene.bus_stop.short')), false, `${lang} scene short name must omit city name`);
 }
 
+// Bus Stop L toggle label/toasts must name Shop Lights only (shelter canopy light stays on all night)
+for (const lang of LANGUAGES) {
+  for (const key of ['settings.label.streetLights', 'toast.streetLightsOn', 'toast.streetLightsOff']) {
+    assert.equal(/shelter|pensilina|halte/i.test(t(lang, key)), false, `${lang} ${key} must reference Shop Lights only`);
+  }
+}
+
 // Downtown lighting table monotonicity & RP night unlit switch
 const dtSunny = computeDowntownLighting('sunny', true);
-const dtOvercast = computeDowntownLighting('overcast', true);
 const dtDusk = computeDowntownLighting('dusk', true);
 const dtNightOn = computeDowntownLighting('night', true);
 const dtNightOff = computeDowntownLighting('night', false);
@@ -2161,13 +2202,55 @@ assert.equal(dtSunny.sunVisible, true);
 assert.equal(dtSunny.streetlightsOn, false);
 assert.ok(dtDusk.sunVisible && dtDusk.sunPos[0] > 0, 'dusk sun must sit west behind Castello hill');
 assert.ok(dtNightOn.streetlightsOn && dtNightOn.shopsOn && dtNightOn.streetlightPoolIntensity > 10 && dtNightOn.pharmacyEmissive > 6);
-assert.equal(dtNightOff.streetlightsOn, true, 'municipal streetlights must stay ON at night when shops/shelter lights are OFF');
-assert.equal(dtNightOff.shopsOn, false, 'L OFF at night must turn off shops, portico & shelter lights');
+assert.equal(dtNightOff.streetlightsOn, true, 'municipal streetlights must stay ON at night when shop lights are OFF');
+assert.equal(dtNightOff.shopsOn, false, 'L OFF at night must turn off shopfronts & portico displays');
 assert.ok(dtNightOff.streetlightPoolIntensity > 10 && dtNightOff.shopWindowEmissive < dtNightOn.shopWindowEmissive * 0.2);
 assert.ok(dtNightOff.pharmacyEmissive >= 2.5, 'Italian Farmacia cross must stay illuminated even when shops close');
-assert.ok(dtNightOff.timetableEmissive >= 1.5, 'municipal bus shelter timetable must stay illuminated at night when shops close');
+assert.equal(dtSunny.timetableEmissive, 0, '1990s shelter wall timetable must be unlit paper in daylight');
+assert.ok(dtNightOff.timetableEmissive <= 0.12 && dtDusk.timetableEmissive <= 0.12, '1990s shelter wall timetable must stay unlit paper illuminated by overhead canopy light (no LED lightbox glow)');
 assert.ok(sceneUtilsSrc.includes('u > 0.26 && u < 0.74'), 'booklet reticle flip cue must stay near outer 26% edges matching PC CRT');
-assert.ok(dtNightOn.wetness > dtOvercast.wetness && dtOvercast.wetness > dtSunny.wetness);
+assert.ok(dtNightOn.wetness > dtDusk.wetness && dtDusk.wetness > dtSunny.wetness);
+
+// Verify Bus Stop castle backdrop paints 1990s monument uplighting at dusk/night and not in daylight
+{
+  const { paintCastleVistaCanvas } = await import('../src/scene/downtown_assets.js');
+  const runCastlePaint = (light) => {
+    let linearGrads = 0;
+    let radialGrads = 0;
+    const stubGrad = { addColorStop() {} };
+    const ctx = {
+      save() {},
+      restore() {},
+      clearRect() {},
+      beginPath() {},
+      moveTo() {},
+      quadraticCurveTo() {},
+      bezierCurveTo() {},
+      lineTo() {},
+      closePath() {},
+      fill() {},
+      fillRect() {},
+      arc() {},
+      ellipse() {},
+      createLinearGradient() {
+        linearGrads += 1;
+        return stubGrad;
+      },
+      createRadialGradient() {
+        radialGrads += 1;
+        return stubGrad;
+      },
+    };
+    paintCastleVistaCanvas(ctx, 1024, 320, light);
+    return { linearGrads, radialGrads };
+  };
+  const sunnyCastle = runCastlePaint(dtSunny);
+  const duskCastle = runCastlePaint(dtDusk);
+  const nightCastle = runCastlePaint(dtNightOn);
+  assert.equal(sunnyCastle.radialGrads, 0, 'daylight castle vista must not draw night floodlight cones');
+  assert.ok(duskCastle.radialGrads >= 3 && duskCastle.linearGrads > sunnyCastle.linearGrads, 'dusk castle vista must draw warm monument uplighting');
+  assert.ok(nightCastle.radialGrads >= 3 && nightCastle.linearGrads > sunnyCastle.linearGrads, 'night castle vista must draw warm monument uplighting');
+}
 
 // Automated privacy & CSP safety scan across all src/**/*.js (no brittle implementation-detail string greps)
 const scanDir = (dirUrl) => {
@@ -2284,7 +2367,7 @@ for (const lang of LANGUAGES) {
     cam.position.copy(compApi.seatPose.position);
     cam.rotation.set(compApi.seatPose.pitch, compApi.seatPose.yaw, 0, 'YXZ');
     cam.updateMatrixWorld(true);
-    for (const tod of ['sunny', 'overcast', 'dusk', 'night']) {
+    for (const tod of ['sunny', 'dusk', 'night']) {
       for (const lightsOn of [true, false]) {
         stComp.timeOfDay = tod;
         stComp.lightsOn = lightsOn;
@@ -2427,13 +2510,16 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     assert.ok(clNightDark.hemiInt <= 0.02 && clNightDark.winInt <= 0.025 && clNightDark.sunInt <= 0.03, 'Night+OFF computer study must stay genuinely dark');
     assert.equal(clNightLit.hemiInt, clNightDark.hemiInt, 'Computer indoor L toggle must not alter global outdoor hemiInt');
 
-    // Verify subtle outdoor night skyglow & borgo streetlamp in Computer study stay strictly OFF by day and aimed -X away from indoor room
+    // Verify subtle outdoor night skyglow, borgo streetlamp & bounded window sky-bounce SpotLight in Computer study
     let compSkyglow = null;
     let compStreetLamp = null;
+    let compWindowBounce = null;
     compApi.scene.traverse((o) => {
       if (o.name === 'computer_night_skyglow') compSkyglow = o;
       if (o.name === 'computer_night_streetlamp') compStreetLamp = o;
+      if (o.name === 'computer_window_bounce') compWindowBounce = o;
     });
+    assert.ok(compWindowBounce?.isSpotLight && compWindowBounce.position.x < -1.6 && compWindowBounce.target.position.x > 0, 'computer_window_bounce must be an inward-facing SpotLight anchored at the left window aperture');
     assert.ok(compSkyglow?.isSpotLight, 'Computer exterior must expose computer_night_skyglow SpotLight');
     assert.ok(compSkyglow.target.position.x < compSkyglow.position.x && compSkyglow.position.x < -2.5, 'computer_night_skyglow must aim strictly -X outside study wall');
     assert.ok(compStreetLamp?.isSpotLight && compStreetLamp.target.position.x < compStreetLamp.position.x && compStreetLamp.target.position.y < compStreetLamp.position.y, 'computer_night_streetlamp must aim downward -X below study');
@@ -2441,13 +2527,20 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     stCompSky.sceneId = 'computer';
     const compSkyCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, compApi.farClip);
     compSkyCam.position.copy(compApi.seatPose.position);
+    compApi.scene.environment = {};
     stCompSky.timeOfDay = 'sunny';
     compApi.updateScene(0.05, stCompSky, compSkyCam);
     assert.equal(compSkyglow.intensity, 0, 'computer_night_skyglow must be 0 in daylight');
     assert.equal(compStreetLamp.intensity, 0, 'computer_night_streetlamp must be 0 in daylight');
+    assert.ok(compApi.scene.environmentIntensity >= 0.20, 'Computer daylight IBL should stay bright');
+    stCompSky.timeOfDay = 'dusk';
+    compApi.updateScene(0.05, stCompSky, compSkyCam);
+    assert.ok(compApi.scene.environmentIntensity > 0.02 && compApi.scene.environmentIntensity <= 0.06, `Computer Dusk IBL must dim to twilight (~0.042), got ${compApi.scene.environmentIntensity}`);
     stCompSky.timeOfDay = 'night';
     compApi.updateScene(0.05, stCompSky, compSkyCam);
     assert.ok(compSkyglow.intensity > 0 && compStreetLamp.intensity > 0, 'computer exterior night lights must illuminate facades at night');
+    assert.ok(compApi.scene.environmentIntensity <= 0.02, 'Computer Night IBL must stay dark');
+    compApi.scene.environment = null;
 
     // Regression: Car Passenger hidden route signs must never hijack focusDistM to ~0.18 m after scene matrix update
     const { createCarPassengerScene } = await import('../src/scene/car_passenger.js');
@@ -2490,11 +2583,28 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     stCar.timeOfDay = 'night';
     carApi.updateScene(0.05, stCar, carCam);
     assert.equal(carStars.visible, true, 'Car Passenger starfield must appear at night');
+    // Verify Car Passenger shadow casters (trees, road signs, delineators, traffic wheels/bumpers) & extended shadow frustum
+    let carShadowCasters = 0;
+    let carSunLight = null;
+    carApi.scene.traverse((o) => {
+      if (o.isMesh && o.castShadow) carShadowCasters += 1;
+      if (o.isDirectionalLight && o.castShadow) carSunLight = o;
+    });
+    assert.ok(
+      carShadowCasters >= 180,
+      `Car Passenger must cast shadows from all tree trunks/crowns, signs, delineators, and vehicle parts (got ${carShadowCasters})`
+    );
+    assert.ok(
+      carSunLight && carSunLight.shadow.camera.far >= 170 && carSunLight.shadow.camera.right - carSunLight.shadow.camera.left >= 100,
+      'Car Passenger sun shadow frustum must extend past fog distance to avoid mid-road pop-in'
+    );
     carApi.dispose();
 
     // Verify 1st-floor Classroom exterior courtyard/street, farClip, outdoor init, and window light adaptation
     const { createClassroomScene } = await import('../src/scene.js');
     const classApi = createClassroomScene(null);
+    assert.equal(classApi.seatPose.xrYaw, 0.0, 'Classroom seated VR pose must align straight ahead with desk');
+    assert.equal(classApi.standPose.xrYaw, 0.0, 'Classroom standing VR pose must align straight ahead');
     assert.ok(classApi.farClip >= 150, `Classroom farClip must cover exterior vista (>=150), got ${classApi.farClip}`);
     let classSwiftCount = 0;
     let classCarObj = null;
@@ -2545,6 +2655,9 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     const { createDowntownScene } = await import('../src/scene/downtown.js');
     const dtApi = createDowntownScene(null);
     assert.equal(dtApi.id, 'bus_stop');
+    assert.equal(dtApi.standPose.xrYaw, 0.0, 'Bus Stop standing VR pose must align down sidewalk');
+    assert.equal(dtApi.seatPose.xrYaw, -Math.PI * 0.5, 'Bus Stop bench VR pose must face street');
+    assert.ok(dtApi.seatPanBounds.maxX >= 0.28, 'Bus Stop bench seatPanBounds.maxX must accommodate full VR forward lean without drift');
     assert.ok(dtApi.farClip >= 120 && dtApi.pickables.length >= 1, 'Downtown scene must expose farClip and pickable timetable');
     const stDt = createSimState();
     stDt.sceneId = 'bus_stop';
@@ -2559,14 +2672,31 @@ assert.ok(fragSrc.includes('float cataractClear = 1.0 - smoothstep(0.35, 0.95, u
     assert.equal(dtStars.visible, false, 'Downtown starfield must hide in daylight');
     dtApi.dispose();
 
-    // Verify Exam Room windowLight is an inward-facing SpotLight (zero glare hotspot on closed venetian blinds)
+    // Verify Exam Room windowLight is an inward-facing SpotLight and lighting stays fixed across timeOfDay
     const { createExamRoomScene } = await import('../src/scene/exam_room.js');
     const examApi = createExamRoomScene(null);
+    assert.equal(examApi.standPose.xrYaw, 0.0, 'Exam Room standing VR pose must align with room axis');
     let examWinLight = null;
     examApi.scene.traverse((o) => { if (o.name === 'exam_window_light') examWinLight = o; });
     assert.ok(examWinLight?.isSpotLight && examWinLight.target.position.x > examWinLight.position.x, 'Exam Room windowLight must be an inward-facing SpotLight aimed +X away from blinds');
+    const stExam = createSimState();
+    stExam.sceneId = 'exam_room';
+    const examCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, 30);
+    examCam.position.copy(examApi.seatPose.position);
+    const snapExamLights = () => {
+      const vals = [];
+      examApi.scene.traverse((o) => { if (o.isLight) vals.push(o.intensity); });
+      return `${vals.join(',')}|${stExam.eyelidLight.toFixed(4)}`;
+    };
+    stExam.timeOfDay = 'sunny';
+    examApi.updateScene(0.05, stExam, examCam);
+    const examSunnySnap = snapExamLights();
+    stExam.timeOfDay = 'night';
+    examApi.updateScene(0.05, stExam, examCam);
+    assert.equal(snapExamLights(), examSunnySnap, 'Exam Room lighting and eyelidLight must stay invariant across timeOfDay');
     examApi.dispose();
 
+    assert.equal(compApi.standPose.xrYaw, 0.0, 'Computer standing VR pose must align with room axis');
     compApi.dispose();
   } finally {
     globalThis.document = prevDocument;
@@ -3214,6 +3344,264 @@ for (const key of ['hud.focus.label', 'toast.focusOn', 'toast.focusOff']) {
       /onSelectCustom\(\)\s*\{[^}]*applyCustomProfile\(state, state\.customProfile\);[^}]*clearUrlQuery\(\);[^}]*if \(state\.isTouchDevice\) closeSettings\(\);/.test(mainSrc),
     'main.js must clear stale URL query and auto-exit Settings back to sim on touch when picking Scene, Persona, or Custom'
   );
+
+  // XR rig pose preference, Help legend Exam Room copy, and Car Passenger shadow refresh policy
+  const xrSrc = fs.readFileSync(new URL('../src/xr.js', import.meta.url), 'utf8');
+  const opticsSrc = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
+  assert.ok(xrSrc.includes('pose?.xrYaw ?? pose?.yaw ?? 0'), 'XR rig must prefer body-aligned xrYaw over 2D camera yaw');
+  assert.ok(xrSrc.includes('getSceneById(state.sceneId)?.fixedTimeOfDay'), 'XR X button must respect fixedTimeOfDay');
+  assert.ok(
+    opticsSrc.includes('if (!(isCarScene && shadowTod === \'night\'))') &&
+      opticsSrc.includes('const interval = isCarScene ? 1 : shadowInterval;'),
+    'optics.js must refresh shadows every frame in sunlit Car Passenger and skip idle night pass'
+  );
+  for (const lang of LANGUAGES) {
+    assert.notEqual(t(lang, 'hud.help.envNoTime'), 'hud.help.envNoTime', `missing ${lang}.hud.help.envNoTime`);
+  }
+}
+
+// 20. Regression checks from whole-repo ponytail audit
+{
+  // (a) Frut -> pseudophakic_iol must clear aphakia=0 so IOL does not compute -14 D aphakic blur
+  const stFrutToIol = createSimState();
+  assert.equal(stFrutToIol.settings.aphakia, 1);
+  updateVisualSetting(stFrutToIol, 'lensProfile', 'pseudophakic_iol');
+  assert.equal(stFrutToIol.settings.aphakia, 0, 'switching from Frut to pseudophakic_iol must clear aphakia');
+
+  // (b) WebXR OS optics: use osResidualCylD directly (not + astigmatismD) and 0 rad axis for OS IOL/aphakia
+  const opticsSrcAudit = fs.readFileSync(new URL('../src/optics.js', import.meta.url), 'utf8');
+  assert.ok(
+    !opticsSrcAudit.includes('(f.s.astigmatismD || 0) + (f.isIol && !isThisEyeDom ? f.iol.osResidualCylD : 0)') &&
+      opticsSrcAudit.includes('uniforms.uAstigmatismD.value = f.iol.osResidualCylD;') &&
+      opticsSrcAudit.includes('uniforms.uAstigmatismAxisRad.value = 0.0;'),
+    'renderXr must set OS IOL residual cylinder directly and 180-deg (0 rad) axis for OS IOL/aphakia'
+  );
+
+  // (c) MOOD II raycaster non-finite/zero-dir safety + reusable out scratch + paused CRT skip
+  const nanHit = castMood2Ray(1.5, NaN, 1, 0);
+  assertFiniteNumber(nanHit.dist, 'castMood2Ray NaN dist');
+  assert.equal(nanHit.dist, 0.08);
+  const zeroHit = castMood2Ray(1.5, 1.5, 0, 0);
+  assert.equal(zeroHit.dist, 0.08, 'zero-length ray dir must return safe finite hit');
+  const outHit = { dist: 0, side: 0, wallType: 0, texU: 0 };
+  const retHit = castMood2Ray(1.5, 1.5, 1, 0, 28, outHit);
+  assert.equal(retHit, outHit, 'castMood2Ray must write into provided out scratch');
+  assert.ok(outHit.dist > 0.08 && outHit.wallType >= 1);
+
+  // (d) Car Passenger spline at z < 0 & reusable out scratch
+  const carScratch = { dx: 0, dy: 0, yaw: 0, pitch: 0 };
+  const leftBendOff = computeRoadRelativeOffset(-20, 60, carScratch);
+  assert.equal(leftBendOff, carScratch, 'computeRoadRelativeOffset must reuse out scratch');
+  assert.ok(leftBendOff.dx < -0.5, `left bend at s=60m must curve -X ahead, got ${leftBendOff.dx}`);
+  const rightBendOff = computeRoadRelativeOffset(-20, 235, carScratch);
+  assert.ok(rightBendOff.dx > 0.5, `right bend at s=235m must curve +X ahead, got ${rightBendOff.dx}`);
+
+  // (e) Downtown southbound car, amber stopping distance, sudden yield clamp, waiting_light reset, curb dead-zone
+  const southCar = { z: 2.0, dir: -1, speed: 9.0, cruiseSpeed: 9.0, brakeLightOn: false };
+  for (let i = 0; i < 120; i += 1) {
+    stepTrafficCar(southCar, 0.05, { roadAspect: 'red', pedAspect: 'green' }, Infinity, false);
+  }
+  assert.ok(southCar.z - 2.08 >= FAR_STOP_LINE_Z - 0.5 && southCar.speed < 0.05, 'southbound car must hold before FAR_STOP_LINE_Z on red');
+
+  const suddenBus = createBusState(-18.5, 0);
+  suddenBus.speed = 8.4;
+  for (let i = 0; i < 40; i += 1) {
+    stepBusKinematics(suddenBus, 0.05, { roadAspect: 'green', pedAspect: 'red' }, false, Infinity, -10.8);
+  }
+  assert.ok(suddenBus.z + BUS_HALF_LEN_M <= -10.8 - 1.5, `sudden step-in must not clip player (front=${suddenBus.z + BUS_HALF_LEN_M})`);
+
+  const waitBus = createBusState(-19.5, 0);
+  waitBus.speed = 0;
+  waitBus.state = 'waiting_light';
+  stepBusKinematics(waitBus, 0.05, { roadAspect: 'green', pedAspect: 'red' }, false);
+  assert.equal(waitBus.state, 'approaching', 'waiting_light must reset to approaching once green');
+
+  const deadZonePed = { kind: 'crosswalk', x: -0.30, z: -10.3, minX: -1.15, maxX: 8.2, dir: 1, speed: 1.3, walking: false, walkPhase: 0, yaw: 0 };
+  stepPedestrian(deadZonePed, 0.1, { roadAspect: 'green', pedAspect: 'red' });
+  assert.equal(deadZonePed.walking, false, 'pedestrian in (-0.45,-0.15] curb zone must hold on red');
+  assert.equal(deadZonePed.x, -0.30);
+
+  // (f) Headless scene_utils (disposeScene light/InstancedMesh, rapid swap-drop, visible=false occlusion),
+  //     paused CRT skip, comic_book/mood2_manual 4-state flip & dispose, and CRT occlusion through PC tower
+  const THREE = await import('three');
+  const { disposeScene, createEyeOcclusionTracker } = await import('../src/scene/scene_utils.js');
+  const { createPersonAssets } = await import('../src/scene/classmates.js');
+  const { createSharedVehicleAssets } = await import('../src/scene/vehicles.js');
+
+  const dispScene = new THREE.Scene();
+  const dispLight = new THREE.DirectionalLight('#ffffff', 1);
+  let lightDisposed = false;
+  dispLight.dispose = () => { lightDisposed = true; };
+  const dispInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 2);
+  let instDisposed = false;
+  dispInst.dispose = () => { instDisposed = true; };
+  dispScene.add(dispLight, dispInst);
+  disposeScene(dispScene);
+  assert.equal(lightDisposed, true, 'disposeScene must dispose lights (shadow maps)');
+  assert.equal(instDisposed, true, 'disposeScene must dispose InstancedMesh VBOs');
+  const pAssets = createPersonAssets();
+  pAssets.dispose();
+  const vAssets = createSharedVehicleAssets({ withFlatShadows: true });
+  vAssets.dispose();
+
+  // Rapid swap-drop snaps earlier dropping pickable to rest; hidden visible=false child does not occlude eyes
+  const meshA = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05));
+  const restA = new THREE.Vector3(1, 0, 0);
+  meshA.position.copy(restA);
+  const meshB = new THREE.Group();
+  const visFront = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.01));
+  const hiddenWide = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.40, 0.01));
+  hiddenWide.visible = false;
+  meshB.add(visFront, hiddenWide);
+  const restB = new THREE.Vector3(-1, 0, 0);
+  meshB.position.copy(restB);
+  const trackerPickables = [
+    { id: 'a', mesh: meshA, restPosition: restA.clone(), restQuaternion: new THREE.Quaternion(), occluderRadius: 0.02, halfDepth: 0.02 },
+    { id: 'b', mesh: meshB, restPosition: restB.clone(), restQuaternion: new THREE.Quaternion(), occluderRadius: 0.01, halfDepth: 0.01 },
+  ];
+  const tracker = createEyeOcclusionTracker({ focusTargets: [], pickables: trackerPickables });
+  const trCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.02, 30);
+  trCam.position.set(0, 1, 0);
+  trCam.updateMatrixWorld(true);
+  const trFwd = new THREE.Vector3(0, 0, -1);
+  const stTr = createSimState();
+  stTr.holding = 'a';
+  stTr.heldOffset = { x: 0, y: 0, z: 0.20 };
+  tracker.update(0.05, stTr, trCam, trFwd);
+  stTr.holding = null;
+  tracker.update(0.05, stTr, trCam, trFwd); // item A starts dropping
+  stTr.holding = 'b';
+  stTr.heldOffset = { x: 0.14, y: 0, z: 0.10 }; // off-axis so visible 2cm front misses eyes while hidden 40cm child covers eyes
+  tracker.update(0.05, stTr, trCam, trFwd);
+  assert.equal(stTr.occlOD, 0, 'visible=false child mesh must not trigger false OD eye occlusion');
+  assert.equal(stTr.occlOS, 0, 'visible=false child mesh must not trigger false OS eye occlusion');
+  stTr.holding = null;
+  tracker.update(0.05, stTr, trCam, trFwd); // item B starts dropping -> item A must snap to rest
+  assert.ok(meshA.position.distanceTo(restA) < 1e-6, 'rapid swap-drop must snap previous dropping item to rest');
+
+  // Headless paused CRT skip, comic_book & mood2_manual 4-state flip, and CRT occlusion through PC tower
+  const prevDocument = globalThis.document;
+  const noop = () => {};
+  const fakeGrad = { addColorStop: noop };
+  const fakeCtx = new Proxy(
+    {
+      createLinearGradient: () => fakeGrad,
+      createRadialGradient: () => fakeGrad,
+      createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      getImageData: (_x, _y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      measureText: (s) => ({ width: String(s || '').length * 8 }),
+    },
+    { get(target, key) { return key in target ? target[key] : noop; } }
+  );
+  globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => fakeCtx }) };
+  try {
+    const crt = createCrtScreenController();
+    const stCrt = createSimState();
+    assert.equal(crt.update(0.05, stCrt, 'en'), true, 'CRT initial draw must paint');
+    stCrt.settingsOpen = true;
+    assert.equal(crt.update(0.1, stCrt, 'en'), false, 'paused CRT must skip periodic mood2 redraws');
+    assert.equal(crt.update(0.1, stCrt, 'en'), false, 'paused CRT must remain idle across frames');
+
+    const { createComicBookProp } = await import('../src/scene/comic_book.js');
+    const comic = createComicBookProp({ restPos: new THREE.Vector3(0, 0, 0), restEuler: new THREE.Euler() });
+    comic.update(0.016, 'it', 1.0);
+    comic.update(0.016, 'nl', 0.5);
+    const stFlip = createSimState();
+    const hitRight = { point: new THREE.Vector3(0.07, 0, 0), object: {} };
+    const hitLeft = { point: new THREE.Vector3(-0.07, 0, 0), object: {} };
+    assert.equal(comic.pickable.onPrimaryClick(hitLeft, stFlip), false, 'front cover left click must no-op');
+    assert.equal(comic.pickable.onPrimaryClick(hitRight, stFlip), true, 'front -> spread 1');
+    assert.equal(comic.pickable.onPrimaryClick(hitRight, stFlip), true, 'spread 1 -> spread 2');
+    assert.equal(comic.pickable.onPrimaryClick(hitRight, stFlip), true, 'spread 2 -> back');
+    assert.equal(comic.pickable.onPrimaryClick(hitRight, stFlip), false, 'back cover right click must no-op');
+    assert.equal(comic.pickable.onPrimaryClick(hitLeft, stFlip), true, 'back -> spread 2');
+    comic.pickable.onDrop(false);
+    comic.update(0.4, 'nl', 1.0);
+    assert.equal(comic.pickable.getFlipSideForHit(hitLeft), null, 'animated drop must close comic back to front');
+    comic.dispose();
+
+    const { createMood2Manual } = await import('../src/scene/mood2_manual.js');
+    const manual = createMood2Manual({ restPosition: new THREE.Vector3(0, 0, 0), restQuaternion: new THREE.Quaternion() });
+    manual.update(0.016, 'it');
+    assert.equal(manual.pickable.onPrimaryClick(hitRight, stFlip), true);
+    assert.equal(manual.pickable.onPrimaryClick(hitRight, stFlip), true);
+    assert.equal(manual.pickable.onPrimaryClick(hitRight, stFlip), true);
+    assert.equal(manual.pickable.onPrimaryClick(hitRight, stFlip), false);
+    manual.pickable.onDrop(false);
+    manual.update(0.4, 'it');
+    assert.equal(manual.pickable.getFlipSideForHit(hitLeft), null);
+    manual.dispose();
+
+    // Computer CRT click blocked when opaque 486 PC tower sits between camera and screen
+    const { createComputerScene } = await import('../src/scene/computer.js');
+    const compOcc = createComputerScene(null);
+    const stOcc = createSimState();
+    const rcOcc = new THREE.Raycaster();
+    // Standing right of desk at (+1.25, 1.05, -0.35) aiming left straight through PC tower (+0.52, 0.99, -0.35) toward CRT (0, 1.07, -0.31)
+    rcOcc.set(new THREE.Vector3(1.25, 1.05, -0.35), new THREE.Vector3(-1.25, 0.02, 0.04).normalize());
+    assert.equal(compOcc.onWorldClick(rcOcc, stOcc), false, 'CRT click must be blocked when PC tower occludes screen');
+    compOcc.dispose();
+  } finally {
+    globalThis.document = prevDocument;
+  }
+
+  // (g) Settings focused slider sync: external preset change must still update focused range input.value
+  const prevDocSet = globalThis.document;
+  const makeSetEl = (tag) => {
+    const classes = new Set();
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      parentNode: null,
+      textContent: '',
+      value: '',
+      disabled: false,
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); for (const c of String(v || '').split(/\s+/)) if (c) classes.add(c); },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => { const n = force === undefined ? !classes.has(c) : Boolean(force); if (n) classes.add(c); else classes.delete(c); return n; },
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      appendChild(child) { child.parentNode = el; el.children.push(child); return child; },
+      replaceChildren(...nodes) { el.children = []; for (const n of nodes) el.appendChild(n); },
+      contains(target) { return target === el || el.children.some((c) => c.contains?.(target)); },
+      remove() { if (el.parentNode) { el.parentNode.children = el.parentNode.children.filter((c) => c !== el); el.parentNode = null; } },
+      addEventListener(type, fn) { (listeners.get(type) || listeners.set(type, []).get(type)).push(fn); },
+      removeEventListener(type, fn) { if (listeners.has(type)) listeners.set(type, listeners.get(type).filter((f) => f !== fn)); },
+      focus() { globalThis.document.activeElement = el; },
+      blur() { if (globalThis.document.activeElement === el) globalThis.document.activeElement = null; },
+    };
+    return el;
+  };
+  globalThis.document = { activeElement: null, createElement: makeSetEl };
+  try {
+    const { createSettingsDrawer } = await import('../src/settings.js');
+    const root = makeSetEl('div');
+    const stSet = createSimState();
+    stSet.settingsOpen = true;
+    applyPersona(stSet, 'glaucoma');
+    const drawerApi = createSettingsDrawer(root, stSet, {});
+    const findRange = (node) => {
+      if (node.tagName === 'INPUT' && node.type === 'range') return node;
+      for (const c of node.children || []) { const h = findRange(c); if (h) return h; }
+      return null;
+    };
+    const glaucomaRange = findRange(root);
+    assert.ok(glaucomaRange && Number(glaucomaRange.value) === 0.55);
+    glaucomaRange.focus();
+    applyPersona(stSet, 'normal');
+    drawerApi.sync(stSet);
+    assert.equal(Number(glaucomaRange.value), 0, 'focused slider must still sync .value when preset changes externally');
+    drawerApi.dispose();
+  } finally {
+    globalThis.document = prevDocSet;
+  }
 }
 
 console.log(

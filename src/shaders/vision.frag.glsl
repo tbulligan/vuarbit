@@ -343,16 +343,16 @@ vec3 sampleOD(
     float hoaHi = mix(2.20, 2.75, clamp(uAmbientLight, 0.0, 1.0));
     float jitter = fract(angleSeed * 0.15915494);
     vec3 flare = vec3(0.0);
-    // 1. Continuous IGN-jittered directional astigmatic light streaks along meridian (outer tail uses tBlurOD -> zero dotted headlights)
+    // 1. Continuous IGN-jittered symmetric directional astigmatic light streaks along meridian
     const int STREAK_STEPS = 8;
     int streakSteps = uFastOptics > 0.5 ? 4 : STREAK_STEPS;
     float streakGain = float(STREAK_STEPS) / float(streakSteps);
-    int streakBlurCut = uFastOptics > 0.5 ? 1 : 2;
+    int streakBlurCut = uFastOptics > 0.5 ? 2 : 5;
     for (int s = 0; s < STREAK_STEPS; s++) {
       if (s >= streakSteps) break;
       float t = (float(s) + jitter) / float(streakSteps);
-      float rad = 0.0025 + t * t * 0.036;
-      float w = exp(-t * 2.45) * 0.072 * streakGain;
+      float rad = 0.002 + t * t * 0.032;
+      float w = exp(-t * 2.30) * 0.068 * streakGain;
       vec2 dA = astDir * rad * invAspect;
       vec2 uvP = clamp(baseUv + dA, vec2(0.003), vec2(0.997));
       vec2 uvN = clamp(baseUv - dA, vec2(0.003), vec2(0.997));
@@ -364,21 +364,23 @@ vec3 sampleOD(
       float bNeg = pow(smoothstep(loS, hiS, dot(cNeg, vec3(0.2126, 0.7152, 0.0722))), 1.5);
       flare += (cPos * bPos + cNeg * bNeg) * w;
     }
-    // 2. Smooth spherical-aberration halo (via pre-blurred tBlurOD) + tapered asymmetric coma tail
+    // 2. Smooth spherical-aberration halo (via pre-blurred tBlurOD); subtle asymmetric surgical coma for aphakic cornea only
     vec3 haloBase = texture2D(tBlurOD, clamp(baseUv, vec2(0.003), vec2(0.997))).rgb;
     float haloB = pow(smoothstep(hoaLo * 0.45, hoaHi * 0.85, dot(haloBase, vec3(0.2126, 0.7152, 0.0722))), 1.5);
     flare += haloBase * haloB * 0.24;
 
-    vec2 comaAxis = normalize(astDir + vec2(0.28, -0.46));
-    const int COMA_STEPS = 3;
-    int comaSteps = uFastOptics > 0.5 ? 2 : COMA_STEPS;
-    float comaGain = float(COMA_STEPS) / float(comaSteps);
-    for (int j = 0; j < COMA_STEPS; j++) {
-      if (j >= comaSteps) break;
-      float ct = (float(j) + 0.4 + jitter * 0.6) / float(comaSteps);
-      vec3 comaCol = texture2D(tColorOD, clamp(baseUv + comaAxis * (0.004 + ct * 0.020) * invAspect, vec2(0.001), vec2(0.999))).rgb;
-      float comaB = pow(smoothstep(hoaLo, hoaHi, dot(comaCol, vec3(0.2126, 0.7152, 0.0722))), 1.5);
-      flare += comaCol * comaB * exp(-ct * 2.0) * 0.065 * comaGain;
+    if (uEyeAphakia > 0.5) {
+      vec2 comaAxis = normalize(astDir + vec2(0.28, -0.46));
+      const int COMA_STEPS = 3;
+      int comaSteps = uFastOptics > 0.5 ? 2 : COMA_STEPS;
+      float comaGain = float(COMA_STEPS) / float(comaSteps);
+      for (int j = 0; j < COMA_STEPS; j++) {
+        if (j >= comaSteps) break;
+        float ct = (float(j) + 0.4 + jitter * 0.6) / float(comaSteps);
+        vec3 comaCol = texture2D(tColorOD, clamp(baseUv + comaAxis * (0.004 + ct * 0.018) * invAspect, vec2(0.001), vec2(0.999))).rgb;
+        float comaB = pow(smoothstep(hoaLo, hoaHi, dot(comaCol, vec3(0.2126, 0.7152, 0.0722))), 1.5);
+        flare += comaCol * comaB * exp(-ct * 2.2) * 0.035 * comaGain;
+      }
     }
 
     col += flare * hoaStrength;
@@ -566,6 +568,60 @@ vec3 applyNeuralContrast(vec3 linCol, vec3 areaMean, vec2 baseUv, float neuralDr
   float safeScale = min(1.0, max(linLuma * maxLift, 0.015) / max(meanLuma, 1e-4));
   vec3 outSq = mix(sqrt(max(linCol, vec3(0.0))), sqrt(max(areaMean * safeScale, vec3(0.0))), mixAmt);
   return outSq * outSq;
+}
+
+vec3 sampleSdrBlur(vec2 uv) {
+  vec3 c = texture2D(tBlurOD, clamp(uv, vec2(0.003), vec2(0.997))).rgb;
+  float l = max(0.0, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+  return l > 1.0 ? (c / l) : c;
+}
+
+// Depth-coupled low-vision perceptual horizon ("the visual world ends sooner"):
+// widens smooth overlapping SDR-clamped tBlurOD spatial pooling beyond 5.5 m (independent of focus/DoF)
+// without fake white fog, HDR sun halo boxes, indoor halos, or hard far-clip (night-safe; zero effect near or >= 0.50 acuity)
+vec3 applyLowVisionHorizon(vec3 linCol, vec2 baseUv, float depthM, float horizonDrive) {
+  if (horizonDrive <= 0.005 || depthM <= 5.5) return linCol;
+  float distHorizon = smoothstep(5.5, 22.0, depthM) * horizonDrive;
+  if (distHorizon <= 0.005) return linCol;
+  vec2 invAspect = vec2(1.0 / uAspect, 1.0) / max(uFovScale, 0.5);
+  vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+  float spread = mix(0.011, 0.025, distHorizon);
+  vec3 wideMean = sampleSdrBlur(baseUv) * 0.18;
+  if (uFastOptics > 0.5) {
+    float sFast = spread * 0.48;
+    wideMean += (
+      sampleSdrBlur(baseUv + vec2( sFast,  sFast) * invAspect) +
+      sampleSdrBlur(baseUv + vec2(-sFast,  sFast) * invAspect) +
+      sampleSdrBlur(baseUv + vec2( sFast, -sFast) * invAspect) +
+      sampleSdrBlur(baseUv + vec2(-sFast, -sFast) * invAspect)
+    ) * 0.205;
+  } else {
+    float sIn = spread * 0.50;
+    float sDiag = spread * 0.7071068;
+    wideMean += (
+      sampleSdrBlur(baseUv + vec2( sIn,  0.0) * invAspect) +
+      sampleSdrBlur(baseUv + vec2(-sIn,  0.0) * invAspect) +
+      sampleSdrBlur(baseUv + vec2( 0.0,  sIn) * invAspect) +
+      sampleSdrBlur(baseUv + vec2( 0.0, -sIn) * invAspect)
+    ) * 0.125;
+    wideMean += (
+      sampleSdrBlur(baseUv + vec2( sDiag,  sDiag) * invAspect) +
+      sampleSdrBlur(baseUv + vec2(-sDiag,  sDiag) * invAspect) +
+      sampleSdrBlur(baseUv + vec2( sDiag, -sDiag) * invAspect) +
+      sampleSdrBlur(baseUv + vec2(-sDiag, -sDiag) * invAspect)
+    ) * 0.08;
+  }
+  float linLuma = max(0.0, dot(linCol, lumaW));
+  float wideLuma = max(0.0, dot(wideMean, lumaW));
+  // Monotonic daylight blend (sampleSdrBlur already caps HDR sun taps <= 1.0 -> zero dark outline rings or sun boxes); night stays dark
+  float dayPool = smoothstep(0.08, 0.45, uAmbientLight);
+  float nightMaxLift = mix(1.08, 1.8, smoothstep(0.10, 0.40, linLuma));
+  float nightSafeScale = min(1.0, max(linLuma * nightMaxLift, 0.012) / max(wideLuma, 1e-4));
+  float safeScale = mix(nightSafeScale, 1.0, dayPool);
+  vec3 outSq = mix(sqrt(max(linCol, vec3(0.0))), sqrt(max(wideMean * safeScale, vec3(0.0))), distHorizon * 0.88);
+  vec3 outCol = outSq * outSq;
+  float outLuma = max(0.0, dot(outCol, lumaW));
+  return mix(outCol, vec3(outLuma), distHorizon * 0.36);
 }
 
 vec3 applyLinearPathologies(vec3 linCol, vec2 uv, vec2 p, vec2 pFovea, bool useNonDom, float sunFilter, vec3 specMult, vec3 specAdd, inout float retinalVis) {
@@ -1151,11 +1207,13 @@ void main() {
     float refBlur = clamp(refDefocusD * 0.0022 * pupilScale, 0.0, 0.038);
     float veil = eyeIsAphakic * smoothstep(0.45, 0.96, uEyelidLight) * (0.032 + decomp * 0.035);
 
-    // Conoid of Sturm meridian flip: blur stretches along principal axis far of midpoint, turns circular at circle of least confusion, flips 90 deg near
-    vec2 userAstDir = vec2(cos(netAstigAxisRad), sin(netAstigAxisRad));
+    // Conoid of Sturm minus-cylinder meridian flip in first-person TABO coordinates (patient view mirrors examiner X: pi - axis):
+    // far of midpoint stretches along steeper power meridian (perp to TABO axis), turns circular at CoLC, flips to TABO axis near
+    vec2 userAstDir = vec2(-cos(netAstigAxisRad), sin(netAstigAxisRad));
     float sturmCenter = minFocusD + effAccAmp * 0.5 + residualAstigD * 0.25;
     float sturmDelta = clamp((objVergence - sturmCenter) / max(0.35, residualAstigD * 0.4), -1.0, 1.0);
-    vec2 conoidDir = sturmDelta > 0.0 ? vec2(-userAstDir.y, userAstDir.x) : userAstDir;
+    vec2 conoidDir = sturmDelta < 0.0 ? vec2(-userAstDir.y, userAstDir.x) : userAstDir;
+    if (conoidDir.y < 0.0) conoidDir = -conoidDir;
     float conoidAniso = abs(sturmDelta);
 
     // Intrinsic acuity blur (VOD vs VOS) + foveal hypoplasia / macular AMD / cataract / refractive / Conoid / progressive swim / scotopic rod blur
@@ -1189,7 +1247,10 @@ void main() {
 
     float aphakicAstScale = clamp(uAstigmatismD / 2.0, 0.0, 2.5);
     float aphakicAxRad = mix(uAstigmatismAxisRad, 0.0, inNonDomOnly);
-    vec2 aphakicAstDir = vec2(cos(aphakicAxRad), sin(aphakicAxRad));
+    // Match first-person TABO minus-cylinder power meridian (123 deg TABO -> 147 deg screen \ at distance; 180 deg OS -> vertical |)
+    vec2 aphakicAxisDir = vec2(-cos(aphakicAxRad), sin(aphakicAxRad));
+    vec2 aphakicAstDir = (objVergence - (targetVergence + 0.5)) < 0.0 ? vec2(-aphakicAxisDir.y, aphakicAxisDir.x) : aphakicAxisDir;
+    if (aphakicAstDir.y < 0.0) aphakicAstDir = -aphakicAstDir;
     vec2 astDirOD = eyeIsAphakic > 0.5 ? aphakicAstDir : conoidDir;
     float astBlurOD = eyeIsAphakic > 0.5
       ? (mix(0.011, 0.0010 + inNonDomOnly * 0.0010 + periphFactor * 0.0032, inLens) + decomp * 0.0014) * aphakicAstScale * (1.0 - 0.40 * sq)
@@ -1198,7 +1259,7 @@ void main() {
     float iolHaloOD = uIolHalo * (0.18 + 0.82 * smoothstep(0.08, 0.88, dimness));
     float hoaOD = (eyeIsAphakic > 0.5
       ? mix(0.55, 0.34 + decomp * 0.24, inLens) * (0.25 + 0.75 * aphakicAstScale)
-      : clamp(residualAstigD * 0.24 * smoothstep(0.05, 0.55, conoidAniso) + iolHaloOD * 0.16, 0.0, 0.85)) * pupilHoaBoost;
+      : clamp(residualAstigD * 0.24 * smoothstep(0.05, 0.55, conoidAniso), 0.0, 0.85)) * pupilHoaBoost;
     float chromaOD = isAphakic * inLens * clamp(rLens * rLens * 0.0072 * absPowerRatio, 0.0, 0.009);
 
     float sunFilter = inLens * isSunglasses;
@@ -1290,6 +1351,8 @@ void main() {
       uvOD, depthOD, depthCocShare, isoBlurOD, slitAspect, neuralDriveOD * inCorrection, astBlurOD, astDirOD, hoaOD, iolHaloOD, uMlnVelUV, chromaOD, radialDir, veil, noiseAngle
     );
     linOD = applyNeuralContrast(linOD, areaOdLin, uvOD, neuralContrastOD);
+    // Keep perceptual horizon strictly decoupled from optical DoF (depthCocShare) so distant world never snaps sharp when focusing near
+    linOD = applyLowVisionHorizon(linOD, uvOD, depthOD, neuralDriveOD * neuralDriveOD * inCorrection);
     // Faint vertical eyelash diffraction rays on HDR highlights under heavy squint (pinhole dimming applied post-rivalry so odStim stays exact)
     if (sq > 0.25) {
       vec3 lashUp = texture2D(tBlurOD, clamp(uvOD + vec2(0.0, 0.018), vec2(0.003), vec2(0.997))).rgb;
@@ -1361,14 +1424,21 @@ void main() {
       float isoBlurOS = mix(aphakicBlur, nonDomBlur + clamp(cocOS * 0.0072 * absPowerRatio, 0.0, 0.028), inCorrection);
       // In binocular view, fake non-dominant ghost must never render sharper than dominant eye's own optical blur
       isoBlurOS = max(isoBlurOS, (isoBlurOD + astBlurOD * 0.55) * (1.0 - domBlocked));
-      vec2 astDirOS = (eyeIsAphakic > 0.5 || uOsResidualCylD > 0.05) ? vec2(1.0, 0.0) : conoidDir;
-      float hoaOS = max(hoaOD, clamp(uOsResidualCylD * 0.24, 0.0, 0.85) * pupilHoaBoost) * mix(0.98, 0.80, focusClamped);
+      float osSturmCenter = osMinFocusD + osEffAccAmp * 0.5 + uOsResidualCylD * 0.25;
+      float osSturmDelta = clamp((osVerg - osSturmCenter) / max(0.35, uOsResidualCylD * 0.4), -1.0, 1.0);
+      float osConoidAniso = abs(osSturmDelta);
+      vec2 astDirOS = eyeIsAphakic > 0.5
+        ? ((osVerg - (targetVergence + 0.5)) < 0.0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0))
+        : (uOsResidualCylD > 0.05 ? (osSturmDelta < 0.0 ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) : conoidDir);
+      float osOwnHoa = clamp(uOsResidualCylD * 0.24 * smoothstep(0.05, 0.55, osConoidAniso), 0.0, 0.85) * pupilHoaBoost;
+      float hoaOS = (uOsResidualCylD > 0.05 ? osOwnHoa : hoaOD) * mix(0.98, 0.80, focusClamped);
       float iolHaloOS = iolHaloOD * mix(0.90, 0.72, focusClamped);
       float retinalVisOS = 1.0;
       vec3 osAreaLin = sampleBlurEye(uvOS, uHasNonDomRT > 0.5);
       vec3 linOS = sampleOS(uvOS, isoBlurOS, osNeuralDrive * inCorrection, uMlnVelUV, astDirOS, hoaOS, iolHaloOS, veil, noiseAngle + 1.57);
       // Skip applyNeuralContrast when uHasNonDomRT=1 because tColorNonDom is unblurred quarter-res (not Gaussian tBlurOD)
       linOS = applyNeuralContrast(linOS, osAreaLin, uvOS, osNeuralDrive * inCorrection * (1.0 - uHasNonDomRT));
+      linOS = applyLowVisionHorizon(linOS, uvOS, depthOS, osNeuralDrive * osNeuralDrive * inCorrection * (1.0 - uHasNonDomRT));
       linOS = applyLinearPathologies(linOS, uvOS, p, pFovea, uHasNonDomRT > 0.5, sunFilter, specMult, specAdd, retinalVisOS);
       linOS *= (1.0 - mesopicPath * 0.48);
       if (uDazzle > 0.005) {

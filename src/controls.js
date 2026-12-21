@@ -6,6 +6,7 @@ import {
   computeMaxYaw,
   cycleTimeOfDay,
   filterPointerLockDelta,
+  getSceneById,
   hasSuppressionMechanics,
   toggleCompareNormal,
   toggleGlasses,
@@ -276,8 +277,8 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
     return false;
   }
 
-  function toggleGrab(cameraOverride = null) {
-    return tryTogglePickup(cameraOverride || latestCamera, true);
+  function toggleGrab(cameraOverride = null, fromTouch = false) {
+    return tryTogglePickup(cameraOverride || latestCamera, fromTouch);
   }
 
   function triggerPrimaryAction(cameraOverride = null) {
@@ -769,6 +770,7 @@ export function createControls(domElement, state, sceneApi, callbacks = {}) {
 
     if (!e.repeat && e.code === 'KeyT') {
       if (state.settingsOpen) e.preventDefault();
+      if (getSceneById(state.sceneId)?.fixedTimeOfDay) return;
       state.timeOfDay = cycleTimeOfDay(state.timeOfDay);
       return;
     }

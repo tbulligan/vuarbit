@@ -67,6 +67,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
   let lastDiegeticCueKey = null;
   let lastTouchMode = null;
   let lastMobileBarSig = null;
+  let lastVrSig = null;
   let lastHudSig = null;
   let isTouch = Boolean(initialState?.isTouchDevice);
 
@@ -394,7 +395,18 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     }
     const canvas = document.getElementById('sim-canvas');
     if (canvas && canvas.requestPointerLock) {
-      Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      try {
+        const res = canvas.requestPointerLock({ unadjustedMovement: true });
+        if (res && typeof res.catch === 'function') {
+          res.catch((err) => {
+            if (err?.name === 'NotSupportedError') {
+              Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+            }
+          });
+        }
+      } catch {
+        Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      }
     }
   };
   overlay.addEventListener('click', onOverlayClick);
@@ -527,7 +539,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
         focusingNow !== prevFocusing
       ) {
         showToast(t(lang, focusingNow ? 'toast.focusOn' : 'toast.focusOff'));
-      } else if (todNow !== prevTimeOfDay) {
+      } else if (todNow !== prevTimeOfDay && !sc?.fixedTimeOfDay) {
         showToast(t(lang, `opt.tod.${todNow}`));
       } else if (lightsNow !== prevLightsOn && sceneId !== 'car_passenger') {
         const key =
@@ -564,16 +576,18 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     mobileBar.classList.toggle('is-hidden', !isTouch || !entered);
     fullscreenBtn.classList.toggle('is-hidden', !canFullscreen || !entered || Boolean(state.settingsOpen));
     const showVrBtn = Boolean(state.xrSupported) && !state.sceneLoading && !state.initError && !state.settingsOpen;
-    vrBtn.classList.toggle('is-hidden', !showVrBtn);
     const vrActive = Boolean(state.xrPresenting);
-    const vrLabel = t(lang, vrActive ? 'hud.vr.exit' : 'hud.vr.enter');
-    if (vrBtn.textContent !== vrLabel) {
+    const vrSig = `${lang}|${showVrBtn}|${vrActive}`;
+    if (vrSig !== lastVrSig) {
+      lastVrSig = vrSig;
+      vrBtn.classList.toggle('is-hidden', !showVrBtn);
+      const vrLabel = t(lang, vrActive ? 'hud.vr.exit' : 'hud.vr.enter');
       vrBtn.textContent = vrLabel;
       vrBtn.setAttribute('aria-label', vrLabel);
       vrBtn.title = vrLabel;
+      vrBtn.classList.toggle('is-active', vrActive);
+      vrBtn.setAttribute('aria-pressed', vrActive ? 'true' : 'false');
     }
-    vrBtn.classList.toggle('is-active', vrActive);
-    vrBtn.setAttribute('aria-pressed', vrActive ? 'true' : 'false');
     const showReticle = !isTouch && Boolean(state.pointerLocked) && !Boolean(state.settingsOpen) && !resting;
     const aimingGrab = !resting && !state.holding && Boolean(state.aimingPickable);
     const flipSide = !resting ? state.reticleFlipSide || null : null;
@@ -646,7 +660,12 @@ export function createHud(rootElement, initialState, callbacks = {}) {
           : sc?.seatedOnly
             ? 'hud.help.moveSeated'
             : 'hud.help.moveFull';
-      const envKey = sceneId === 'car_passenger' ? 'hud.help.envNoLights' : 'hud.help.env';
+      const envKey =
+        sceneId === 'car_passenger'
+          ? 'hud.help.envNoLights'
+          : sc?.fixedTimeOfDay
+            ? 'hud.help.envNoTime'
+            : 'hud.help.env';
       const legendSig = `${moveKey}|${envKey}`;
       if (legendSig !== lastLegendKey) {
         lastLegendKey = legendSig;
@@ -688,6 +707,7 @@ export function createHud(rootElement, initialState, callbacks = {}) {
     presetEl.textContent = personaLabel(state, lang);
     sceneEl.textContent = sceneLabel(state, lang);
     comparePill.classList.toggle('is-hidden', !compareNow);
+    headerPills.classList.toggle('is-hidden', !showMutePill && !compareNow);
     mutePill.classList.toggle('is-hidden', !showMutePill);
     if (showMutePill) {
       mutePill.textContent = mutedNow ? '🔇 M' : '🔊 M';

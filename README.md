@@ -23,7 +23,7 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 - **Ocular Conditions (7, 0–100% linear-HDR calibrated)**:
   - Glaucoma (Crabb 2013), retinal-locked Wet AMD, Cataracts, Diabetic Retinopathy, Retinitis Pigmentosa (with low-lux nyctalopia), Ocular Albinism (`3.8 Hz` nystagmus, photophobia glare, and wrap-around tinted Rx sunglasses), and Color Vision Deficiency (Machado 2009: Protan, Deutan, Tritan, Achromatopsia).
 - **Refraction & Unified Lens Engine**:
-  - `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`, `Deuteranopia`, `Achromatopsia`, and `Low Vision (20/200)` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Overcast` / `Dusk` / `Night` + `Lights ON/OFF`).
+  - `Myopia (-4 D)`, `Astigmatism`, `Presbyopia`, `Deuteranopia`, `Achromatopsia`, and `Low Vision (20/200)` presets plus customizable lens profiles (`Aphakic Bifocal`, `Pseudophakic IOL`, `Single-Vision`, `Bifocal` D-segment, `Progressive`, `Tinted Sunglasses`, `None`), frame shape/color, Jackson cross-cylinder toric blur, pupil-dilated DoF/CoC, `Hold-C` anisotropic slit squint, eye-before-head gaze with Prentice prism, and scotopic/mesopic lighting (`Sunny` / `Dusk` / `Night` + `Lights ON/OFF`, fixed clinical lane in `Exam Room`).
 - **Audio, Mobile, WebXR & Localization**:
   - Web Audio API dual-tone tinnitus synthesizer (`E7` / `C9`) plus procedural paper-flip and CRT-switch foley, touch-device Mobile Observer Mode (touch-drag look + compact action bar), **WebXR (`immersive-vr`) dual-eye stereo VR** (independent OD/OS optics, physical non-dominant strabismus + Focus suppression, conjugate nystagmus, Quest Touch controllers), and live `EN` / `IT` / `NL` UI localization.
 
@@ -44,8 +44,8 @@ Vuarbit began as a clinical reconstruction of my own vision—from childhood bil
 | `Z` | Toggle glasses ON / OFF (or cycle `Grant` Distance / Computer / Reading / Off) |
 | `N` | Cycle to next 3D scene |
 | `I` / `O` | Cycle previous / next clinical preset |
-| `L` | Toggle ceiling lights, shopfront/shelter lights, or desk lamp ON / OFF |
-| `T` | Cycle Time of Day (Sunny / Overcast / Dusk / Night) |
+| `L` | Toggle ceiling lights, shop lights, or desk lamp ON / OFF |
+| `T` | Cycle Time of Day (`Sunny` / `Dusk` / `Night`; fixed in `Exam Room`) |
 | `P` | Open / close Visual Settings, Presets & Scenes drawer |
 | `R` | Close / rest eyes (opaque eyelids; recovers fatigue) |
 | `V` | Toggle Normal Vision comparison mode (and reset fatigue) |

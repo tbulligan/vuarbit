@@ -47,6 +47,7 @@ export const SCENES = Object.freeze([
     description: '4.0 m 1990s clinical exam lane with backlit ETDRS acuity chart, Pelli-Robson contrast, Amsler grid, Ishihara plates, near Jaeger card, and HDR glare lamp.',
     defaultMode: 'seated',
     seatedOnly: false,
+    fixedTimeOfDay: true,
   }),
 ]);
 
@@ -85,23 +86,6 @@ export const TIME_OF_DAY_PRESETS = Object.freeze({
     winInt: 3.6,
     outdoorLux: 1.0,
   }),
-  overcast: Object.freeze({
-    id: 'overcast',
-    label: 'Overcast',
-    skyBg: '#8e9aa6',
-    skyTop: '#7f8c99',
-    skyPlane: '#b8c5d1',
-    skyGain: 1.35,
-    hemiSky: '#bcc9d6',
-    hemiGround: '#7a756c',
-    hemiInt: 0.44,
-    sunColor: '#d8e4f0',
-    sunInt: 0.30,
-    sunPos: Object.freeze([-6.5, 5.2, -0.5]),
-    winColor: '#c6d4e2',
-    winInt: 2.5,
-    outdoorLux: 0.45,
-  }),
   dusk: Object.freeze({
     id: 'dusk',
     label: 'Dusk',
@@ -138,7 +122,7 @@ export const TIME_OF_DAY_PRESETS = Object.freeze({
   }),
 });
 
-const TIME_OF_DAY_ORDER = Object.freeze(['sunny', 'overcast', 'dusk', 'night']);
+const TIME_OF_DAY_ORDER = Object.freeze(['sunny', 'dusk', 'night']);
 
 export function cycleTimeOfDay(current) {
   const idx = TIME_OF_DAY_ORDER.indexOf(current);
@@ -146,6 +130,10 @@ export function cycleTimeOfDay(current) {
 }
 
 export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') {
+  if (getSceneById(sceneId)?.fixedTimeOfDay) {
+    // Standardized clinical lane with closed venetian blinds: governed by room lights (L), independent of outdoor time of day
+    return lightsOn ? 0.78 : 0.08;
+  }
   const preset = TIME_OF_DAY_PRESETS[timeOfDay] || TIME_OF_DAY_PRESETS.sunny;
   if (sceneId === 'car_passenger') {
     return clamp(preset.outdoorLux, 0.03, 1.0);
@@ -169,7 +157,6 @@ export function computeAmbientLight(timeOfDay, lightsOn, sceneId = 'classroom') 
  */
 const WINDOW_OUTDOOR_LUX = Object.freeze({
   sunny: 1.0,
-  overcast: 0.62,
   dusk: 0.22,
   night: 0.04,
 });
@@ -776,7 +763,12 @@ export function encodeCustomProfileParams(settings, opts = {}) {
   if (typeof opts.sceneId === 'string' && getSceneById(opts.sceneId) && opts.sceneId !== 'classroom') {
     params.set('scene', opts.sceneId);
   }
-  if (typeof opts.timeOfDay === 'string' && Object.hasOwn(TIME_OF_DAY_PRESETS, opts.timeOfDay) && opts.timeOfDay !== 'sunny') {
+  if (
+    !getSceneById(opts.sceneId)?.fixedTimeOfDay &&
+    typeof opts.timeOfDay === 'string' &&
+    Object.hasOwn(TIME_OF_DAY_PRESETS, opts.timeOfDay) &&
+    opts.timeOfDay !== 'sunny'
+  ) {
     params.set('tod', opts.timeOfDay);
   }
   if (opts.lightsOn === false) {
@@ -1006,6 +998,7 @@ export function updateVisualSetting(state, key, value) {
     if ((validated === 'bifocal' || validated === 'progressive') && (state.settings.nearAddD || 0) < 0.5) {
       state.settings.nearAddD = 2.5;
     } else if (validated === 'pseudophakic_iol') {
+      state.settings.aphakia = 0;
       if ((state.settings.lensPowerD || 0) > 6) {
         state.settings.lensPowerD = -1.0;
         if ((state.settings.myopiaD || 0) < 0.05) state.settings.myopiaD = 1.0;

@@ -1,12 +1,6 @@
-import { makeCanvasTexture } from './scene_utils.js';
+import { createPrng, makeCanvasTexture } from './scene_utils.js';
 
-function makePrng(seedInit) {
-  let s = seedInit >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
+const makePrng = createPrng;
 
 function drawBallpointText(ctx, text, cx, cy, seedInit = 1994) {
   const rand = makePrng(seedInit);

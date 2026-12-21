@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeAmbientLight } from '../personas.js';
+import { computeAmbientLight, computeWindowAmbientLight } from '../personas.js';
 import { paintMountainHorizonCanvas } from './car_assets.js';
 import {
   createPalazzoUpperEmissiveTexture,
@@ -10,7 +10,6 @@ import {
   COMPUTER_FAR_CLIP,
   CRT_EYE_DISTANCE_M,
   computeComputerLighting,
-  computeWindowAmbientLight,
   createCrtScreenController,
   getCrtClickDirection,
 } from './computer_crt.js';
@@ -42,6 +41,8 @@ import {
   createRoomEnv,
   createStarField,
   disposeScene,
+  isWorldVisible,
+  paintSkyDomeCanvas,
 } from './scene_utils.js';
 
 // shortcut: procedural 1994 CRT/486 hardware & 2nd-floor San Daniele del Friuli center vista (no external glTF models)
@@ -73,18 +74,6 @@ function createGableTriangleGeometry(depth, roofH) {
   geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
   geo.computeVertexNormals();
   return geo;
-}
-
-function paintSkyDomeCanvas(ctx, w, h, lighting) {
-  // Full spherical sky dome (v=1 zenith at y=0, horizon at y=h*0.5, ground haze below)
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, lighting.skyTop);
-  grad.addColorStop(0.34, lighting.skyMid);
-  grad.addColorStop(0.51, lighting.skyHorizon);
-  grad.addColorStop(0.62, lighting.fogColor);
-  grad.addColorStop(1.0, lighting.fogColor);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
 }
 
 function buildHistoricPalazzo({ width, height, depth, wallMat, gableMat, roofMat, chimneyMat }) {
@@ -1156,7 +1145,7 @@ export function createComputerScene(renderer) {
     exteriorGroup.add(pal);
   }
 
-  // Two distant gliding swallows soaring over terracotta roofs & bell tower (daylight/overcast/dusk)
+  // Two distant gliding swallows soaring over terracotta roofs & bell tower (daylight/dusk)
   const birdMat = new THREE.MeshBasicMaterial({ color: '#1b1f26', side: THREE.DoubleSide });
   const wingGeo = new THREE.PlaneGeometry(0.42, 0.11);
   const birds = [];
@@ -1226,7 +1215,7 @@ export function createComputerScene(renderer) {
 
   // Full closed HDR Sky Sphere + crisp pinpoint night starfield oriented out the LEFT (-X) window
   const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 256;
+  skyCanvas.width = 4;
   skyCanvas.height = 256;
   const skyCtx = skyCanvas.getContext('2d');
   const skyTex = new THREE.CanvasTexture(skyCanvas);
@@ -1297,9 +1286,11 @@ export function createComputerScene(renderer) {
   sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight, sunLight.target);
 
-  const windowLight = new THREE.DirectionalLight('#d4e8ff', 2.2);
-  windowLight.position.set(-5.2, 2.2, -0.35);
-  windowLight.target.position.set(0.4, 0.9, -0.15);
+  // Window sky-bounce SpotLight anchored at left-wall aperture so daylight/dusk fill radiates physically from glass
+  const windowLight = new THREE.SpotLight('#d4e8ff', 2.2 * 2.6, 6.8, Math.PI * 0.44, 0.85, 1.2);
+  windowLight.name = 'computer_window_bounce';
+  windowLight.position.set(leftWallX + 0.04, winMidY + 0.14, winMidZ);
+  windowLight.target.position.set(0.85, 0.95, -0.15);
   scene.add(windowLight, windowLight.target);
 
   // -------------------------------------------------------------------------
@@ -1313,6 +1304,7 @@ export function createComputerScene(renderer) {
   const standPose = {
     position: new THREE.Vector3(-1.05, 1.48, 0.88),
     yaw: 0.45,
+    xrYaw: 0.0,
     pitch: -0.04,
   };
   const deskPos = new THREE.Vector3(0.0, deskTopY, deskCenterZ);
@@ -1352,21 +1344,46 @@ export function createComputerScene(renderer) {
     rayFar: 85.0,
   });
 
-  function raycastCrtScreen(raycaster) {
+  const crtHits = [];
+  const crtBlockerHits = [];
+
+  function raycastCrtScreen(raycaster, requireMargin = false) {
     if (!raycaster) return null;
     const prevFar = raycaster.far;
     raycaster.far = 2.2;
-    const hits = raycaster.intersectObject(crtScreenMesh, false);
+    crtHits.length = 0;
+    raycaster.intersectObject(crtScreenMesh, false, crtHits);
+    if (crtHits.length === 0) {
+      raycaster.far = prevFar;
+      return null;
+    }
+    const hit = crtHits[0];
+    // Skip full-scene occlusion raycast while hovering center 48% of CRT where no flip cue is shown
+    if (requireMargin && (!hit.uv || (hit.uv.x > 0.26 && hit.uv.x < 0.74))) {
+      raycaster.far = prevFar;
+      return null;
+    }
+    // Block clicks/cues through intervening opaque desk props (e.g. 486 PC tower or desk lamp shade)
+    const blockFar = hit.distance - 0.015;
+    if (blockFar > raycaster.near) {
+      raycaster.far = blockFar;
+      crtBlockerHits.length = 0;
+      raycaster.intersectObjects(focusTargets, true, crtBlockerHits);
+      for (let i = 0; i < crtBlockerHits.length; i += 1) {
+        if (crtBlockerHits[i].object !== crtScreenMesh && isWorldVisible(crtBlockerHits[i].object)) {
+          raycaster.far = prevFar;
+          return null;
+        }
+      }
+    }
     raycaster.far = prevFar;
-    return hits.length > 0 ? hits[0] : null;
+    return hit;
   }
 
   function getWorldClickCue(raycaster, state) {
     if (state?.holding || state?.settingsOpen || state?.eyesClosed) return null;
-    const hit = raycastCrtScreen(raycaster);
+    const hit = raycastCrtScreen(raycaster, true);
     if (!hit?.uv) return null;
-    // Keep central viewing zone unobstructed; show subtle [LMB] cue near left/right margins (click still works across full half)
-    if (hit.uv.x > 0.26 && hit.uv.x < 0.74) return null;
     return getCrtClickDirection(hit.uv.x);
   }
 
@@ -1382,6 +1399,7 @@ export function createComputerScene(renderer) {
 
   let lastTod = null;
   let lastLightsOn = null;
+  let lastLedStandby = null;
   let activeLighting = computeComputerLighting('sunny', true);
   let hddPhase = 0;
   let ledTime = 0;
@@ -1395,6 +1413,8 @@ export function createComputerScene(renderer) {
   const hazeFogColor = new THREE.Color();
 
   function applyLighting(tod, lightsOn) {
+    lastTod = tod;
+    lastLightsOn = lightsOn;
     activeLighting = computeComputerLighting(tod, lightsOn);
     paintSkyDomeCanvas(skyCtx, skyCanvas.width, skyCanvas.height, activeLighting);
     skyTex.needsUpdate = true;
@@ -1437,31 +1457,21 @@ export function createComputerScene(renderer) {
     }
 
     windowLight.color.set(activeLighting.winColor);
-    windowLight.intensity = activeLighting.winInt;
+    windowLight.intensity = activeLighting.winInt * 2.6;
 
     deskLampLight.intensity = activeLighting.lampInt * 0.42;
+    deskLampLight.shadow.autoUpdate = activeLighting.lampOn;
+    if (activeLighting.lampOn) deskLampLight.shadow.needsUpdate = true;
     deskLampBounce.intensity = activeLighting.lampOn ? (activeLighting.tod === 'night' ? 0.56 : 0.34) : 0.0;
     lampBulbMat.emissiveIntensity = activeLighting.lampEmissive * 0.72;
     lampInnerMat.emissiveIntensity = activeLighting.lampOn ? 1.4 : 0.0;
 
     const isNight = activeLighting.tod === 'night';
     winGlassMat.color.set(
-      activeLighting.tod === 'sunny'
-        ? '#dce8f6'
-        : activeLighting.tod === 'overcast'
-          ? '#bcc8d4'
-          : activeLighting.tod === 'dusk'
-            ? '#7a8aa0'
-            : '#1b2840'
+      activeLighting.tod === 'sunny' ? '#dce8f6' : activeLighting.tod === 'dusk' ? '#7a8aa0' : '#1b2840'
     );
     winGlassMat.opacity =
-      activeLighting.tod === 'sunny'
-        ? 0.035
-        : activeLighting.tod === 'overcast'
-          ? 0.025
-          : activeLighting.tod === 'dusk'
-            ? 0.014
-            : 0.006;
+      activeLighting.tod === 'sunny' ? 0.035 : activeLighting.tod === 'dusk' ? 0.014 : 0.006;
     starField.visible = isNight;
     nightSkyglow.intensity = isNight ? 11.5 : 0.0;
     nightStreetLamp.intensity = activeLighting.streetlightsOn ? (isNight ? 18.0 : 8.0) : 0.0;
@@ -1474,7 +1484,8 @@ export function createComputerScene(renderer) {
     }
 
     if (scene.environment) {
-      scene.environmentIntensity = activeLighting.tod === 'night' ? 0.012 : 0.26;
+      scene.environmentIntensity =
+        activeLighting.tod === 'night' ? 0.012 : activeLighting.tod === 'dusk' ? 0.042 : 0.24;
     }
   }
 
@@ -1514,14 +1525,16 @@ export function createComputerScene(renderer) {
       }
     }
     mood2Manual.update(step, state.language || 'en');
-    if (mode === 'standby') {
+    const isStandby = mode === 'standby';
+    if (isStandby !== lastLedStandby) {
+      lastLedStandby = isStandby;
+      crtLedMat.color.set(isStandby ? '#ffaa28' : '#4cff6a');
+      crtLedMat.emissive.set(isStandby ? '#ff9918' : '#3eff5e');
+    }
+    if (isStandby) {
       const blink = Math.sin(ledTime * 4.0) > 0;
-      crtLedMat.color.set('#ffaa28');
-      crtLedMat.emissive.set('#ff9918');
       crtLedMat.emissiveIntensity = blink ? 2.6 : 0.15;
     } else {
-      crtLedMat.color.set('#4cff6a');
-      crtLedMat.emissive.set('#3eff5e');
       crtLedMat.emissiveIntensity = 2.8;
     }
 

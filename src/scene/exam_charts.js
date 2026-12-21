@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { makeCanvasTexture } from './scene_utils.js';
 import {
   AMSLER_SPEC,

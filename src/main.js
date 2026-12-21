@@ -234,7 +234,7 @@ async function init() {
       toggleGlasses(state);
     },
     onGrabToggle() {
-      controls?.toggleGrab();
+      controls?.toggleGrab(null, true);
     },
     onMuteToggle() {
       state.muted = !state.muted;
@@ -527,7 +527,7 @@ async function init() {
       state.muted = !state.muted;
     },
     onTimeOfDayChange(todId) {
-      if (!TIME_OF_DAY_PRESETS[todId]) return;
+      if (getSceneById(state.sceneId)?.fixedTimeOfDay || !TIME_OF_DAY_PRESETS[todId]) return;
       state.timeOfDay = todId;
     },
     onLightsToggle() {

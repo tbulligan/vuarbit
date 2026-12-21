@@ -3,6 +3,7 @@ import {
   applyStickDeadzone,
   clamp,
   cycleTimeOfDay,
+  getSceneById,
   hasSuppressionMechanics,
   stepSnapTurn,
   toggleCompareNormal,
@@ -57,7 +58,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
   let standBaseGroundY = activeSceneApi.getGroundY ? activeSceneApi.getGroundY(standPos.x, standPos.z) : 0;
   let smoothedGroundY = standBaseGroundY;
   let seatPos = activeSceneApi.seatPose.position;
-  let rigYaw = activeSceneApi.seatPose?.yaw || 0;
+  let rigYaw = activeSceneApi.seatPose?.xrYaw ?? activeSceneApi.seatPose?.yaw ?? 0;
   let seatPanX = 0;
   let seatPanZ = 0;
 
@@ -118,7 +119,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     smoothedGroundY = standBaseGroundY;
     seatPos = activeSceneApi.seatPose.position;
     const pose = state.mode === 'seated' ? activeSceneApi.seatPose : activeSceneApi.standPose;
-    rigYaw = pose?.yaw || 0;
+    rigYaw = pose?.xrYaw ?? pose?.yaw ?? 0;
     hasPrevHmd = false;
     needsHmdZero = true;
     hmdZeroOffset.set(0, 0, 0);
@@ -298,7 +299,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     if (bBtn && !prevBtns.b) {
       toggleCompareNormal(state);
     }
-    if (xBtn && !prevBtns.x) {
+    if (xBtn && !prevBtns.x && !getSceneById(state.sceneId)?.fixedTimeOfDay) {
       state.timeOfDay = cycleTimeOfDay(state.timeOfDay);
     }
     if (yBtn && !prevBtns.y) {
@@ -312,7 +313,7 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     if (lGrip && !prevBtns.lGrip && !state.eyesClosed) {
       state.focusing = !state.focusing;
     }
-    if (lStickBtn && !prevBtns.lStick) {
+    if (lStickBtn && !prevBtns.lStick && state.sceneId !== 'car_passenger') {
       state.lightsOn = state.lightsOn === false;
     }
     if (rStickBtn && !prevBtns.rStick && activeSceneApi.canStand !== false) {
@@ -444,6 +445,13 @@ export function createXrManager(renderer, state, sceneApi, controls, callbacks =
     // 2. Apply any controller movement/snap-turn immediately to rig + stereo cameras for zero-lag rendering
     updateRigTransform(step);
     renderer.xr.updateCamera(rigCamera);
+    if (needsHmdZero) {
+      rigCamera.matrix.decompose(hmdLocalPos, hmdLocalQuat, hmdLocalScale);
+      hmdZeroOffset.copy(hmdLocalPos);
+      needsHmdZero = false;
+      updateRigTransform(step);
+      renderer.xr.updateCamera(rigCamera);
+    }
     xrCam.matrixWorld.decompose(headCamera.position, headCamera.quaternion, headCamera.scale);
     headCamera.updateMatrixWorld(true);
 

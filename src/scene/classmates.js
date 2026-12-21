@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeCanvasTexture as defaultMakeCanvasTexture } from './scene_utils.js';
 
 export function createPersonAssets() {
-  return {
+  const assets = {
     geos: {
       torso: new THREE.BoxGeometry(0.32, 0.44, 0.18),
       shoulderCap: new THREE.BoxGeometry(0.35, 0.11, 0.19),
@@ -38,6 +38,15 @@ export function createPersonAssets() {
     shoeMat: new THREE.MeshStandardMaterial({ color: '#332e2b', roughness: 0.82 }),
     bandMat: new THREE.MeshStandardMaterial({ color: '#c44646', roughness: 0.65 }),
   };
+  assets.dispose = () => {
+    for (const geo of Object.values(assets.geos)) geo.dispose();
+    assets.scleraMat.dispose();
+    assets.eyeMat.dispose();
+    assets.mouthMat.dispose();
+    assets.shoeMat.dispose();
+    assets.bandMat.dispose();
+  };
+  return assets;
 }
 
 /**
@@ -460,9 +469,10 @@ export function populateClassmates({
 
         // Occasional zippered pencil case near top-left of desk half (x <= -2.30 for Vuarbit neighbor)
         if (idx % 3 === 1) {
-          const pc = new THREE.Mesh(caseGeo, caseMats[idx % caseMats.length]);
+          const caseIdx = Math.floor(idx / 3);
+          const pc = new THREE.Mesh(caseGeo, caseMats[caseIdx % caseMats.length]);
           pc.position.set(isVuarbitNeighbor ? -2.66 : itemX - 0.13, 0.747, rowZ - 0.14);
-          pc.rotation.y = 0.18 - (idx % 3) * 0.12;
+          pc.rotation.y = 0.18 - (caseIdx % 3) * 0.12;
           scene.add(pc);
         }
 
@@ -537,5 +547,5 @@ export function populateClassmates({
     }
   }
 
-  return { classmates, updateClassmates };
+  return { updateClassmates };
 }

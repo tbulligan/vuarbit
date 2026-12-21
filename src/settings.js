@@ -5,6 +5,7 @@ import {
   TIME_OF_DAY_PRESETS,
   formatSnellenAcuity,
   getPersonaById,
+  getSceneById,
   resolveIolGlassesOptics,
 } from './personas.js';
 import { CONTACT_DISPLAY, CONTACT_EMAIL, LANGUAGE_OPTIONS, normalizeLanguage, t } from './i18n.js';
@@ -567,6 +568,7 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
         if (HIGHLIGHT_ZERO_KEYS.has(cfg.key)) {
           readout.classList.toggle('is-nonzero', val > 0.005);
         }
+        lastValues.set(cfg.key, val);
         callbacks.onSettingChange?.(cfg.key, val);
       }
     });
@@ -835,6 +837,11 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
     if (refresh || sceneId !== lastSceneId) {
       lastSceneId = sceneId;
       sceneSelect.setValue(sceneId);
+      const todHidden = Boolean(getSceneById(sceneId)?.fixedTimeOfDay);
+      todRow.classList.toggle('is-hidden', todHidden);
+      if (todHidden && activePicker === todSelect) {
+        closePicker(false);
+      }
       glareRow.classList.toggle('is-hidden', sceneId !== 'exam_room');
       lightsRow.classList.toggle('is-hidden', sceneId === 'car_passenger');
       lightsLbl.textContent = t(
@@ -927,16 +934,15 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
       const domAcuity = s.dominantEye === 'OS' ? vos : vod;
       const asym = Math.abs(vod - vos) > 0.01;
       const acuitySig = `${vod.toFixed(2)}|${vos.toFixed(2)}|${s.dominantEye}`;
-      const active = document.activeElement === acuityBothCtrl.input;
       if (refresh || acuitySig !== lastAcuitySig) {
         acuityBothCtrl.readout.textContent = asym
           ? `${vod.toFixed(2)} / ${vos.toFixed(2)}`
           : acuityBothCtrl.format(domAcuity, lang);
         acuityBothCtrl.readout.classList.toggle('is-nonzero', Math.min(vod, vos) < 0.99);
-        if (!active) {
+        if (Math.abs(Number(acuityBothCtrl.input.value) - domAcuity) > 1e-6) {
           acuityBothCtrl.input.value = String(domAcuity);
-          lastAcuitySig = acuitySig;
         }
+        lastAcuitySig = acuitySig;
       }
     }
 
@@ -951,16 +957,15 @@ export function createSettingsDrawer(rootElement, initialState, callbacks = {}) 
         }
       } else {
         const numVal = Number.isFinite(rawVal) ? rawVal : ctrl.spec.default;
-        const active = document.activeElement === ctrl.input;
         if (refresh || numVal !== prevVal) {
           ctrl.readout.textContent = ctrl.format(numVal, lang);
           if (HIGHLIGHT_ZERO_KEYS.has(key)) {
             ctrl.readout.classList.toggle('is-nonzero', numVal > 0.005);
           }
-          if (!active) {
+          if (Math.abs(Number(ctrl.input.value) - numVal) > 1e-6) {
             ctrl.input.value = String(numVal);
-            lastValues.set(key, numVal);
           }
+          lastValues.set(key, numVal);
         }
       }
 

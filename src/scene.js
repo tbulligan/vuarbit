@@ -721,7 +721,7 @@ export function createClassroomScene(renderer = null) {
   const upperWallMat = new THREE.MeshStandardMaterial({ color: '#eceae4', roughness: 0.9, shadowSide: THREE.DoubleSide });
   const trimMat = new THREE.MeshStandardMaterial({ color: '#9c6e2c', roughness: 0.7 });
 
-  function addSolidWall(width, cx, cy, cz, rotY, castShadow = false) {
+  function addSolidWall(width, cx, cz, rotY, castShadow = false) {
     const low = new THREE.Mesh(new THREE.PlaneGeometry(width, 1.25), lowerWallMat);
     low.position.set(cx, 0.625, cz);
     low.rotation.y = rotY;
@@ -742,9 +742,9 @@ export function createClassroomScene(renderer = null) {
   }
 
   // Front wall (Z = -4.15) & Back wall (Z = +4.2) block oblique sunlight; Right wall (X = +3.8) receives window sun patches
-  addSolidWall(7.6, 0, 0, -4.15, 0, true);
-  addSolidWall(7.6, 0, 0, 4.2, Math.PI, true);
-  addSolidWall(8.4, 3.8, 0, 0.025, -Math.PI / 2, false);
+  addSolidWall(7.6, 0, -4.15, 0, true);
+  addSolidWall(7.6, 0, 4.2, Math.PI, true);
+  addSolidWall(8.4, 3.8, 0.025, -Math.PI / 2, false);
 
   // Left wall (X = -3.8) with 3 tall aluminum windows + HDR sky gradient & shadow-casting venetian blinds
   const leftLow = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.08), lowerWallMat);
@@ -762,7 +762,7 @@ export function createClassroomScene(renderer = null) {
   scene.add(addFocusMesh(leftTop));
 
   const pillarZ = [-3.6, -1.25, 1.25, 3.65];
-  const pillarWidths = [1.1, 0.85, 0.85, 1.1];
+  const pillarWidths = [1.1, 1.02, 1.02, 1.1];
   for (let i = 0; i < pillarZ.length; i += 1) {
     const pil = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.8, pillarWidths[i]), upperWallMat);
     pil.position.set(-3.8, 1.95, pillarZ[i]);
@@ -902,6 +902,7 @@ export function createClassroomScene(renderer = null) {
     new THREE.MeshStandardMaterial({ map: createClockTexture(), roughness: 0.5 })
   );
   clockFace.rotation.x = Math.PI / 2;
+  clockFace.rotateY(Math.PI / 2);
   clockGroup.add(addFocusMesh(clockFace));
 
   const hourHand = new THREE.Mesh(
@@ -1077,11 +1078,13 @@ export function createClassroomScene(renderer = null) {
   const seatPose = {
     position: new THREE.Vector3(-1.92, 1.06, -1.05),
     yaw: -0.44,
+    xrYaw: 0.0,
     pitch: -0.02,
   };
   const standPose = {
     position: new THREE.Vector3(-0.78, 1.40, -0.45),
     yaw: 0.14,
+    xrYaw: 0.0,
     pitch: 0.0,
   };
 
@@ -1142,21 +1145,23 @@ export function createClassroomScene(renderer = null) {
   });
 
   function updateScene(dt, state, camera) {
-    simTime += Math.min(dt || 0, 0.1);
+    if (!state?.settingsOpen) {
+      simTime += Math.min(dt || 0, 0.1);
 
-    // Animate standing teacher (facing class, gesturing toward blackboard/pupils)
-    teacher.torso.scale.y = 1 + Math.sin(simTime * 2.1) * 0.015;
-    teacher.headPivot.rotation.y = Math.sin(simTime * 0.7) * 0.24;
-    teacher.rightArm.rotation.x = 0.78 + Math.sin(simTime * 2.4) * 0.24;
-    teacher.rightArm.rotation.z = 0.22 + Math.cos(simTime * 1.6) * 0.12;
-    teacher.leftArm.rotation.x = 0.22 + Math.sin(simTime * 1.1) * 0.08;
+      // Animate standing teacher (facing class, gesturing toward blackboard/pupils)
+      teacher.torso.scale.y = 1 + Math.sin(simTime * 2.1) * 0.015;
+      teacher.headPivot.rotation.y = Math.sin(simTime * 0.7) * 0.24;
+      teacher.rightArm.rotation.x = 0.78 + Math.sin(simTime * 2.4) * 0.24;
+      teacher.rightArm.rotation.z = 0.22 + Math.cos(simTime * 1.6) * 0.12;
+      teacher.leftArm.rotation.x = 0.22 + Math.sin(simTime * 1.1) * 0.08;
 
-    updateClassmates(simTime);
-    updateProps(simTime);
+      updateClassmates(simTime);
+      updateProps(simTime);
+
+      // Subtle analog clock minute hand drift
+      minHandPivot.rotation.z = -simTime * 0.02;
+    }
     exterior.update(dt, state);
-
-    // Subtle analog clock minute hand drift
-    minHandPivot.rotation.z = -simTime * 0.02;
 
     if (!camera) return;
     camera.updateMatrixWorld(true);
@@ -1167,9 +1172,10 @@ export function createClassroomScene(renderer = null) {
     const todId = TIME_OF_DAY_PRESETS[state.timeOfDay] ? state.timeOfDay : 'sunny';
     const lightsOn = state.lightsOn !== false;
     const todPreset = TIME_OF_DAY_PRESETS[todId];
-    if (todId !== lastTimeOfDay || lightsOn !== lastLightsOn) {
+    const todChanged = todId !== lastTimeOfDay;
+    const lightsChanged = lightsOn !== lastLightsOn;
+    if (todChanged) {
       lastTimeOfDay = todId;
-      lastLightsOn = lightsOn;
       exterior.applyTimeOfDay(todId, glassMat);
 
       // Keep global hemiLight & environment strictly outdoor-driven so toggling indoor L lights NEVER alters exterior brightness
@@ -1186,14 +1192,19 @@ export function createClassroomScene(renderer = null) {
         wl.intensity = todPreset.winInt;
       }
 
+      scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24;
+    }
+    if (lightsChanged) {
+      lastLightsOn = lightsOn;
       // Room-bounded indoor fluorescent lighting (SpotLight + 5.6 m tube pools + 6.2 m room bounce stay strictly indoors)
       ceilLight.intensity = lightsOn ? 8.5 : 0.0;
+      ceilLight.shadow.autoUpdate = lightsOn;
+      if (lightsOn) ceilLight.shadow.needsUpdate = true;
       roomBounceLight.intensity = lightsOn ? 2.8 : 0.0;
       for (const tl of tubeLights) {
         tl.intensity = lightsOn ? 3.6 : 0.0;
       }
       lampTubeMat.emissiveIntensity = lightsOn ? 2.6 : 0.0;
-      scene.environmentIntensity = 0.01 + todPreset.outdoorLux * 0.24;
     }
 
     // Dynamic indoor <-> 1st-floor window light adaptation when walking close to the 3 left classroom windows
@@ -1217,6 +1228,7 @@ export function createClassroomScene(renderer = null) {
 
   function dispose() {
     exterior.disposeExtras();
+    personAssets.dispose();
     disposeScene(scene, [], envRT);
   }
 

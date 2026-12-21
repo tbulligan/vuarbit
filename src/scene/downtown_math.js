@@ -29,15 +29,15 @@ export const BUS_LENGTH_M = 10.6;
 export const BUS_HALF_LEN_M = BUS_LENGTH_M * 0.5;
 export const BUS_WIDTH_M = 2.48;
 export const BUS_STOP_Z = -2.6; // Front boarding door (+3.6) aligns with shelter; rear (-7.9) clears crosswalk (-9.4)
-export const BUS_SPAWN_Z = -58.0;
-export const BUS_DESPAWN_Z = 56.0;
-export const BUS_CRUISE_SPEED_MPS = 8.4; // ~30 km/h historic-center urban bus speed
+const BUS_SPAWN_Z = -58.0;
+const BUS_DESPAWN_Z = 56.0;
+const BUS_CRUISE_SPEED_MPS = 8.4; // ~30 km/h historic-center urban bus speed
 export const BUS_DWELL_SEC = 7.5;
 
 export const CAR_HALF_LEN_M = 2.08;
 export const CAR_WIDTH_M = 1.72;
-export const TRAFFIC_LOOP_MIN_Z = -60.0;
-export const TRAFFIC_LOOP_MAX_Z = 60.0;
+const TRAFFIC_LOOP_MIN_Z = -60.0;
+const TRAFFIC_LOOP_MAX_Z = 60.0;
 
 export const SIGNAL_CYCLE_SEC = 36.0;
 
@@ -147,9 +147,10 @@ export function stepBusKinematics(
   if (step <= 0) return bus;
 
   const frontZ = bus.z + BUS_HALF_LEN_M;
+  const amberStopDist = Math.max(1.2, (bus.speed * bus.speed) / (2.0 * 4.4));
   const mustHoldCrosswalk =
     signalState.roadAspect === 'red' ||
-    (signalState.roadAspect === 'amber' && frontZ < NEAR_STOP_LINE_Z - 1.2) ||
+    (signalState.roadAspect === 'amber' && frontZ < NEAR_STOP_LINE_Z - amberStopDist) ||
     playerOnCrosswalk;
 
   if (bus.state === 'dwelling') {
@@ -196,7 +197,7 @@ export function stepBusKinematics(
   }
 
   // 4. Player standing directly ahead in near lane (never drive through viewer)
-  if (Number.isFinite(playerInLaneZ) && playerInLaneZ > frontZ - 0.35) {
+  if (Number.isFinite(playerInLaneZ) && playerInLaneZ > bus.z - BUS_HALF_LEN_M) {
     const playerLimitZ = playerInLaneZ - BUS_HALF_LEN_M - 1.65;
     if (playerLimitZ < stopTargetZ) {
       stopTargetZ = playerLimitZ;
@@ -204,7 +205,12 @@ export function stepBusKinematics(
     }
   }
 
+  if (bus.state === 'waiting_light' && stopReason !== 'light') {
+    bus.state = 'approaching';
+  }
+
   let targetSpeed = BUS_CRUISE_SPEED_MPS;
+  let emergencyBrake = false;
   if (Number.isFinite(stopTargetZ)) {
     const dist = stopTargetZ - bus.z;
     if (dist <= 0.08) {
@@ -219,15 +225,19 @@ export function stepBusKinematics(
       }
       if (stopReason === 'light') {
         bus.state = 'waiting_light';
+      } else if (stopReason === 'pedestrian' || stopReason === 'traffic') {
+        emergencyBrake = true;
       }
     } else if (dist < 18.0) {
       targetSpeed = Math.min(targetSpeed, Math.sqrt(2.0 * 2.1 * dist));
+      if ((stopReason === 'pedestrian' || stopReason === 'traffic') && dist < 3.5) {
+        emergencyBrake = true;
+      }
     }
-  } else if (bus.state === 'waiting_light') {
-    bus.state = 'approaching';
   }
 
-  const accel = targetSpeed < bus.speed ? 4.4 : 2.3;
+  const decelRate = emergencyBrake ? 8.5 : 4.4;
+  const accel = targetSpeed < bus.speed ? decelRate : 2.3;
   if (bus.speed < targetSpeed) {
     bus.speed = Math.min(targetSpeed, bus.speed + accel * step);
     bus.brakeLightOn = false;
@@ -239,7 +249,14 @@ export function stepBusKinematics(
     bus.brakeLightOn = bus.speed < 0.25;
   }
 
-  bus.z += bus.speed * step;
+  const nextZ = bus.z + bus.speed * step;
+  if ((stopReason === 'pedestrian' || stopReason === 'traffic') && Number.isFinite(stopTargetZ) && nextZ > stopTargetZ) {
+    bus.z = Math.max(bus.z, stopTargetZ);
+    bus.speed = 0;
+    bus.brakeLightOn = true;
+  } else {
+    bus.z = nextZ;
+  }
 
   // Recycle smoothly beyond northern vista, strictly clear of any near-lane car near spawn
   if (bus.z > BUS_DESPAWN_Z) {
@@ -281,17 +298,20 @@ export function stepTrafficCar(
       ? NEAR_STOP_LINE_Z - (car.z + CAR_HALF_LEN_M)
       : (car.z - CAR_HALF_LEN_M) - FAR_STOP_LINE_Z;
 
+  const amberStopDist = Math.max(1.4, (car.speed * car.speed) / (2.0 * 5.6));
   const mustStopLight =
     signalState.roadAspect === 'red' ||
-    (signalState.roadAspect === 'amber' && distToStopLine > 1.4) ||
+    (signalState.roadAspect === 'amber' && distToStopLine > amberStopDist) ||
     playerOnCrosswalk;
 
   if (mustStopLight && distToStopLine >= -0.45) {
     stopDist = Math.min(stopDist, Math.max(0, distToStopLine - 0.35));
   }
 
+  let blockerStopDist = Infinity;
   if (Number.isFinite(blockerDistM) && blockerDistM >= -0.5) {
-    stopDist = Math.min(stopDist, Math.max(0, blockerDistM - 2.3));
+    blockerStopDist = Math.max(0, blockerDistM - 2.3);
+    stopDist = Math.min(stopDist, blockerStopDist);
   }
 
   let targetSpeed = maxSpeed;
@@ -304,14 +324,21 @@ export function stepTrafficCar(
   }
 
   const prevSpeed = car.speed;
-  const rate = targetSpeed < car.speed ? 5.6 : 3.0;
+  const decelRate = Number.isFinite(blockerDistM) && blockerDistM < 3.5 ? 9.5 : 5.6;
+  const rate = targetSpeed < car.speed ? decelRate : 3.0;
   if (car.speed < targetSpeed) {
     car.speed = Math.min(targetSpeed, car.speed + rate * step);
   } else {
     car.speed = Math.max(targetSpeed, car.speed - rate * step);
   }
   car.brakeLightOn = car.speed < 0.25 || car.speed < prevSpeed - 0.03;
-  car.z += dir * car.speed * step;
+  let stepMove = car.speed * step;
+  if (Number.isFinite(blockerStopDist) && stepMove > blockerStopDist) {
+    stepMove = blockerStopDist;
+    car.speed = 0;
+    car.brakeLightOn = true;
+  }
+  car.z += dir * stepMove;
 
   if (dir > 0 && car.z > TRAFFIC_LOOP_MAX_Z) {
     car.z = Number.isFinite(respawnClearZ) ? Math.min(TRAFFIC_LOOP_MIN_Z, respawnClearZ) : TRAFFIC_LOOP_MIN_Z;
@@ -368,8 +395,8 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
     const onRoad = ped.x > ROAD_EAST_CURB_X - 0.15 && ped.x < ROAD_WEST_CURB_X + 0.15;
     const canStart = signalState.pedAspect === 'green';
     const nearStartCurb =
-      (ped.dir > 0 && ped.x <= ROAD_EAST_CURB_X - 0.45 && ped.x >= ROAD_EAST_CURB_X - 1.15) ||
-      (ped.dir < 0 && ped.x >= ROAD_WEST_CURB_X + 0.45 && ped.x <= ROAD_WEST_CURB_X + 1.15);
+      (ped.dir > 0 && ped.x <= ROAD_EAST_CURB_X - 0.15 && ped.x >= ROAD_EAST_CURB_X - 1.15) ||
+      (ped.dir < 0 && ped.x >= ROAD_WEST_CURB_X + 0.15 && ped.x <= ROAD_WEST_CURB_X + 1.15);
 
     if (nearStartCurb && !onRoad && !canStart) {
       ped.walking = false;
@@ -407,11 +434,10 @@ export function stepPedestrian(ped, dt, signalState, playerPos = null) {
 }
 
 /**
- * Urban day/overcast/dusk/night lighting & HDR emissive parameters for Piazza Primo Maggio.
+ * Urban day/dusk/night lighting & HDR emissive parameters for Piazza Primo Maggio.
  */
 export function computeDowntownLighting(timeOfDay, lightsOn) {
-  const tod =
-    timeOfDay === 'overcast' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
+  const tod = timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
   const streetOn = tod === 'dusk' || tod === 'night';
   const shopsOn = lightsOn !== false && streetOn;
 
@@ -443,39 +469,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       streetlightPoolIntensity: 0.0,
       shopWindowEmissive: 0.06,
       pharmacyEmissive: 2.2,
-      timetableEmissive: 0.15,
-    };
-  }
-
-  if (tod === 'overcast') {
-    return {
-      tod,
-      streetlightsOn: false,
-      shopsOn: false,
-      skyTop: '#6e7c8a',
-      skyMid: '#96a3b0',
-      skyHorizon: '#bcc5ce',
-      fogColor: '#adb7c0',
-      fogNear: 38.0,
-      fogFar: 118.0,
-      sunVisible: false,
-      sunPos: [-36.0, 32.0, -24.0],
-      sunEmissive: 0.0,
-      sunInt: 0.45,
-      hemiInt: 0.62,
-      roadRoughness: 0.62,
-      roadMetalness: 0.08,
-      wetness: 0.12,
-      headlightEmissive: 2.8,
-      taillightEmissive: 1.8,
-      brakeEmissive: 4.5,
-      busSignEmissive: 3.4,
-      signalEmissive: 5.0,
-      streetlightEmissive: 0.08,
-      streetlightPoolIntensity: 0.0,
-      shopWindowEmissive: 0.36,
-      pharmacyEmissive: 3.0,
-      timetableEmissive: 0.45,
+      timetableEmissive: 0.0,
     };
   }
 
@@ -507,7 +501,7 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
       streetlightPoolIntensity: 11.0,
       shopWindowEmissive: shopsOn ? 0.78 : 0.0,
       pharmacyEmissive: 5.0,
-      timetableEmissive: 1.25,
+      timetableEmissive: 0.08,
     };
   }
 
@@ -539,6 +533,6 @@ export function computeDowntownLighting(timeOfDay, lightsOn) {
     streetlightPoolIntensity: 15.5,
     shopWindowEmissive: shopsOn ? 1.05 : 0.0,
     pharmacyEmissive: 6.2,
-    timetableEmissive: 1.65,
+    timetableEmissive: 0.08,
   };
 }

@@ -30,20 +30,13 @@ function createBookGroup({
     }
   });
   const coverMat = new THREE.MeshStandardMaterial({ map: coverTex, roughness: 0.72 });
-  const pageMat = new THREE.MeshStandardMaterial({ color: '#e6e0d0', roughness: 0.92 });
 
   const outer = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), coverMat);
   outer.position.y = height * 0.5;
   outer.castShadow = true;
   outer.receiveShadow = true;
 
-  const pages = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.94, height * 0.76, depth * 0.95),
-    pageMat
-  );
-  pages.position.set(width * 0.025, height * 0.5, 0);
-
-  group.add(outer, pages);
+  group.add(outer);
   return group;
 }
 
@@ -476,7 +469,6 @@ export function createUpgradedPickables({ scene, addFocusMesh, makeCanvasTexture
   const pickables = [
     {
       id: 'pencil',
-      name: 'Wooden Pencil',
       mesh: pencilGroup,
       restPosition: pencilRestPos.clone(),
       restQuaternion: pencilRestQuat.clone(),
@@ -485,7 +477,6 @@ export function createUpgradedPickables({ scene, addFocusMesh, makeCanvasTexture
     },
     {
       id: 'eraser',
-      name: 'Red/Blue Eraser',
       mesh: eraserGroup,
       restPosition: eraserRestPos.clone(),
       restQuaternion: eraserRestQuat.clone(),
@@ -494,7 +485,6 @@ export function createUpgradedPickables({ scene, addFocusMesh, makeCanvasTexture
     },
     {
       id: 'pencilcase',
-      name: 'Pencil Case',
       mesh: pencilCaseGroup,
       restPosition: pencilCaseRestPos.clone(),
       restQuaternion: pencilCaseRestQuat.clone(),
@@ -503,7 +493,6 @@ export function createUpgradedPickables({ scene, addFocusMesh, makeCanvasTexture
     },
     {
       id: 'ruler',
-      name: '15 cm Ruler',
       mesh: rulerGroup,
       restPosition: rulerRestPos.clone(),
       restQuaternion: rulerRestQuat.clone(),
@@ -512,7 +501,6 @@ export function createUpgradedPickables({ scene, addFocusMesh, makeCanvasTexture
     },
     {
       id: 'sharpener',
-      name: 'Pencil Sharpener',
       mesh: temperino,
       restPosition: temperino.position.clone(),
       restQuaternion: temperino.quaternion.clone(),

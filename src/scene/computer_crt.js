@@ -2,14 +2,10 @@ import { t } from '../i18n.js';
 
 // shortcut: procedural 2.5D DDA raycaster + Canvas2D CRT phosphor/scanline overlay (no external video/WAD assets)
 
-import { computeWindowAmbientLight } from '../personas.js';
-
-export { computeWindowAmbientLight };
-
 export const COMPUTER_FAR_CLIP = 180.0;
 export const CRT_EYE_DISTANCE_M = 0.65;
-export const CRT_WIDTH = 512;
-export const CRT_HEIGHT = 384;
+const CRT_WIDTH = 512;
+const CRT_HEIGHT = 384;
 
 export const CRT_MODES = Object.freeze(['mood2', 'dos', 'desktop', 'standby']);
 
@@ -30,8 +26,7 @@ export function getCrtClickDirection(uvX) {
  * Night + Lamp OFF drops room into scotopic contrast so radiant HDR CRT dominates adaptation.
  */
 export function computeComputerLighting(timeOfDay, lightsOn) {
-  const tod =
-    timeOfDay === 'overcast' || timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
+  const tod = timeOfDay === 'dusk' || timeOfDay === 'night' ? timeOfDay : 'sunny';
   const lampOn = lightsOn !== false;
 
   if (tod === 'sunny') {
@@ -62,36 +57,6 @@ export function computeComputerLighting(timeOfDay, lightsOn) {
       neighborWindowEmissive: 0.0,
       crtEmissiveScale: 0.96,
       eyelidWindowFlux: 0.72,
-    };
-  }
-  if (tod === 'overcast') {
-    return {
-      tod,
-      lampOn,
-      skyTop: '#7b8a99',
-      skyMid: '#9aa7b4',
-      skyHorizon: '#c0cad3',
-      skyGain: 1.35,
-      nearHillHex: '#55665a',
-      farPeakHex: '#7d8a96',
-      fogColor: '#a6b2bd',
-      fogNear: 20,
-      fogFar: 138,
-      sunVisible: false,
-      sunColor: '#d7e2ec',
-      sunInt: 0.45,
-      sunPos: [-24, 24, -22],
-      winColor: '#bfd0df',
-      winInt: 1.65,
-      hemiSky: '#a8b7c6',
-      hemiGround: '#665d52',
-      hemiInt: 0.34,
-      lampInt: lampOn ? 3.0 : 0.0,
-      lampEmissive: lampOn ? 3.6 : 0.0,
-      streetlightsOn: false,
-      neighborWindowEmissive: 0.0,
-      crtEmissiveScale: 1.02,
-      eyelidWindowFlux: 0.44,
     };
   }
   if (tod === 'dusk') {
@@ -179,7 +144,7 @@ const MAP_H = MOOD2_MAP.length;
 const MAP_W = MOOD2_MAP[0].length;
 
 function getMapTile(gx, gy) {
-  if (gx < 0 || gy < 0 || gx >= MAP_W || gy >= MAP_H) return 1;
+  if (!(gx >= 0 && gy >= 0 && gx < MAP_W && gy < MAP_H)) return 1;
   return MOOD2_MAP[gy].charCodeAt(gx) - 48;
 }
 
@@ -268,7 +233,15 @@ export function evaluateMood2Camera(timeSec) {
 /**
  * Pure 2D DDA grid raycast used by MOOD II renderer and deterministic unit tests.
  */
-export function castMood2Ray(px, py, dirX, dirY, maxSteps = 28) {
+export function castMood2Ray(px, py, dirX, dirY, maxSteps = 28, out = null) {
+  const res = out || {};
+  if (!Number.isFinite(px + py + dirX + dirY) || dirX * dirX + dirY * dirY < 1e-12) {
+    res.dist = 0.08;
+    res.side = 0;
+    res.wallType = 1;
+    res.texU = 0;
+    return res;
+  }
   let mapX = Math.floor(px);
   let mapY = Math.floor(py);
   const deltaDistX = Math.abs(dirX) < 1e-6 ? 1e30 : Math.abs(1 / dirX);
@@ -317,7 +290,11 @@ export function castMood2Ray(px, py, dirX, dirY, maxSteps = 28) {
   const dist = Math.max(0.08, rawDist);
   let hitPos = side === 0 ? py + dist * dirY : px + dist * dirX;
   hitPos -= Math.floor(hitPos);
-  return { dist, side, wallType, texU: hitPos };
+  res.dist = dist;
+  res.side = side;
+  res.wallType = wallType;
+  res.texU = hitPos;
+  return res;
 }
 
 // ---------------------------------------------------------------------------
@@ -506,6 +483,8 @@ export function createCrtScreenController() {
     return setMode(stepCrtMode(mode, direction));
   }
 
+  const rayHit = { dist: 0.08, side: 0, wallType: 1, texU: 0 };
+
   function drawMood2Frame(tSec, lang) {
     const cam = evaluateMood2Camera(tSec);
     const dirX = Math.cos(cam.angle);
@@ -521,7 +500,7 @@ export function createCrtScreenController() {
       const camX = (2 * x) / RAY_W - 1;
       const rdx = dirX + planeX * camX;
       const rdy = dirY + planeY * camX;
-      const hit = castMood2Ray(cam.x, cam.y, rdx, rdy);
+      const hit = castMood2Ray(cam.x, cam.y, rdx, rdy, 28, rayHit);
       zBuffer[x] = hit.dist;
 
       const lineH = Math.floor(RAY_H / hit.dist);
@@ -917,10 +896,11 @@ export function createCrtScreenController() {
     ];
 
     let y = 18;
+    const dosMaxW = CRT_WIDTH - 44;
     for (const line of lines) {
       if (line.text) {
         ctx.fillStyle = line.col;
-        ctx.fillText(line.text, 22, y);
+        ctx.fillText(line.text, 22, y, dosMaxW);
       }
       y += 16;
     }
@@ -928,7 +908,7 @@ export function createCrtScreenController() {
     // Prompt + blinking VGA underscore block cursor
     const prompt = 'C:\\MOOD2>MOOD2.EXE';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(prompt, 22, y + 4);
+    ctx.fillText(prompt, 22, y + 4, dosMaxW);
     if (Math.floor(tSec * 2.4) % 2 === 0) {
       const cw = ctx.measureText(prompt).width;
       ctx.fillStyle = '#eef4ff';
@@ -1042,12 +1022,12 @@ export function createCrtScreenController() {
     ctx.stroke();
 
     // Dense dark-on-light text lines (tests albinism/cataract glare + AMD distortion + 0.65m blur)
-    const clockStr =
-      tod === 'night' ? '22:15' : tod === 'dusk' ? '18:40' : tod === 'overcast' ? '14:20' : '09:35';
+    const clockStr = tod === 'night' ? '22:15' : tod === 'dusk' ? '18:40' : '09:35';
+    const docMaxW = ww - 44;
     ctx.fillStyle = '#080b10';
     ctx.textBaseline = 'top';
     ctx.font = 'bold 16px Georgia, serif';
-    ctx.fillText(t(lang, 'crt.desktop.heading'), wx + 18, wy + 88);
+    ctx.fillText(t(lang, 'crt.desktop.heading'), wx + 18, wy + 88, docMaxW);
 
     ctx.font = 'bold 12px Arial, sans-serif';
     const bodyLines = [
@@ -1060,14 +1040,14 @@ export function createCrtScreenController() {
     ];
     let ty = wy + 114;
     for (const line of bodyLines) {
-      ctx.fillText(line, wx + 18, ty);
+      ctx.fillText(line, wx + 18, ty, docMaxW);
       ty += 18;
     }
     // Fine 10 px line + tabular calibration row for high-acuity intermediate testing
     ctx.font = '10px "Courier New", monospace';
     ctx.fillStyle = '#18202a';
-    ctx.fillText('10pt: 65 cm · 1.54 D · 1994-11-18 · ' + clockStr + ' · VGA 70Hz', wx + 18, ty + 2);
-    ctx.fillText('0123456789  ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklm', wx + 18, ty + 18);
+    ctx.fillText('10pt: 65 cm · 1.54 D · 1994-11-18 · ' + clockStr + ' · VGA 70Hz', wx + 18, ty + 2, docMaxW);
+    ctx.fillText('0123456789  ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklm', wx + 18, ty + 18, docMaxW);
 
     // Small clock widget bottom-right
     ctx.fillStyle = '#e8eaee';
@@ -1127,23 +1107,30 @@ export function createCrtScreenController() {
   function update(dt, state, lang) {
     const step = Math.min(Math.max(dt || 0, 0), 0.1);
     const tod = state?.timeOfDay || 'sunny';
-    if (!state?.settingsOpen) {
+    const paused = Boolean(state?.settingsOpen);
+    if (!paused) {
       simTime += step;
+      if (switchT < 1.0) {
+        switchT = Math.min(1.0, switchT + step / 0.28);
+        dirty = true;
+      }
+      frameAccum += step;
     }
-    if (switchT < 1.0) {
-      switchT = Math.min(1.0, switchT + step / 0.28);
-      dirty = true;
-    }
-    if (lang !== lastLang || tod !== lastTod) {
+    if (lang !== lastLang) {
       lastLang = lang;
-      lastTod = tod;
       dirty = true;
+    }
+    if (tod !== lastTod) {
+      lastTod = tod;
+      if (mode === 'desktop') dirty = true;
     }
 
     // Throttle MOOD II to crisp 24 Hz (authentic 1994 486 frame cadence), DOS cursor to 4 Hz, static desktop/standby on change
     const interval = mode === 'mood2' ? 1 / 24 : mode === 'dos' ? 0.22 : 1.0;
-    frameAccum += step;
-    const needDraw = dirty || (switchT < 1.0) || (mode !== 'standby' && mode !== 'desktop' && frameAccum >= interval);
+    const needDraw =
+      dirty ||
+      (!paused && switchT < 1.0) ||
+      (!paused && mode !== 'standby' && mode !== 'desktop' && frameAccum >= interval);
     if (!needDraw) return false;
     frameAccum = 0;
     dirty = false;

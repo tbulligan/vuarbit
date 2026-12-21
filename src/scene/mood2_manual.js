@@ -1,32 +1,14 @@
 import * as THREE from 'three';
 import { t } from '../i18n.js';
-import { createBookletFlipController } from './scene_utils.js';
+import { createBookletFlipController, createCanvasSurface, wrapLines } from './scene_utils.js';
 
 // Authentic 1994 PC big-box saddle-stitched manual dimensions (13.5 x 18 cm)
-export const MANUAL_PAGE_WIDTH_M = 0.135;
+const MANUAL_PAGE_WIDTH_M = 0.135;
 export const MANUAL_PAGE_HEIGHT_M = 0.18;
 export const MANUAL_THICKNESS_M = 0.006;
 
 const TEX_W = 640;
 const TEX_H = 854;
-
-function wrapLines(ctx, text, maxWidth) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const lines = [];
-  let line = words[0];
-  for (let i = 1; i < words.length; i += 1) {
-    const candidate = `${line} ${words[i]}`;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      line = candidate;
-    } else {
-      lines.push(line);
-      line = words[i];
-    }
-  }
-  lines.push(line);
-  return lines;
-}
 
 function drawWrappedBlock(ctx, text, x, y, maxWidth, lineHeight) {
   const lines = wrapLines(ctx, text, maxWidth);
@@ -34,17 +16,6 @@ function drawWrappedBlock(ctx, text, x, y, maxWidth, lineHeight) {
     ctx.fillText(lines[i], x, y + i * lineHeight);
   }
   return y + lines.length * lineHeight;
-}
-
-function createSurface() {
-  const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
-  const ctx = canvas.getContext('2d');
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return { canvas, ctx, tex };
 }
 
 function paintPaperBase(ctx, w, h, pageNum) {
@@ -116,7 +87,7 @@ function paintFrontCover(ctx, w, h, lang) {
   ctx.strokeRect(72, h * 0.70, w - 144, 48);
   ctx.fillStyle = '#f8f2e4';
   ctx.font = 'bold 21px "DejaVu Sans", Arial, sans-serif';
-  ctx.fillText(t(lang, 'manual.cover.sub'), w * 0.5, h * 0.70 + 25);
+  ctx.fillText(t(lang, 'manual.cover.sub'), w * 0.5, h * 0.70 + 25, w - 160);
 
   ctx.fillStyle = '#c8e4df';
   ctx.font = 'bold 18px "Courier New", monospace';
@@ -335,9 +306,9 @@ function paintBackCover(ctx, w, h, lang) {
  * Reuses comic_data.js 4-state page machine (Cover -> Spread 1 -> Spread 2 -> Back Cover).
  */
 export function createMood2Manual({ restPosition, restQuaternion, initialLang = 'en' }) {
-  const coverSurf = createSurface();
-  const backSurf = createSurface();
-  const pageSurfs = [createSurface(), createSurface(), createSurface(), createSurface()];
+  const coverSurf = createCanvasSurface(TEX_W, TEX_H, 8);
+  const backSurf = createCanvasSurface(TEX_W, TEX_H, 8);
+  const pageSurfs = [0, 1, 2, 3].map(() => createCanvasSurface(TEX_W, TEX_H, 8));
 
   let activeLang = initialLang;
 
@@ -482,5 +453,5 @@ export function createMood2Manual({ restPosition, restQuaternion, initialLang = 
     onDrop: booklet.onDrop,
   };
 
-  return { root, pickable, update, dispose, getPageState: booklet.getPageState };
+  return { root, pickable, update, dispose };
 }

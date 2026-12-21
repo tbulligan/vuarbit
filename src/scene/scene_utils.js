@@ -16,6 +16,76 @@ const DISPOSE_MAP_KEYS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'nor
 /** Assign to mesh.raycast on additive halos, wet-road streaks, and contact shadows so focus raycasts skip non-physical VFX. */
 export const NO_RAYCAST = () => {};
 
+/** True only when obj and every ancestor in the Three.js scene graph have visible !== false. */
+export function isWorldVisible(obj) {
+  let cur = obj;
+  while (cur) {
+    if (cur.visible === false) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+/**
+ * Deterministic LCG PRNG returning values in [0, 1).
+ */
+export function createPrng(seedInit) {
+  let s = seedInit >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/**
+ * Word-wrap a single paragraph string to fit within maxWidth in the current Canvas2D font.
+ */
+export function wrapLines(ctx, text, maxWidth) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines = [];
+  let line = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    const candidate = `${line} ${words[i]}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      line = candidate;
+    } else {
+      lines.push(line);
+      line = words[i];
+    }
+  }
+  lines.push(line);
+  return lines;
+}
+
+/**
+ * Create a mutable Canvas2D surface backed by an sRGB CanvasTexture.
+ */
+export function createCanvasSurface(width, height, anisotropy = 16) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  return { canvas, ctx, tex };
+}
+
+/**
+ * Paint a vertical 5-stop HDR sky dome gradient (zenith -> mid -> horizon -> fog).
+ */
+export function paintSkyDomeCanvas(ctx, w, h, palette) {
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, palette.skyTop);
+  grad.addColorStop(0.35, palette.skyMid);
+  grad.addColorStop(0.51, palette.skyHorizon);
+  grad.addColorStop(0.62, palette.fogColor);
+  grad.addColorStop(1.0, palette.fogColor);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+}
+
 /**
  * Create an sRGB anisotropic CanvasTexture with optional repeat wrapping.
  */
@@ -130,11 +200,7 @@ export function createStarField({
 } = {}) {
   const safeCount = Math.max(1, Math.floor(count));
   const positions = new Float32Array(safeCount * 3);
-  let s = seed >>> 0;
-  const nextRand = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+  const nextRand = createPrng(seed);
   const elSpan = Math.max(0.05, maxEl - minEl);
   for (let i = 0; i < safeCount; i += 1) {
     const az = azCenter + (nextRand() - 0.5) * azSpan;
@@ -188,7 +254,6 @@ export function createBookletFlipController({
   flipLift = 0.006,
   glossyRoughness = 0.42,
   matteRoughness = 0.90,
-  onDropBefore = null,
 }) {
   let pageState = COMIC_STATE_FRONT;
   let flipAnim = null;
@@ -305,7 +370,6 @@ export function createBookletFlipController({
   }
 
   function onDrop(instant = false) {
-    onDropBefore?.();
     if (!instant && isComicOpen(pageState)) {
       startFlipTransition(pageState, COMIC_STATE_FRONT, dropDuration);
     } else if (flipAnim || pageState !== COMIC_STATE_FRONT) {
@@ -342,6 +406,7 @@ export function disposeScene(scene, extraTextures = [], envRT = null) {
   const mats = new Set();
   const texs = new Set(extraTextures.filter(Boolean));
   scene.traverse((obj) => {
+    if (obj.isLight || obj.isInstancedMesh) obj.dispose?.();
     if (obj.geometry) geos.add(obj.geometry);
     if (!obj.material) return;
     const list = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -382,14 +447,6 @@ export function createEyeOcclusionTracker({
   minFocusDist = 0.04,
 } = {}) {
   let heldLiftY = 0;
-  const isWorldVisible = (obj) => {
-    let cur = obj;
-    while (cur) {
-      if (cur.visible === false) return false;
-      cur = cur.parent;
-    }
-    return true;
-  };
   let envRayFrame = 0;
   let cachedEnvOcclOD = 0;
   let cachedEnvOcclOS = 0;
@@ -426,6 +483,54 @@ export function createEyeOcclusionTracker({
   const heldBox = new THREE.Box3();
   const heldRotEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const heldRotQuat = new THREE.Quaternion();
+  const rayHits = [];
+
+  const isHeldObj = (obj, heldRoot) => {
+    let cur = obj;
+    while (cur) {
+      if (cur === heldRoot) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  const evalHeldRay = (eyePos, forward, heldMesh) => {
+    raycaster.set(eyePos, forward);
+    raycaster.near = 0.01;
+    raycaster.far = 0.25;
+    rayHits.length = 0;
+    raycaster.intersectObject(heldMesh, true, rayHits);
+    for (let i = 0; i < rayHits.length; i += 1) {
+      if (isWorldVisible(rayHits[i].object)) {
+        return computeOcclusionFromDistance(rayHits[i].distance);
+      }
+    }
+    return 0;
+  };
+
+  const evalHeldOccl = (eyePos, forward, r, maxLat) => {
+    toTarget.copy(heldWorldPos).sub(eyePos);
+    const depthAlongRay = toTarget.dot(forward);
+    if (depthAlongRay <= 0.01) return 0;
+    const distSq = toTarget.lengthSq();
+    const lateralDist = Math.sqrt(Math.max(0, distSq - depthAlongRay * depthAlongRay));
+    if (lateralDist > maxLat) return 0;
+    return computeOcclusionFromDistance(Math.max(0.01, Math.sqrt(distSq) - r * 0.45));
+  };
+
+  const evalEyeRayOccl = (eyePos, forward, heldRoot) => {
+    raycaster.set(eyePos, forward);
+    raycaster.near = 0.01;
+    raycaster.far = 0.25;
+    rayHits.length = 0;
+    raycaster.intersectObjects(focusTargets, true, rayHits);
+    for (let i = 0; i < rayHits.length; i += 1) {
+      if (isWorldVisible(rayHits[i].object) && (!heldRoot || !isHeldObj(rayHits[i].object, heldRoot))) {
+        return computeOcclusionFromDistance(rayHits[i].distance);
+      }
+    }
+    return 0;
+  };
 
   const smoothEase = (u) => {
     const t = Math.max(0, Math.min(1, u));
@@ -440,7 +545,12 @@ export function createEyeOcclusionTracker({
     const step = Math.min(dt || 0, 0.1);
     let heldEntry = null;
     if (pickables.length > 0 && state.holding) {
-      heldEntry = pickables.find((p) => p.id === state.holding) || null;
+      for (let i = 0; i < pickables.length; i += 1) {
+        if (pickables[i].id === state.holding) {
+          heldEntry = pickables[i];
+          break;
+        }
+      }
     }
 
     // Detect grab & drop transitions for tactile pickup / put-down ease
@@ -457,6 +567,11 @@ export function createEyeOcclusionTracker({
       }
     } else if (!heldEntry && prevHeldEntry) {
       if (prevHeldEntry.mesh.position.distanceToSquared(prevHeldEntry.restPosition) > 1e-6) {
+        if (droppingEntry && droppingEntry !== prevHeldEntry) {
+          droppingEntry.mesh.position.copy(droppingEntry.restPosition);
+          droppingEntry.mesh.quaternion.copy(droppingEntry.restQuaternion);
+          droppingEntry.mesh.updateMatrixWorld(true);
+        }
         droppingEntry = prevHeldEntry;
         dropStartPos.copy(prevHeldEntry.mesh.position);
         dropStartQuat.copy(prevHeldEntry.mesh.quaternion);
@@ -611,53 +726,15 @@ export function createEyeOcclusionTracker({
     if (state.eyelidClose <= 0.8 && !state.compareNormal) {
       if (heldEntry) {
         const r = heldEntry.occluderRadius;
-        // Direct per-eye raycast against held mesh captures exact 3D card/case/prop silhouette for both OD and OS
-        const evalHeldRay = (eyePos) => {
-          raycaster.set(eyePos, forward);
-          raycaster.near = 0.01;
-          raycaster.far = 0.25;
-          const hits = raycaster.intersectObject(heldEntry.mesh, true);
-          return hits.length > 0 ? computeOcclusionFromDistance(hits[0].distance) : 0;
-        };
-        // Soft proximity cone fallback for thin props (pencil/eraser) held near either pupil
-        const evalHeldOccl = (eyePos, maxLat) => {
-          toTarget.copy(heldWorldPos).sub(eyePos);
-          const depthAlongRay = toTarget.dot(forward);
-          if (depthAlongRay <= 0.01) return 0;
-          const distSq = toTarget.lengthSq();
-          const lateralDist = Math.sqrt(Math.max(0, distSq - depthAlongRay * depthAlongRay));
-          if (lateralDist > maxLat) return 0;
-          return computeOcclusionFromDistance(Math.max(0.01, Math.sqrt(distSq) - r * 0.45));
-        };
         const coneLat = Math.max(0.044, Math.min(0.056, r + 0.014));
-        occlOD = Math.max(occlOD, evalHeldRay(eyeOD), evalHeldOccl(eyeOD, coneLat));
-        occlOS = Math.max(occlOS, evalHeldRay(eyeOS), evalHeldOccl(eyeOS, coneLat));
+        occlOD = Math.max(occlOD, evalHeldRay(eyeOD, forward, heldEntry.mesh), evalHeldOccl(eyeOD, forward, r, coneLat));
+        occlOS = Math.max(occlOS, evalHeldRay(eyeOS, forward, heldEntry.mesh), evalHeldOccl(eyeOS, forward, r, coneLat));
       }
 
       if (envRayFrame % 2 === 0) {
         const heldRoot = heldEntry?.mesh || null;
-        const isHeldObj = (obj) => {
-          let cur = obj;
-          while (cur) {
-            if (cur === heldRoot) return true;
-            cur = cur.parent;
-          }
-          return false;
-        };
-        const evalEyeRayOccl = (eyePos) => {
-          raycaster.set(eyePos, forward);
-          raycaster.near = 0.01;
-          raycaster.far = 0.25;
-          const eyeHits = raycaster.intersectObjects(focusTargets, true);
-          for (let i = 0; i < eyeHits.length; i += 1) {
-            if (isWorldVisible(eyeHits[i].object) && (!heldRoot || !isHeldObj(eyeHits[i].object))) {
-              return computeOcclusionFromDistance(eyeHits[i].distance);
-            }
-          }
-          return 0;
-        };
-        cachedEnvOcclOD = evalEyeRayOccl(eyeOD);
-        cachedEnvOcclOS = evalEyeRayOccl(eyeOS);
+        cachedEnvOcclOD = evalEyeRayOccl(eyeOD, forward, heldRoot);
+        cachedEnvOcclOS = evalEyeRayOccl(eyeOS, forward, heldRoot);
       }
       envRayFrame += 1;
       occlOD = Math.max(occlOD, cachedEnvOcclOD);
@@ -691,11 +768,12 @@ export function createEyeOcclusionTracker({
     raycaster.set(heldEntry?.anchorToHead === false ? domEye : camera.position, forward);
     raycaster.near = rayNear;
     raycaster.far = rayFar;
-    const hits = raycaster.intersectObjects(focusTargets, true);
+    rayHits.length = 0;
+    raycaster.intersectObjects(focusTargets, true, rayHits);
     let firstVisHit = null;
-    for (let i = 0; i < hits.length; i += 1) {
-      if (isWorldVisible(hits[i].object)) {
-        firstVisHit = hits[i];
+    for (let i = 0; i < rayHits.length; i += 1) {
+      if (isWorldVisible(rayHits[i].object)) {
+        firstVisHit = rayHits[i];
         break;
       }
     }

@@ -52,6 +52,14 @@ export function createSharedVehicleAssets({ carPlateTex, busPlateTex = null, wit
     });
     assets.carWetGeo = new THREE.PlaneGeometry(0.88, 6.0);
   }
+  assets.dispose = () => {
+    for (const key of ['wheelGeo', 'hubGeo', 'plateGeo', 'carHeadGeo', 'carTailGeo', 'headHaloGeo', 'carWetGeo']) {
+      assets[key]?.dispose();
+    }
+    for (const key of ['trimMat', 'glassMat', 'wheelMat', 'hubMat', 'plateMat', 'busPlateMat', 'contactShadowMat']) {
+      assets[key]?.dispose();
+    }
+  };
   return assets;
 }
 
@@ -138,8 +146,10 @@ export function buildItalianCarBody({
 
   const bumperF = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.16, 0.14), shared.trimMat);
   bumperF.position.set(0, 0.31, halfL - 0.02);
+  bumperF.castShadow = castShadow;
   const bumperR = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.16, 0.14), shared.trimMat);
   bumperR.position.set(0, 0.31, -(halfL - 0.02));
+  bumperR.castShadow = castShadow;
   const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.02, 0.05, length - 0.45), shared.trimMat);
   sideTrim.position.set(0, 0.44, 0);
   const grille = new THREE.Mesh(new THREE.BoxGeometry(width * 0.46, 0.14, 0.04), shared.trimMat);
@@ -158,6 +168,7 @@ export function buildItalianCarBody({
     for (const wz of [-wheelZ, wheelZ]) {
       const wheel = new THREE.Mesh(shared.wheelGeo, shared.wheelMat);
       wheel.position.set(wx, 0.27, wz);
+      wheel.castShadow = castShadow;
       const hub = new THREE.Mesh(shared.hubGeo, shared.hubMat);
       hub.position.set(wx, 0.27, wz);
       group.add(wheel, hub);
