@@ -100,11 +100,11 @@ micromamba run -n vuarbit npm run build
 
 ## Vuarbit Ecosystem
 
-| Target | Best For |
-| --- | --- |
-| **Vuarbit Web & Quest VR** *(this repo)* | Zero-install 3D clinical scenes & true dual-eye stereo OD/OS VR ([vuarbit.bulligan.com](https://vuarbit.bulligan.com/)) |
-| **[Vuarbit Vision Overlay (Chrome Web Store)](https://chromewebstore.google.com/detail/vuarbit-vision-overlay/becncnncemhmmkcilhfbjepelccnllil)** | Live web pages, Figma prototypes, and fullscreen video |
-| **[Vuarbit for ReShade](https://github.com/tbulligan/vuarbit-reshade)** | Single-player PC games and local dev builds with 3D depth |
+| Target | Links | Best For |
+| --- | --- | --- |
+| **Vuarbit Web & Quest VR** *(this repo)* | [Live](https://vuarbit.bulligan.com/) · [GitHub](https://github.com/tbulligan/vuarbit) | Zero-install 3D clinical scenes & true dual-eye stereo OD/OS VR |
+| **Vuarbit Vision Overlay** | [Chrome Web Store](https://chromewebstore.google.com/detail/vuarbit-vision-overlay/becncnncemhmmkcilhfbjepelccnllil) · [GitHub](https://github.com/tbulligan/vuarbit-ext) | Live web pages, Figma prototypes, and fullscreen video |
+| **Vuarbit for ReShade** | [GitHub](https://github.com/tbulligan/vuarbit-reshade) | Single-player PC games and local dev builds with 3D depth |
 
 ## GitHub Pages Deployment
 
