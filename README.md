@@ -2,6 +2,8 @@
 
 Interactive first-person WebGL2 & WebXR low-vision & optics simulator featuring 15 clinical presets, 5 interactive 3D scenes, customizable corrective lenses, per-eye OD/OS conditions, and dynamic weather/daylight-to-night lighting.
 
+![Vuarbit Bus Stop scene in Foggy Morning lighting with Glaucoma simulation](docs/bus-stop-foggy-glaucoma.jpg)
+
 ## Origin
 
 Vuarbit began as a clinical reconstruction of my own vision—from childhood bilateral aphakia (`+13/+17 D` executive bifocals, manifest latent nystagmus, and diplopia) to adult monofocal intraocular lenses (IOLs)—alongside fatigue-modulated high-frequency tinnitus, calibrated from clinical records and lived mechanics such as sliding heavy lenses down the nose to focus fine print, squinting through pinholes, or spending mental effort—at the cost of fatigue—to steady nystagmus and dampen double vision. It has since grown into a general-purpose low-vision simulator covering common ocular and refractive conditions for educators, clinicians, developers, and families.
@@ -95,6 +97,14 @@ Run checks and production build:
 micromamba run -n vuarbit npm test
 micromamba run -n vuarbit npm run build
 ```
+
+## Vuarbit Ecosystem
+
+| Target | Best For |
+| --- | --- |
+| **Vuarbit Web & Quest VR** *(this repo)* | Zero-install 3D clinical scenes & true dual-eye stereo OD/OS VR ([vuarbit.bulligan.com](https://vuarbit.bulligan.com/)) |
+| **[Vuarbit Vision Overlay (Chrome Web Store)](https://chromewebstore.google.com/detail/vuarbit-vision-overlay/becncnncemhmmkcilhfbjepelccnllil)** | Live web pages, Figma prototypes, and fullscreen video |
+| **[Vuarbit for ReShade](https://github.com/tbulligan/vuarbit-reshade)** | Single-player PC games and local dev builds with 3D depth |
 
 ## GitHub Pages Deployment
 

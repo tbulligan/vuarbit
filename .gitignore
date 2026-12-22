@@ -15,6 +15,7 @@ dist/
 *.webp
 !public/assets/comic/*.webp
 !public/og-preview.jpg
+!docs/bus-stop-foggy-glaucoma.jpg
 
 # OS / Editor
 .DS_Store
