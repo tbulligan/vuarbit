@@ -19,6 +19,7 @@ import {
   computeTransientAdaptationGain,
   computeDazzleFactor,
   getEyeSetting,
+  resolveGlaucomaViewState,
   resolveIolGlassesOptics,
 } from './personas.js';
 import visionFrag from './shaders/vision.frag.glsl?raw';
@@ -306,6 +307,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     uFloaterLag: { value: new THREE.Vector2(0, 0) },
     uFloaterLagSlow: { value: new THREE.Vector2(0, 0) },
     uGlaucoma: { value: 0.0 },
+    uGlaucomaOther: { value: -1.0 },
     uAmd: { value: 0.0 },
     uAlbinism: { value: 0.0 },
     uCataract: { value: 0.0 },
@@ -535,7 +537,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     domAdaptConds.retinitisPigmentosa = getEyeSetting(s, 'retinitisPigmentosa', domEyeKey);
     domAdaptConds.amd = getEyeSetting(s, 'amd', domEyeKey);
     domAdaptConds.diabeticRetinopathy = getEyeSetting(s, 'diabeticRetinopathy', domEyeKey);
-    domAdaptConds.glaucoma = getEyeSetting(s, 'glaucoma', domEyeKey);
+    domAdaptConds.glaucoma = resolveGlaucomaViewState(s, state.previewEye).adaptGlaucoma;
     domAdaptConds.cataract = getEyeSetting(s, 'cataract', domEyeKey);
     domAdaptConds.albinism = s.albinism || 0;
     domAdaptConds.aphakia = s.aphakia || 0;
@@ -841,8 +843,11 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
     applyCommonUniforms(state, f);
     uniforms.tAcuityOD.value = bakedAcuityBlur > 0 ? acuityPair.v.texture : rtOD.texture;
     uniforms.uAcuityRtBlur.value = bakedAcuityBlur;
+    const glaucView = resolveGlaucomaViewState(f.s, previewEye);
     if (previewEye) {
       applyEyeClinicalUniforms(f, previewEye, previewEye === (f.domIsOS ? 'OS' : 'OD'));
+      uniforms.uDomIsOS.value = glaucView.domIsOS;
+      uniforms.uGlaucomaOther.value = glaucView.other;
       uniforms.uHasNonDomRT.value = 0.0;
       uniforms.uOcclOD.value = previewEye === 'OS' ? (state.occlOS || 0) : (state.occlOD || 0);
       uniforms.uOcclNonDom.value = 0.0;
@@ -850,6 +855,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uAcuityBlurNonDom.value = activeDomBlur;
       uniforms.uDiplopiaTan.value.set(0, 0);
     } else {
+      uniforms.uGlaucomaOther.value = glaucView.other;
       uniforms.uHasNonDomRT.value = renderNonDom ? 1.0 : 0.0;
       uniforms.uOcclOD.value = occlDom;
       uniforms.uOcclNonDom.value = occlNonDom;
@@ -896,6 +902,7 @@ export function createOpticsRenderer(renderer, scene, waveformData, initFarClip 
       uniforms.uHasNonDomRT.value = 0.0;
       uniforms.uDiplopiaTan.value.set(0, 0);
       uniforms.uEyeOffset.value.set(0, 0);
+      uniforms.uGlaucomaOther.value = -1.0;
       uniforms.uVrClipFade.value = THREE.MathUtils.clamp(state.vrClipFade || 0, 0, 1);
 
       for (let i = 0; i < eyeCameras.length; i++) {

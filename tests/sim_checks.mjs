@@ -10,6 +10,7 @@ import {
   IOL_GLASSES_SLOTS,
   PER_EYE_KEYS,
   getEyeSetting,
+  resolveGlaucomaViewState,
   hasAsymmetricEyes,
   getUnilateralEyeMode,
   canUseUnilateralEyeMode,
@@ -1661,12 +1662,20 @@ assert.equal(
       shaderSrcXr.includes('texture2D(tEyelid,') &&
       shaderSrcXr.includes('applyClosedEyelidConditions(') &&
       shaderSrcXr.includes('computeGlaucomaMasks(') &&
+      shaderSrcXr.includes('evalGlaucomaEye(') &&
+      shaderSrcXr.includes('uGlaucomaOther') &&
+      shaderSrcXr.includes('supRaphe') &&
+      shaderSrcXr.includes('infRaphe') &&
+      shaderSrcXr.includes('tempCrescent') &&
+      shaderSrcXr.includes('capScotomaTap(') &&
+      opticsSrc.includes('resolveGlaucomaViewState(') &&
+      opticsSrc.includes('uGlaucomaOther') &&
       shaderSrcXr.includes('evalDrCloud(') &&
       shaderSrcXr.includes('computeRpMasks(') &&
       opticsSrc.includes('rtEyelidV') &&
       downtownSrcXr.includes('fClamp') &&
       classmatesSrcXr.includes('BoxGeometry(0.35, 0.11, 0.172)'),
-    'vision.frag.glsl, optics.js, downtown.js, and classmates.js must keep Quest/VR FXAA, VR frame scaling, 24x24 Gaussian tEyelid glow + shared closed-lid pathology masks, bottom-clamped fermata signpole, and recessed shoulderCap'
+    'vision.frag.glsl, optics.js, downtown.js, and classmates.js must keep Quest/VR FXAA, VR frame scaling, 24x24 Gaussian tEyelid glow + shared closed-lid pathology masks, asymmetric RNFL glaucoma raphe/temporal-crescent/HDR-safe fill-in, bottom-clamped fermata signpole, and recessed shoulderCap'
   );
   assert.ok(
     mainSrcXr.includes('renderer.setAnimationLoop(frame)') &&
@@ -1840,6 +1849,18 @@ assert.equal(
   assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OD'), 0);
   assert.equal(getEyeSetting(uniState.settings, 'cataract', 'OS'), 0.68);
   assert.equal(getUnilateralEyeMode(uniState.settings), 'OS');
+
+  // Behavioral check: 2D binocular vs 2D previewEye vs WebXR glaucoma uniform & dark-adaptation routing
+  const bilatGlauc = resolveGlaucomaViewState({ dominantEye: 'OD', glaucoma: 0.55 });
+  assert.deepEqual(bilatGlauc, { primary: 0.55, other: 0.55, adaptGlaucoma: 0.55, domIsOS: 0 });
+  const uniOsBoth = resolveGlaucomaViewState({ dominantEye: 'OD', glaucoma: 0, os: { glaucoma: 0.7 } }, null, null);
+  assert.deepEqual(uniOsBoth, { primary: 0, other: 0.7, adaptGlaucoma: 0.35, domIsOS: 0 });
+  const prevOs = resolveGlaucomaViewState({ dominantEye: 'OD', glaucoma: 0, os: { glaucoma: 0.7 } }, 'OS', null);
+  assert.deepEqual(prevOs, { primary: 0.7, other: -1, adaptGlaucoma: 0.7, domIsOS: 1 });
+  const prevOdWhenDomOs = resolveGlaucomaViewState({ dominantEye: 'OS', glaucoma: 0.4, os: { glaucoma: 0.8 } }, 'OD', null);
+  assert.deepEqual(prevOdWhenDomOs, { primary: 0.4, other: -1, adaptGlaucoma: 0.4, domIsOS: 0 });
+  const xrOs = resolveGlaucomaViewState({ dominantEye: 'OD', glaucoma: 0.2, os: { glaucoma: 0.9 } }, null, 'OS');
+  assert.deepEqual(xrOs, { primary: 0.9, other: -1, adaptGlaucoma: 0.9, domIsOS: 1 });
 
   // Primary VR severity stepper preserves unilateral OD/OS mode and disables on Normal/Frut/Grant
   for (const fixedId of ['normal', 'vuarbit_frut', 'vuarbit_grant']) {

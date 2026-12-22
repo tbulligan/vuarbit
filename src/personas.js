@@ -438,6 +438,31 @@ export function getEyeSetting(settings, key, eye = 'OD') {
 }
 
 /**
+ * Resolve glaucoma uniform & dark-adaptation state for 2D binocular (Both), 2D monocular preview (OD/OS), or WebXR eye.
+ */
+export function resolveGlaucomaViewState(settings, previewEye = null, xrEye = null) {
+  const s = settings || createDefaultVisualSettings();
+  const gOD = getEyeSetting(s, 'glaucoma', 'OD');
+  const gOS = getEyeSetting(s, 'glaucoma', 'OS');
+  const singleEye = xrEye === 'OD' || xrEye === 'OS'
+    ? xrEye
+    : previewEye === 'OD' || previewEye === 'OS'
+      ? previewEye
+      : null;
+  if (singleEye) {
+    const val = singleEye === 'OS' ? gOS : gOD;
+    return { primary: val, other: -1.0, adaptGlaucoma: val, domIsOS: singleEye === 'OS' ? 1.0 : 0.0 };
+  }
+  const domIsOS = (s.dominantEye ?? 'OD') === 'OS';
+  return {
+    primary: domIsOS ? gOS : gOD,
+    other: domIsOS ? gOD : gOS,
+    adaptGlaucoma: 0.5 * (gOD + gOS),
+    domIsOS: domIsOS ? 1.0 : 0.0,
+  };
+}
+
+/**
  * True when any per-eye pathology or refractive override differs between OD and OS.
  */
 export function hasAsymmetricEyes(settings) {
